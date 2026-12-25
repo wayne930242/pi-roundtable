@@ -9,6 +9,7 @@ import type { RecordAct } from "./input.ts";
 import { LIMITS } from "./limits.ts";
 import { leaveReceipt, markOf, receiptOf } from "./receipts.ts";
 import { SpaceError } from "./refusal.ts";
+import { sharedView } from "./shared-view.ts";
 import type { Kind, SpaceDef, Vals } from "./types.ts";
 import { type Given, valuesOf } from "./values.ts";
 
@@ -66,7 +67,7 @@ export class RecordStore {
 		act: RecordAct,
 	): Promise<{ saved: RecordSaved; again: boolean }> {
 		return this.sql.begin(async (tx) => {
-			const space = await this.access.lock(tx, id);
+			const space = await this.access.enter(tx, id);
 			const asked = askedOf(id, act);
 			const before = await receiptOf<RecordSaved>(
 				tx,
@@ -98,6 +99,12 @@ export class RecordStore {
 			throw missing();
 		if (space.archivedAt) throw new SpaceError("archived");
 		const { def } = await this.definitions.live(tx, space);
+		// Someone it is shared with adds what a form on his pages offers, and hears no more of the rest.
+		if (
+			space.right === "shared" &&
+			!(act.do === "add" && sharedView(def).offers.has(act.kind))
+		)
+			throw new SpaceError("changed");
 		const row =
 			act.do === "add"
 				? await this.#add(tx, space, def, act)
@@ -175,7 +182,8 @@ export class RecordStore {
 					when: whenOf(at, zone),
 					vals: row.vals,
 					version: row.version,
-					...(row.by_id !== space.owner && { by: row.by_name }),
+					...(row.by_id !== space.owner &&
+						space.right === "owner" && { by: row.by_name }),
 				},
 				words,
 			),

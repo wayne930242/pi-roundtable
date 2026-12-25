@@ -8,7 +8,7 @@ import type { OwnerAppOptions } from "../app/app-options.ts";
 import { teamOf } from "../pocket/access.ts";
 import type { Scope } from "../pocket/store.ts";
 import type { ScheduleAct, SpaceSchedule } from "./api-types.ts";
-import type { Asker } from "./receipts.ts";
+import { type Asker, markOf } from "./receipts.ts";
 import { SpaceError } from "./refusal.ts";
 
 /** What the store of the host says when a paused schedule's only time is over. */
@@ -37,6 +37,25 @@ const isOwn = async (
 	owner: string,
 ): Promise<boolean> =>
 	by === owner || (await identity.principal(by))?.id === owner;
+
+/** A schedule that was paused together with its Space. */
+export interface Halted {
+	title: string;
+	/** What it was right after that: another one now, and somebody has been at it since. */
+	mark?: string;
+}
+const lookOf = ({ channel, target, ...one }: Schedule): string =>
+	markOf(
+		channel,
+		target,
+		one.title,
+		one.prompt,
+		one.recurrence,
+		one.nextRun.toISOString(),
+		one.precheck ?? null,
+		one.precheckScript ?? null,
+		one.timeLimitMinutes ?? null,
+	);
 
 /** The schedules a Space of this owner may name, and he may press: his own. */
 export async function ownSchedules(
@@ -83,6 +102,46 @@ export class SpaceSchedules {
 			...(found.lastStatus && { lastStatus: found.lastStatus }),
 			...(asked && { asked }),
 		};
+	}
+
+	/** The titles of his schedules that are not paused, by the name a Space has for them. */
+	async running(owner: string): Promise<Map<string, string>> {
+		const own = await ownSchedules(this.host, owner);
+		return new Map(
+			own.flatMap(({ id, title, paused }) =>
+				paused ? [] : [[`${id}`, title] as const],
+			),
+		);
+	}
+
+	/** Pauses one with its Space. Undefined when it is gone; without a mark this host cannot pause it. */
+	async halt(owner: string, name: string): Promise<Halted | undefined> {
+		const found = await this.#own(owner, name);
+		if (!found) return undefined;
+		const { title } = found;
+		try {
+			if (!found.paused) await this.#pause(found, true);
+		} catch (error) {
+			if (!(error instanceof SpaceError)) throw error;
+			return error.code === "gone" ? undefined : { title };
+		}
+		this.host.changed();
+		const now = await this.#own(owner, name);
+		return now && { title, mark: lookOf(now) };
+	}
+
+	/** Lets one go on that was paused with its Space, unless somebody has been at it since. */
+	async goOn(owner: string, name: string, mark: string): Promise<void> {
+		const found = await this.#own(owner, name);
+		if (!found?.paused || lookOf(found) !== mark) return;
+		try {
+			await this.#pause(found, false);
+		} catch (error) {
+			// Its only time has passed meanwhile, so it stays as it is.
+			if (!(error instanceof SpaceError)) throw error;
+			return;
+		}
+		this.host.changed();
 	}
 
 	/** What became of the run last asked for in a Space, as long as the schedule itself does not tell. */

@@ -232,6 +232,7 @@ function planned(
 		will,
 		did,
 		name,
+		...(base && { was: base.name }),
 		cloth,
 		def,
 		show,

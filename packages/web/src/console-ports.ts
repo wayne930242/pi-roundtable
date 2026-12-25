@@ -45,6 +45,8 @@ export interface ConsolePorts {
 	pocket?: true;
 	/** Present where the host has Spaces. */
 	spaces?: object;
+	/** Whether someone shares one with this person. */
+	seesSpaces?: (principalId: string) => Promise<boolean>;
 	/**
 	 * The pages and kinds of room the host registered, as far as this visitor may see them. The
 	 * config carries them whatever the admission, but only when there are any, so a host that

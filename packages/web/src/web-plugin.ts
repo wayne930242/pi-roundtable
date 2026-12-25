@@ -248,6 +248,7 @@ async function build(
 		tierPanes,
 		...(access ? { access } : {}),
 		...(taskLedger && { taskGate: gate, legacyNavigation, ...own }),
+		seesSpaces: async (id) => !!(await app?.spaces?.seenBy(id)),
 		hosted,
 		sessionsDir: settings.sessionsDir,
 		...(team ? { team } : {}),

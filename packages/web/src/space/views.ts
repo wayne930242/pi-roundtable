@@ -1,0 +1,249 @@
+import type { SQL } from "bun";
+import type { OwnerAppOptions } from "../app/app-options.ts";
+import { missing } from "../app/task-http.ts";
+import { errorKind } from "../pocket/error-kind.ts";
+import type { OpenSpace, SpaceAccess } from "./access.ts";
+import type {
+	SpaceCard,
+	SpaceData,
+	SpacesView,
+	SpaceView,
+} from "./api-types.ts";
+import { around } from "./around.ts";
+import { coverOf } from "./cover.ts";
+import type { DataAsked } from "./input.ts";
+import { offersDays, sourcesOf } from "./parts.ts";
+import { nameOf, sharedWith } from "./people.ts";
+import type { PressDesk } from "./press.ts";
+import { answerQuery, type Reading } from "./query.ts";
+import { type Ask, readAtOnce } from "./reading.ts";
+import type { Telling } from "./records.ts";
+import { SpaceError } from "./refusal.ts";
+import type { Pressing } from "./runs.ts";
+import { sharedView, shownSchedule } from "./shared-view.ts";
+import type { Id, Query, QueryAnswer, SpaceDef } from "./types.ts";
+
+/**
+ * What is read of the Spaces. Whom one is shared with gets the answers that `shared-view.ts` leaves,
+ * and with `seen` its owner looks at the same ones: they are made in one place, for both.
+ */
+export class SpaceViews {
+	constructor(
+		private readonly host: OwnerAppOptions,
+		private readonly options: NonNullable<OwnerAppOptions["spaces"]>,
+		private readonly desk: PressDesk,
+		private readonly telling: Telling,
+	) {}
+
+	/** His own, and those of others that he may see; refused where there is none for one without any of his own. */
+	async shelf(access: SpaceAccess, archived: boolean): Promise<SpacesView> {
+		const { team, me } = access;
+		const found = await readAtOnce(this.host.database, async (tx, ask) => {
+			const [shown, others] = [
+				await access.all(tx, archived),
+				await access.all(tx, !archived),
+			];
+			const shared = await access.shared(tx);
+			if (!access.owns && !shared.length) throw missing();
+			const seen: { space: string; person: string }[] =
+				await tx`SELECT space_id::text AS space, person_id AS person FROM web_space_shares
+				WHERE team_id = ${team} AND owner_id = ${me} ORDER BY since, person_id`;
+			const covers: SpaceCard["cover"][] = [];
+			for (const space of shown)
+				covers.push(await this.#cover(ask, access, space));
+			return {
+				shown,
+				covers,
+				seen,
+				shared: archived ? [] : shared,
+				archived: (archived ? shown : others).length,
+			};
+		});
+		const { shown, covers, seen, shared } = found;
+		const own = shown.map(
+			async (space, at): Promise<SpaceCard> => ({
+				...cardOf(space),
+				people: await this.#names(
+					seen.flatMap((one) => (one.space === space.id ? one.person : [])),
+				),
+				cover: covers[at] ?? null,
+			}),
+		);
+		const theirs = shared.map(
+			async (space): Promise<SpaceCard> => ({
+				...cardOf(space),
+				by: await nameOf(this.host, space.owner),
+			}),
+		);
+		return {
+			spaces: await Promise.all([...own, ...theirs]),
+			archived: found.archived,
+		};
+	}
+	#names = (people: readonly string[]) =>
+		Promise.all(people.map((id) => nameOf(this.host, id)));
+
+	async #cover(
+		ask: Ask,
+		access: SpaceAccess,
+		space: OpenSpace,
+	): Promise<SpaceCard["cover"]> {
+		try {
+			return await ask(async (part) => {
+				const { def } = await this.desk.definitions.live(part, space);
+				const at = this.#reading(access, space);
+				return coverOf(def, (query) => answerQuery(part, at, def, query));
+			});
+		} catch (error) {
+			this.host.logger.warn(
+				{ ...errorKind(error), space: space.id },
+				"the cover of a Space was not read",
+			);
+			return null;
+		}
+	}
+
+	/** `seen`: its owner looks at it as someone it is shared with. */
+	async #find(
+		sql: SQL,
+		access: SpaceAccess,
+		id: string,
+		seen: boolean,
+	): Promise<OpenSpace> {
+		if (!seen) return access.see(sql, id);
+		return { ...(await access.open(sql, id)), right: "shared" };
+	}
+
+	async view(
+		access: SpaceAccess,
+		id: string,
+		{ book }: Pressing,
+		seen = false,
+	): Promise<SpaceView> {
+		const { definitions, schedules, runs } = this.desk;
+		const { space, live } = await readAtOnce(this.host.database, async (tx) => {
+			const space = await this.#find(tx, access, id, seen);
+			return { space, live: await definitions.live(tx, space) };
+		});
+		const head = { ...cardOf(space), version: live.version, rev: space.rev };
+		const { cover: _, ...told } = head;
+		if (space.right === "shared") {
+			const { def } = sharedView(live.def);
+			const named = await around(this.host, schedules, space.owner, def);
+			return {
+				...told,
+				by: await nameOf(this.host, space.owner),
+				def,
+				knights: named.knights,
+				schedules: Object.fromEntries(
+					Object.entries(named.schedules).map(([name, one]) => [
+						name,
+						shownSchedule(one),
+					]),
+				),
+			};
+		}
+		const whose = { team: access.team, owner: space.owner };
+		const people = await sharedWith(this.host.database, access.team, id);
+		return {
+			...told,
+			people: await this.#names(people),
+			...(live.older && { older: true as const }),
+			def: live.def,
+			...(await around(this.host, schedules, space.owner, live.def)),
+			// A task is on its owner's board, and nobody else hears of it.
+			runs: Object.fromEntries(
+				[...(await runs.follow(whose, id, book))].map(([el, { run }]) => [
+					el,
+					run,
+				]),
+			),
+		};
+	}
+
+	async data(
+		access: SpaceAccess,
+		id: string,
+		asked: DataAsked,
+		seen = false,
+	): Promise<SpaceData> {
+		const { sources, definitions } = this.desk;
+		const whose = { team: access.team, owner: access.me };
+		const { data, mine } = await readAtOnce(
+			this.host.database,
+			async (tx, ask) => {
+				const space = await this.#find(tx, access, id, seen);
+				const { version, def } = await definitions.live(tx, space);
+				const own = space.right === "owner";
+				const shown = own ? undefined : sharedView(def);
+				const at = this.#reading(access, space);
+				const answers: [Id, QueryAnswer][] = [];
+				const failed: Id[] = [];
+				for (const [query, wanted] of queriesOf(def, shown?.def ?? def, asked))
+					try {
+						const answer = await ask((part) =>
+							answerQuery(part, at, def, wanted),
+						);
+						answers.push([query, shown?.tell(query, answer) ?? answer]);
+					} catch (error) {
+						this.host.logger.warn(
+							{ ...errorKind(error), space: id, query },
+							"a query of a Space failed",
+						);
+						failed.push(query);
+					}
+				const data: SpaceData = {
+					version,
+					rev: space.rev,
+					answers: Object.fromEntries(answers),
+					failed,
+					sources: own ? await sources.copies(tx, whose, sourcesOf(def)) : {},
+				};
+				return { data, mine: own && !space.archivedAt };
+			},
+		);
+		// Only its owner's visit asks a source, and he has his answer before the source has.
+		return mine
+			? { ...data, sources: await sources.refreshOld(whose, data.sources) }
+			: data;
+	}
+
+	#reading(access: SpaceAccess, { id, owner }: OpenSpace): Reading {
+		return {
+			...this.telling,
+			team: access.team,
+			owner,
+			space: id,
+			now: new Date(),
+			sources: this.options.sources,
+		};
+	}
+}
+
+const cardOf = ({ id, name, cloth, archivedAt }: OpenSpace) => ({
+	id,
+	name,
+	cloth,
+	by: null,
+	people: [],
+	archivedAt: archivedAt?.toISOString() ?? null,
+	cover: null,
+});
+
+/**
+ * The queries asked for, among those the person gets, as the live definition has them; `days` only
+ * where a chart he sees offers it.
+ */
+function queriesOf(
+	def: SpaceDef,
+	shown: SpaceDef,
+	{ queries, days }: DataAsked,
+): [Id, Query][] {
+	return (queries ?? Object.keys(shown.queries)).map((id) => {
+		const query = Object.hasOwn(shown.queries, id) && def.queries[id];
+		if (!query) throw new SpaceError("changed");
+		if (days === undefined || days === query.days) return [id, query];
+		if (!offersDays(shown, id, days)) throw new SpaceError("changed");
+		return [id, { ...query, days }];
+	});
+}

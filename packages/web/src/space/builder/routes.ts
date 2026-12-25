@@ -1,5 +1,4 @@
 import type { TransactionSQL } from "bun";
-import type { OwnerAppOptions } from "../../app/app-options.ts";
 import { missing } from "../../app/task-http.ts";
 import type { Authenticated } from "../../auth/authenticator.ts";
 import { json } from "../../http.ts";
@@ -16,6 +15,7 @@ import type {
 import { whenOf } from "../clock.ts";
 import { isUuid } from "../input.ts";
 import { LIMITS } from "../limits.ts";
+import { nameOf, sharedWith } from "../people.ts";
 import { leaveReceipt, markOf, receiptOf } from "../receipts.ts";
 import { SpaceError } from "../refusal.ts";
 import { countSpaces, SpaceStore } from "../store.ts";
@@ -108,11 +108,8 @@ export class BuilderApi {
 	): Promise<TalkTurn[]> {
 		const { app } = this.host;
 		const space = rows.find((row) => row.space !== null)?.space;
-		const shared: { id: string }[] = space
-			? await app.database`SELECT person_id AS id FROM web_space_shares
-				WHERE team_id = ${team} AND space_id = ${space} ORDER BY since, person_id`
-			: [];
-		const people = await Promise.all(shared.map(({ id }) => nameOf(app, id)));
+		const shared = space ? await sharedWith(app.database, team, space) : [];
+		const people = await Promise.all(shared.map((id) => nameOf(app, id)));
 		const zone = app.timeZone ?? "UTC";
 		return rows.map((row) => toldTurn(row, { zone, people }));
 	}
@@ -301,9 +298,3 @@ export class BuilderApi {
 		return used;
 	}
 }
-
-const nameOf = async (
-	{ nameOf, identity }: OwnerAppOptions,
-	id: string,
-): Promise<string> =>
-	nameOf?.(id) ?? (await identity.principal(id))?.displayName ?? "";

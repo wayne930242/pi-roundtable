@@ -254,6 +254,14 @@ export class ConsoleApi {
 					legacyNavigation: true as const,
 				}),
 			};
+		// The place is there for whom someone shares a Space with, and nobody else learns that there is one.
+		if (
+			view.app &&
+			visitor.tier !== "owner" &&
+			!owed?.length &&
+			(await this.#ports.seesSpaces?.(visitor.principal.id))
+		)
+			view.app = { ...view.app, spaces: true };
 		if (!access)
 			return {
 				...view,

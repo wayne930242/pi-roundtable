@@ -1,0 +1,50 @@
+import type { SQL } from "bun";
+import type { SpaceAccess } from "./access.ts";
+import { leaveReceipt, markOf, receiptOf } from "./receipts.ts";
+import { SpaceError } from "./refusal.ts";
+import type { SpaceChanged } from "./share-types.ts";
+
+/**
+ * The only writer of who sees a Space, but for its archive. It locks the Space, so that a write of
+ * that person's is kept before he is gone, or not at all.
+ */
+export class ShareStore {
+	constructor(
+		private readonly sql: SQL,
+		private readonly access: SpaceAccess,
+	) {}
+
+	/** Lets a person see it, or no more. `again`: that was done before under this very id. */
+	set(
+		id: string,
+		{ person, sees }: { person: string; sees: boolean },
+		requestId: string,
+	): Promise<SpaceChanged & { again: boolean }> {
+		const { team, me } = this.access;
+		return this.sql.begin(async (tx) => {
+			const space = await this.access.lock(tx, id);
+			const asked = markOf(id, "share", person, sees);
+			const before = await receiptOf<SpaceChanged>(
+				tx,
+				this.access,
+				requestId,
+				asked,
+			);
+			if (!before) {
+				if (sees && space.archivedAt) throw new SpaceError("archived");
+				if (sees)
+					await tx`INSERT INTO web_space_shares (team_id, owner_id, space_id, person_id)
+						VALUES (${team}, ${me}, ${id}, ${person}) ON CONFLICT DO NOTHING`;
+				else
+					await tx`DELETE FROM web_space_shares WHERE team_id = ${team} AND owner_id = ${me}
+						AND space_id = ${id} AND person_id = ${person}`;
+				await tx`UPDATE web_spaces SET rev = rev + 1
+					WHERE team_id = ${team} AND owner_id = ${me} AND id = ${id}`;
+			}
+			const done = before ?? { rev: space.rev + 1 };
+			if (!before) await leaveReceipt(tx, this.access, requestId, asked, done);
+			await this.access.check(tx);
+			return { ...done, again: before !== undefined };
+		}) as Promise<SpaceChanged & { again: boolean }>;
+	}
+}

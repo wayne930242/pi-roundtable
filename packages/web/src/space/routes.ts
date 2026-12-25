@@ -10,46 +10,33 @@ import { teamOf } from "../pocket/access.ts";
 import { errorKind } from "../pocket/error-kind.ts";
 import { hiddenPocket as hidden } from "../pocket/routes.ts";
 import type { Scope } from "../pocket/store.ts";
-import {
-	type OpenSpace,
-	type SpaceAccess,
-	spaceAccess,
-	spacesOf,
-} from "./access.ts";
-import type {
-	SpaceCard,
-	SpaceData,
-	SpacesView,
-	SpaceView,
-} from "./api-types.ts";
-import { around } from "./around.ts";
+import { type SpaceAccess, spaceAccess, spacesOf } from "./access.ts";
 import { BuilderApi } from "./builder/routes.ts";
-import { coverOf } from "./cover.ts";
 import { Definitions } from "./definitions.ts";
 import { FrameTrials } from "./frame/trial-server.ts";
 import {
 	addInput,
 	archivedInput,
 	changeInput,
-	type DataAsked,
 	dataInput,
 	isUuid,
 	pressInput,
 	type RecordAct,
 	touchInput,
 } from "./input.ts";
-import { offersDays, sourcesOf } from "./parts.ts";
+import { OwnerRoutes } from "./owner-routes.ts";
+import { sourcesOf } from "./parts.ts";
 import { type PressDesk, Presses } from "./press.ts";
-import { answerQuery, type Reading } from "./query.ts";
-import { type Ask, readAtOnce } from "./reading.ts";
 import { RecordStore, type Telling } from "./records.ts";
 import { SpaceError } from "./refusal.ts";
 import { type Pressing, SpaceRuns } from "./runs.ts";
 import { SpaceSchedules } from "./schedules.ts";
+import { Shelving } from "./shelving.ts";
 import { SpaceSources } from "./sources.ts";
 import { SpaceSync } from "./sync.ts";
 import { spaceTools } from "./tools.ts";
-import type { Id, Query, QueryAnswer, SpaceDef } from "./types.ts";
+import type { Id } from "./types.ts";
+import { SpaceViews } from "./views.ts";
 import { wordsOf } from "./words.ts";
 
 /** `api/spaces` and everything below it. */
@@ -60,6 +47,8 @@ export class SpaceApi {
 	readonly #telling: Telling;
 	readonly #trials = new FrameTrials();
 	readonly #desk: PressDesk;
+	readonly #views: SpaceViews;
+	readonly #owners: OwnerRoutes;
 	constructor(
 		private readonly host: OwnerAppOptions,
 		private readonly options: NonNullable<OwnerAppOptions["spaces"]>,
@@ -79,9 +68,17 @@ export class SpaceApi {
 			zone: host.timeZone ?? "UTC",
 			words: wordsOf(host.presentation),
 		};
+		const schedules = new SpaceSchedules(host);
+		const shelving = new Shelving(
+			host.database,
+			this.#definitions,
+			schedules,
+			host.logger,
+		);
 		this.#desk = {
 			sql: host.database,
 			definitions: this.#definitions,
+			shelving,
 			sources: new SpaceSources(host, options.sources, (whose, source) => {
 				this.#answered(whose, source).catch((error: unknown) =>
 					host.logger.warn(errorKind(error), "a Space was not told"),
@@ -90,11 +87,26 @@ export class SpaceApi {
 			runs: new SpaceRuns(host, (owner, space) =>
 				this.sync.changed([owner], space),
 			),
-			schedules: new SpaceSchedules(host),
+			schedules,
 			named: options.sources,
 			presentation: host.presentation,
 			knights: host,
 		};
+		this.#views = new SpaceViews(host, options, this.#desk, this.#telling);
+		this.#owners = new OwnerRoutes({
+			host,
+			definitions: this.#definitions,
+			views: this.#views,
+			shelving,
+			sync: this.sync,
+		});
+	}
+
+	/** Whether someone shares a Space with this person. */
+	async seenBy(person: string): Promise<boolean> {
+		const reach = { own: false, shared: true };
+		const spaces = spacesOf(teamOf(this.host) ?? "", person, reach);
+		return (await spaces.shared(this.host.database)).length > 0;
 	}
 
 	/** What knights work in the Spaces with. */
@@ -114,6 +126,12 @@ export class SpaceApi {
 	/** What the Builder does goes on without a request, and after a restart. */
 	start(): void {
 		this.builder.runs.start();
+		const { logger } = this.host;
+		this.#desk.shelving
+			.finishAll(teamOf(this.host) ?? "")
+			.catch((error: unknown) =>
+				logger.warn(errorKind(error), "archived Spaces were not seen to"),
+			);
 	}
 	stop(): Promise<void> {
 		this.#desk.sources.stop();
@@ -146,13 +164,15 @@ export class SpaceApi {
 		try {
 			access = spaceAccess(this.host, admission, request);
 			await access.recheck();
+			const pressing = {
+				book: ownerBook(this.needs.ledger, admission),
+				speaker: ownerSpeaker(admission),
+				login: this.sync.login(request, admission),
+			};
 			const result =
 				(await this.builder.route(request, parts, access, admission)) ??
-				(await this.#route(request, parts, access, {
-					book: ownerBook(this.needs.ledger, admission),
-					speaker: ownerSpeaker(admission),
-					login: this.sync.login(request, admission),
-				}));
+				(await this.#owners.route(request, parts, access, pressing)) ??
+				(await this.#route(request, parts, access, pressing));
 			await access.recheck();
 			return result;
 		} catch (error) {
@@ -180,22 +200,22 @@ export class SpaceApi {
 	): Promise<Response> {
 		const { method, url } = request;
 		if (rest.length) throw missing();
-		if (id === "frame-test")
+		if (id === "frame-test" && access.owns)
 			return this.#trial(method, [area, record, action], access);
 		if (id === undefined) {
 			if (method !== "GET") throw missing();
-			return json(await this.#shelf(access, archivedInput(url)));
+			return json(await this.#views.shelf(access, archivedInput(url)));
 		}
 		if (method === "GET" && record === undefined) {
 			if (area === undefined)
-				return json(await this.#view(access, id, pressing));
+				return json(await this.#views.view(access, id, pressing));
 			if (area === "data")
-				return json(await this.#data(access, id, dataInput(url)));
+				return json(await this.#views.data(access, id, dataInput(url)));
 		}
 		const pressed = area === "press" && method === "POST" && !record;
 		if (area !== "records" && !pressed) throw missing();
 		// The right comes before the form: a malformed request learns nothing of a Space it may not see.
-		const space = await access.open(this.host.database, id);
+		const space = await access.see(this.host.database, id);
 		if (pressed) {
 			if (space.right !== "owner") throw missing();
 			const ask = await pressInput(request);
@@ -207,6 +227,9 @@ export class SpaceApi {
 			this.sync.changed([access.me], id);
 			return json(done);
 		}
+		// Someone it is shared with adds, and does nothing else.
+		if (space.right !== "owner" && (method !== "POST" || record))
+			throw missing();
 		const act = await actOf(request, record, action);
 		await access.recheck();
 		const { saved, again } = await new RecordStore(
@@ -239,141 +262,6 @@ export class SpaceApi {
 		}
 		throw missing();
 	}
-
-	#shelf(access: SpaceAccess, archived: boolean): Promise<SpacesView> {
-		return readAtOnce(this.host.database, async (tx, ask) => {
-			const [shown, others] = [
-				await access.all(tx, archived),
-				await access.all(tx, !archived),
-			];
-			const spaces: SpaceCard[] = [];
-			for (const space of shown)
-				spaces.push({
-					id: space.id,
-					name: space.name,
-					cloth: space.cloth,
-					by: null,
-					people: [],
-					archivedAt: space.archivedAt?.toISOString() ?? null,
-					cover: await this.#cover(ask, access, space),
-				});
-			return { spaces, archived: (archived ? shown : others).length };
-		});
-	}
-
-	async #cover(
-		ask: Ask,
-		access: SpaceAccess,
-		space: OpenSpace,
-	): Promise<SpaceCard["cover"]> {
-		try {
-			return await ask(async (part) => {
-				const { def } = await this.#definitions.live(part, space);
-				const at = this.#reading(access, space);
-				return coverOf(def, (query) => answerQuery(part, at, def, query));
-			});
-		} catch (error) {
-			this.host.logger.warn(
-				{ ...errorKind(error), space: space.id },
-				"the cover of a Space was not read",
-			);
-			return null;
-		}
-	}
-
-	async #view(
-		access: SpaceAccess,
-		id: string,
-		{ book }: Pressing,
-	): Promise<SpaceView> {
-		const { space, live } = await readAtOnce(this.host.database, async (tx) => {
-			const space = await access.open(tx, id);
-			return { space, live: await this.#definitions.live(tx, space) };
-		});
-		const { schedules, runs } = this.#desk;
-		const whose = { team: access.team, owner: space.owner };
-		return {
-			id: space.id,
-			name: space.name,
-			cloth: space.cloth,
-			by: null,
-			people: [],
-			archivedAt: space.archivedAt?.toISOString() ?? null,
-			version: live.version,
-			...(live.older && { older: true as const }),
-			rev: space.rev,
-			def: live.def,
-			...(await around(this.host, schedules, space.owner, live.def)),
-			// A task is on its owner's board, and nobody else hears of it.
-			...(space.right === "owner" && {
-				runs: Object.fromEntries(
-					[...(await runs.follow(whose, id, book))].map(([el, { run }]) => [
-						el,
-						run,
-					]),
-				),
-			}),
-		};
-	}
-
-	async #data(
-		access: SpaceAccess,
-		id: string,
-		asked: DataAsked,
-	): Promise<SpaceData> {
-		const { sources } = this.#desk;
-		const whose = { team: access.team, owner: access.me };
-		const { data, mine } = await readAtOnce(
-			this.host.database,
-			async (tx, ask) => {
-				const space = await access.open(tx, id);
-				const { version, def } = await this.#definitions.live(tx, space);
-				const at = this.#reading(access, space);
-				const answers: [Id, QueryAnswer][] = [];
-				const failed: Id[] = [];
-				for (const [query, wanted] of queriesOf(def, asked))
-					try {
-						const answer = await ask((part) =>
-							answerQuery(part, at, def, wanted),
-						);
-						answers.push([query, answer]);
-					} catch (error) {
-						this.host.logger.warn(
-							{ ...errorKind(error), space: id, query },
-							"a query of a Space failed",
-						);
-						failed.push(query);
-					}
-				const data: SpaceData = {
-					version,
-					rev: space.rev,
-					answers: Object.fromEntries(answers),
-					failed,
-					sources: await sources.copies(
-						tx,
-						{ team: access.team, owner: space.owner },
-						sourcesOf(def),
-					),
-				};
-				return { data, mine: space.right === "owner" && !space.archivedAt };
-			},
-		);
-		// Only its owner's visit asks a source, and he has his answer before the source has.
-		return mine
-			? { ...data, sources: await sources.refreshOld(whose, data.sources) }
-			: data;
-	}
-
-	#reading(access: SpaceAccess, { id, owner }: OpenSpace): Reading {
-		return {
-			...this.#telling,
-			team: access.team,
-			owner,
-			space: id,
-			now: new Date(),
-			sources: this.options.sources,
-		};
-	}
 }
 
 function actOf(
@@ -390,18 +278,4 @@ function actOf(
 	if (method === "PATCH") return changeInput(request, record);
 	if (method === "DELETE") return touchInput(request, "remove", record);
 	throw missing();
-}
-
-/** The queries asked for, as the live definition has them; `days` only where a chart offers it. */
-function queriesOf(def: SpaceDef, { queries, days }: DataAsked): [Id, Query][] {
-	const all = Object.entries(def.queries);
-	if (!queries) return all;
-	const some = queries.map((id) => all.find(([known]) => known === id));
-	return some.map((entry) => {
-		if (!entry) throw new SpaceError("changed");
-		const [id, query] = entry;
-		if (days === undefined || days === query.days) return entry;
-		if (!offersDays(def, id, days)) throw new SpaceError("changed");
-		return [id, { ...query, days }];
-	});
 }

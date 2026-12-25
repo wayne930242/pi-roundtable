@@ -7,8 +7,11 @@ import type { Check } from "../pocket/store.ts";
 import type { Cloth } from "./api-types.ts";
 import { isUuid } from "./input.ts";
 
-/** What a person may do in a Space. Someone it is shared with will be one more answer here. */
-export type SpaceRight = "owner";
+/**
+ * What a person may do in a Space. `shared`: its owner lets him see every page and add an entry
+ * where a form offers it, and nothing else.
+ */
+export type SpaceRight = "owner" | "shared";
 
 /** A Space as the person asking may see it: there is no other way to get at one. */
 export interface OpenSpace {
@@ -25,53 +28,85 @@ export interface OpenSpace {
 interface Row extends Omit<OpenSpace, "right" | "rev"> {
 	rev: string;
 }
+type Sql = SQL | TransactionSQL;
 
-const columns = (sql: SQL | TransactionSQL) =>
+const columns = (sql: Sql) =>
 	sql`id::text, owner_id AS owner, name, cloth, cur, rev::text, archived_at AS "archivedAt"`;
 
-const opened = (row: Row): OpenSpace => ({
-	...row,
-	rev: Number(row.rev),
-	right: "owner",
-});
+/** Which Spaces are looked for: his own, and those that others share with him. */
+interface Reach {
+	own: boolean;
+	shared: boolean;
+}
+/** A knight or the Builder at work for an owner comes to his own ones alone. */
+const OWN: Reach = { own: true, shared: false };
 
-/** The Spaces of one person, whoever comes for them; with `none`, of someone who has no right to any. */
-export function spacesOf(team: string, me: string, none = false) {
+/**
+ * The Spaces of one person, whoever comes for them. `all`, `open` and `lock` know his own and no
+ * other; what someone shares with him is found by `shared`, `see` and `enter` alone, so nothing
+ * that is an owner's comes to him by the way.
+ */
+export function spacesOf(
+	team: string,
+	me: string,
+	{ own, shared }: Reach = OWN,
+) {
+	const mine = (sql: Sql) => sql`owner_id = ${me} AND ${own}::boolean`;
+	const isShared = (sql: Sql) => sql`(${shared}::boolean AND EXISTS (
+		SELECT 1 FROM web_space_shares h WHERE h.team_id = web_spaces.team_id
+		AND h.owner_id = web_spaces.owner_id AND h.space_id = web_spaces.id AND h.person_id = ${me}))`;
+	const opened = (row: Row): OpenSpace => ({
+		...row,
+		rev: Number(row.rev),
+		right: own && row.owner === me ? "owner" : "shared",
+	});
+	async function find(sql: Sql, id: string, which: Part, lock: Part) {
+		if (!isUuid(id)) throw missing();
+		const [row]: Row[] = await sql`SELECT ${columns(sql)} FROM web_spaces
+			WHERE team_id = ${team} AND id = ${id} AND ${which} ${lock}`;
+		if (!row) throw missing();
+		return opened(row);
+	}
+	const see = (sql: Sql, id: string) =>
+		find(sql, id, sql`(${mine(sql)} OR ${isShared(sql)})`, sql``);
 	return {
 		team,
 		me,
 		/** Those on the shelf, or the archived ones. */
-		async all(
-			sql: SQL | TransactionSQL,
-			archived: boolean,
-		): Promise<OpenSpace[]> {
-			if (none) return [];
+		async all(sql: Sql, archived: boolean): Promise<OpenSpace[]> {
 			const rows: Row[] = await sql`SELECT ${columns(sql)} FROM web_spaces
-				WHERE team_id = ${team} AND owner_id = ${me} AND (archived_at IS NOT NULL) = ${archived}
+				WHERE team_id = ${team} AND ${mine(sql)} AND (archived_at IS NOT NULL) = ${archived}
+				ORDER BY updated_at DESC, id`;
+			return rows.map(opened);
+		},
+		/** Those of other people that he may see. */
+		async shared(sql: Sql): Promise<OpenSpace[]> {
+			const rows: Row[] = await sql`SELECT ${columns(sql)} FROM web_spaces
+				WHERE team_id = ${team} AND owner_id <> ${me} AND ${isShared(sql)}
 				ORDER BY updated_at DESC, id`;
 			return rows.map(opened);
 		},
 		/** One Space; the same refusal for one that is not there and one that is not for this person. */
-		async open(sql: SQL | TransactionSQL, id: string): Promise<OpenSpace> {
-			return find(sql, id, sql``);
+		async open(sql: Sql, id: string): Promise<OpenSpace> {
+			return find(sql, id, mine(sql), sql``);
 		},
 		/** The same, with no other change of the Space until the transaction ends. */
 		async lock(tx: TransactionSQL, id: string): Promise<OpenSpace> {
-			return find(tx, id, tx`FOR UPDATE`);
+			return find(tx, id, mine(tx), tx`FOR UPDATE`);
+		},
+		/** One Space that is his or shared with him, as `right` says. */
+		see,
+		/** The same, locked as with `lock`. */
+		async enter(tx: TransactionSQL, id: string): Promise<OpenSpace> {
+			const which = tx`(${mine(tx)} OR ${isShared(tx)})`;
+			const space = await find(tx, id, which, tx`FOR UPDATE`);
+			// A statement that waited for the row still sees a share that was stopped meanwhile, so it
+			// is asked for once more, now that nobody can stop it.
+			return space.right === "owner" ? space : see(tx, id);
 		},
 	};
-	async function find(
-		sql: SQL | TransactionSQL,
-		id: string,
-		lock: SQL.Query<unknown>,
-	) {
-		if (none || !isUuid(id)) throw missing();
-		const [row]: Row[] = await sql`SELECT ${columns(sql)} FROM web_spaces
-			WHERE team_id = ${team} AND id = ${id} AND owner_id = ${me} ${lock}`;
-		if (!row) throw missing();
-		return opened(row);
-	}
 }
+type Part = SQL.Query<unknown>;
 /** The Spaces, and what must still hold when a change of one is kept: `check` throws to undo it. */
 export type SpaceReach = ReturnType<typeof spacesOf> & { check: Check };
 
@@ -95,7 +130,7 @@ export function spaceAccess(
 	const { team, owner } = person.scope;
 	return {
 		...person,
-		...spacesOf(team, owner, tier !== "owner"),
+		...spacesOf(team, owner, { own: tier === "owner", shared: true }),
 		/** Whether this person has Spaces of their own, and so a Builder. */
 		owns: tier === "owner",
 		name: admission.visitor.principal.displayName,

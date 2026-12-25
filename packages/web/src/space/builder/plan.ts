@@ -42,6 +42,8 @@ export interface Planned {
 	will: string;
 	did: string;
 	name: string;
+	/** What the Space was called when it was drawn; absent for a new one. */
+	was?: string;
 	cloth: Cloth;
 	def: SpaceDef;
 	show: Id;

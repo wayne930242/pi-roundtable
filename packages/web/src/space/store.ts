@@ -14,6 +14,7 @@ import type { Definitions } from "./definitions.ts";
 import { LIMITS } from "./limits.ts";
 import { leaveReceipt, markOf, receiptOf } from "./receipts.ts";
 import { SpaceError } from "./refusal.ts";
+import type { NameAsk, SpaceChanged } from "./share-types.ts";
 
 /** How many Spaces an owner has that are not archived. */
 export async function countSpaces(
@@ -25,16 +26,19 @@ export async function countSpaces(
 	return n;
 }
 
-/** What is done to a Space itself: a plan goes live, or a version that was there does again. */
+/** What is done to a Space itself: a plan goes live, a version that was there does again, or he names it. */
 export type SpaceCommand =
 	| { do: "swap"; turn: HeldTurn }
-	| ({ do: "use" } & VersionAct);
-export type SpaceDone<C extends SpaceCommand> = C["do"] extends "swap"
-	? PlanLive
-	: VersionUsed & { again: boolean };
+	| ({ do: "use" } & VersionAct)
+	| ({ do: "name" } & NameAsk);
+export interface SpaceDone {
+	swap: PlanLive;
+	use: VersionUsed & { again: boolean };
+	name: SpaceChanged & { again: boolean };
+}
 
 /**
- * The only writer of Spaces and their versions. A version is put behind all others and never
+ * The only writer of Spaces and their versions, but for what an archive stops (`shelving.ts`). A version is put behind all others and never
  * changed; which one is live moves in one transaction, that asks the login again and counts `rev`
  * up. No record is touched.
  */
@@ -49,16 +53,23 @@ export class SpaceStore {
 	async save<C extends SpaceCommand>(
 		id: string | null,
 		command: C,
-	): Promise<SpaceDone<C>> {
+	): Promise<SpaceDone[C["do"]]> {
 		return this.sql.begin(async (tx) => {
 			const space = await lockTalk(tx, this.access, id);
-			const done =
-				command.do === "swap"
-					? await this.#swap(tx, space, command.turn)
-					: await this.#use(tx, space, command);
+			const done = await this.#do(tx, space, command);
 			await this.access.check(tx);
-			return done as SpaceDone<C>;
-		}) as Promise<SpaceDone<C>>;
+			return done as SpaceDone[C["do"]];
+		}) as Promise<SpaceDone[C["do"]]>;
+	}
+	#do(
+		tx: TransactionSQL,
+		space: OpenSpace | undefined,
+		command: SpaceCommand,
+	): Promise<SpaceDone[SpaceCommand["do"]]> {
+		if (command.do === "swap") return this.#swap(tx, space, command.turn);
+		return command.do === "use"
+			? this.#use(tx, space, command)
+			: this.#name(tx, space, command);
 	}
 
 	async #swap(
@@ -89,11 +100,13 @@ export class SpaceStore {
 
 	async #append(
 		tx: TransactionSQL,
-		{ id }: OpenSpace,
-		{ name, cloth, def, did }: Planned,
+		{ id, name: now }: OpenSpace,
+		{ name: planned, was = now, cloth, def, did }: Planned,
 		plan: string,
 	) {
 		const { team, me } = this.access;
+		// He named it by hand since the Builder looked at it, and that is what it is called.
+		const name = was === now ? planned : now;
 		const [{ n }]: [{ n: number }] = await tx`INSERT INTO web_space_versions
 			(team_id, owner_id, space_id, n, name, cloth, def, say, plan_id)
 			SELECT ${team}, ${me}, ${id}, max(n) + 1, ${name}, ${cloth}, ${JSON.stringify(def)}::text::jsonb, ${did}, ${plan}
@@ -152,5 +165,35 @@ export class SpaceStore {
 		const used = { version: n, before: from, rev: Number(rev) };
 		await leaveReceipt(tx, this.access, requestId, asked, used);
 		return { ...used, again: false };
+	}
+
+	/** A name of his own. A plan drawn before it still has the old one in its picture, so it goes. */
+	async #name(
+		tx: TransactionSQL,
+		space: OpenSpace | undefined,
+		{ requestId, name }: NameAsk,
+	): Promise<SpaceChanged & { again: boolean }> {
+		if (!space) throw missing();
+		const { id } = space;
+		const { scope } = this.access;
+		const asked = markOf(id, "name", name);
+		const before = await receiptOf<SpaceChanged>(
+			tx,
+			this.access,
+			requestId,
+			asked,
+		);
+		if (before) return { ...before, again: true };
+		if (space.archivedAt) throw new SpaceError("archived");
+		const [{ rev }]: [{ rev: string }] = await tx`UPDATE web_spaces s SET
+			name = ${name}, rev = s.rev + 1, updated_at = clock_timestamp(),
+			named = jsonb_build_object('name', ${name}::text, 'after', (SELECT max(v.n) FROM web_space_versions v
+				WHERE v.team_id = s.team_id AND v.owner_id = s.owner_id AND v.space_id = s.id))
+			WHERE s.team_id = ${scope.team} AND s.owner_id = ${scope.owner} AND s.id = ${id}
+			RETURNING s.rev::text`;
+		await replaceOthers(tx, { ...scope, space: id }, requestId);
+		const named = { rev: Number(rev) };
+		await leaveReceipt(tx, this.access, requestId, asked, named);
+		return { ...named, again: false };
 	}
 }

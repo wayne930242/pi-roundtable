@@ -232,7 +232,13 @@ describe("the authorization table", () => {
 				);
 	});
 
-	test("Spaces are their owner's, and there only on a host that has them", () => {
+	test("Spaces are their owner's but for what someone they are shared with asks, and there only on a host that has them", () => {
+		const open = new Set([
+			"GET api/spaces",
+			"GET api/spaces/x",
+			"GET api/spaces/x/data",
+			"POST api/spaces/x/records",
+		]);
 		for (const [method, path] of [
 			["GET", "api/spaces"],
 			["POST", "api/spaces/frame-test"],
@@ -249,6 +255,14 @@ describe("the authorization table", () => {
 			["POST", "api/spaces/x/press"],
 			["GET", "api/spaces/x/versions"],
 			["POST", "api/spaces/x/versions/1/use"],
+			["GET", "api/spaces/x/seen"],
+			["GET", "api/spaces/x/seen/data"],
+			["GET", "api/spaces/x/shares"],
+			["PUT", "api/spaces/x/shares/y"],
+			["DELETE", "api/spaces/x/shares/y"],
+			["POST", "api/spaces/x/archive"],
+			["POST", "api/spaces/x/restore"],
+			["PATCH", "api/spaces/x/name"],
 			["POST", "api/spaces/x/records"],
 			["PATCH", "api/spaces/x/records/y"],
 			["DELETE", "api/spaces/x/records/y"],
@@ -260,7 +274,11 @@ describe("the authorization table", () => {
 					path,
 					who,
 					got: outcome(method, path, { ...subject, spaces: true }),
-				}).toEqual({ path, who, got: HIDDEN[who] as Outcome });
+				}).toEqual({
+					path,
+					who,
+					got: (open.has(`${method} ${path}`) ? V : HIDDEN)[who] as Outcome,
+				});
 			}
 	});
 

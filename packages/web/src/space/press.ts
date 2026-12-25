@@ -14,6 +14,7 @@ import { leaveReceipt, markOf, receiptOf } from "./receipts.ts";
 import { badRequest, SpaceError } from "./refusal.ts";
 import type { Pressing, SpaceRuns } from "./runs.ts";
 import type { Acted, NotedAct, SpaceSchedules } from "./schedules.ts";
+import type { Shelving } from "./shelving.ts";
 import type { Lease, SpaceSources } from "./sources.ts";
 import type { Id, Press, SourceInfo, SpaceDef } from "./types.ts";
 
@@ -54,6 +55,7 @@ export interface PressDesk {
 	sources: SpaceSources;
 	runs: SpaceRuns;
 	schedules: SpaceSchedules;
+	shelving: Shelving;
 	/** What the host's sources are called. */
 	named: Readonly<Record<Id, SourceInfo>>;
 	presentation: ConsolePresentation | undefined;
@@ -138,24 +140,36 @@ export class Presses {
 				await schedules.forget(this.access, requestId);
 			throw error;
 		}
-		return this.#acted(id, acted, requestId, asked);
+		return this.#acted(id, { ...acted, act }, requestId, asked);
 	}
 
-	#acted(
+	async #acted(
 		id: string,
-		acted: Acted,
+		acted: Acted & { act: ScheduleAct },
 		requestId: string,
 		asked: string,
 	): Promise<SpacePressed> {
-		return this.desk.sql.begin(async (tx) => {
-			await this.access.lock(tx, id);
+		const { shelving } = this.desk;
+		const late = await this.desk.sql.begin(async (tx) => {
+			const { archivedAt } = await this.access.lock(tx, id);
+			const { act, schedule } = acted;
+			const late =
+				archivedAt !== null &&
+				act !== "run" &&
+				(await shelving.pressed(tx, this.#whose, id, {
+					name: `${schedule}`,
+					act,
+				}));
 			await this.desk.schedules.remember(tx, this.#whose, acted, requestId);
 			// The very same request at the same time did the same, and may have been first.
 			if (!(await receiptOf(tx, this.access, requestId, asked)))
 				await leaveReceipt(tx, this.access, requestId, asked, {});
 			await this.access.check(tx);
-			return {};
+			return late;
 		});
+		// The Space was archived meanwhile, and what it shows does not go on without it.
+		if (late) await shelving.finish(this.#whose, id);
+		return {};
 	}
 
 	/** The same press once more, of which only is known what it was about to do. */
@@ -168,7 +182,8 @@ export class Presses {
 		const { requestId } = ask;
 		const { me } = this.access;
 		const acted = await this.desk.schedules.became(me, noted, requestId);
-		if (acted) return this.#acted(id, acted, requestId, asked);
+		if (acted)
+			return this.#acted(id, { ...acted, act: noted.act }, requestId, asked);
 		if (noted.act === "run") return this.press(id, ask, true);
 		// It was never done, or somebody has undone it since: he sees how it stands, and may press anew.
 		if (!noted.fresh) throw new SpaceError("changed");
