@@ -5,6 +5,16 @@ import { translate as t } from "../../lib/messages.ts";
 import { useSpace } from "../space-context.ts";
 import { Dots } from "./press-note.tsx";
 
+export function filling(
+	space: ReturnType<typeof useSpace>,
+	source: Id,
+): boolean {
+	return (
+		space.owner &&
+		(space.sources[source]?.filling === true || space.ranges.filling(source))
+	);
+}
+
 /** How old the host's copy of a source is, that it is being asked, or that it could not be reached. */
 export function CopyLine({
 	source,
@@ -17,7 +27,8 @@ export function CopyLine({
 	/** What can be done about it, while it is not asked. */
 	children?: ReactNode;
 }) {
-	const copy = useSpace().sources[source];
+	const space = useSpace();
+	const copy = space.sources[source];
 	const name = copy?.name ?? source;
 	const asked = busy || copy?.busy === true;
 	const failed = !asked && copy?.failed === true;
@@ -29,6 +40,7 @@ export function CopyLine({
 		>
 			<span>
 				{asked ? t("Asking {name} for numbers", { name }) : aged(name, copy)}
+				{filling(space, source) ? t(" · older days are still coming") : null}
 			</span>
 			{asked ? <Dots /> : children}
 		</div>

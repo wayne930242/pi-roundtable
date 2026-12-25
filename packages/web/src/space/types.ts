@@ -282,6 +282,12 @@ export interface SourceInfo {
 export interface SpaceSource extends SourceInfo {
 	id: Id;
 	/**
+	 * Maximum days per read, a whole number from 3 to 366. A refresh reads the last three days
+	 * first, then fills gaps newest first, pausing 30 seconds between calls. It goes back as far
+	 * as the owner's live queries need, at least 14 days. Omit to read up to 366 days at once.
+	 */
+	days?: number;
+	/**
 	 * One number a day. Read-only; called for the owner alone, never with a page's words.
 	 *
 	 * A day left out means that it has no number; it is asked for again a day later. The same goes for

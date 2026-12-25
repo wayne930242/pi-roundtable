@@ -11,17 +11,18 @@ import type {
 	SpaceDef,
 } from "../../../src/space/types.ts";
 import { useSpace } from "../space-context.ts";
-import { CopyLine } from "./source-copy.tsx";
+import { CopyLine, filling } from "./source-copy.tsx";
 
-/** Says below a part that a source of its numbers cannot be reached, where nothing else of the page does. */
+/** Reports failed or incomplete reads below a part if no control on the page does. */
 export function FailedCopies({ el }: { el: Id }) {
-	const { owner, page, sources, view } = useSpace();
-	const failed = Object.keys(sources).filter(
-		(id) => sources[id]?.failed && !sources[id].busy,
+	const space = useSpace();
+	const { owner, page, sources, view } = space;
+	const incomplete = Object.keys(sources).filter(
+		(id) => (sources[id]?.failed && !sources[id].busy) || filling(space, id),
 	);
-	if (!view || !page || !failed.length) return null;
+	if (!view || !page || !incomplete.length) return null;
 	const told = toldAt(view.def, page, owner);
-	return failed
+	return incomplete
 		.filter((source) => told.get(source) === el)
 		.map((source) => <CopyLine key={source} source={source} />);
 }

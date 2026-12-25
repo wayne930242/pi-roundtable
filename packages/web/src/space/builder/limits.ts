@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 export const BUILDER = {
 	/** The longest one call of the model takes. */
 	callMs: 120_000,
+	/** Calls of the model per build, including retries without a picture. */
+	calls: 18,
 	/** The longest a plan thinks, or is built. */
 	runMs: 600_000,
 	/** Including the time in the queue for a browser. */

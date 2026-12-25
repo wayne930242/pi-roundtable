@@ -212,7 +212,7 @@ export class SpaceViews {
 	): Promise<SpaceData> {
 		const { sources, definitions } = this.desk;
 		const whose = { team: access.team, owner: access.me };
-		const { data, mine } = await readAtOnce(
+		const { data, mine, chosen } = await readAtOnce(
 			this.host.database,
 			async (tx, ask) => {
 				const space = await this.#find(tx, access, id, seen);
@@ -222,7 +222,8 @@ export class SpaceViews {
 				const at = this.#reading(access, space);
 				const answers: [Id, QueryAnswer][] = [];
 				const failed: Id[] = [];
-				for (const [query, wanted] of queriesOf(def, shown?.def ?? def, asked))
+				const queries = queriesOf(def, shown?.def ?? def, asked);
+				for (const [query, wanted] of queries)
 					try {
 						const answer = await ask((part) =>
 							answerQuery(part, at, def, wanted),
@@ -240,14 +241,28 @@ export class SpaceViews {
 					rev: revFor(space),
 					answers: Object.fromEntries(answers),
 					failed,
-					sources: own ? await sources.copies(tx, whose, sourcesOf(def)) : {},
+					sources: own
+						? await sources.copies(
+								tx,
+								whose,
+								sourcesOf(def),
+								queries.map(([, q]) => q),
+							)
+						: {},
 				};
-				return { data, mine: own && !space.archivedAt };
+				const chosen =
+					asked.days === undefined
+						? undefined
+						: { space: id, version, queries };
+				return { data, mine: own && !space.archivedAt, chosen };
 			},
 		);
 		// Only its owner's visit asks a source, and he has his answer before the source has.
 		return mine
-			? { ...data, sources: await sources.refreshOld(whose, data.sources) }
+			? {
+					...data,
+					sources: await sources.refreshOld(whose, data.sources, chosen),
+				}
 			: data;
 	}
 

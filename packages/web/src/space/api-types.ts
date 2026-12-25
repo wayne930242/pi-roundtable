@@ -157,6 +157,8 @@ export interface SourceCopy {
 	when: string;
 	/** It is being asked now. A `spaces` frame tells when that is over. */
 	busy?: true;
+	/** Older days of a range the page reads are still missing. */
+	filling?: true;
 	/** It gave no answer the last time, so the numbers are still those of `at`. */
 	failed?: true;
 }
