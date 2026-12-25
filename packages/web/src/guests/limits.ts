@@ -67,7 +67,8 @@ interface Reading {
 export class GuestLimits {
 	readonly requests = new Slots(8);
 	readonly database = new Slots(3);
-	readonly bodies = new Slots(8, 0);
+	/** Two admissions per guest, even when all twenty guests are uploading. */
+	readonly bodies = new Slots(40, 0);
 	readonly #google = new Slots(4, 0);
 	readonly #codes: number[] = [];
 	readonly #ips = new Map<string, number[]>();
