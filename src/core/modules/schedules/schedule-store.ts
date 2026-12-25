@@ -7,9 +7,8 @@ import type { Tier } from "../../identity/speakers.ts";
 import type { ScheduleStore } from "../../plugin-api/services.ts";
 import type { PrecheckTool } from "./precheck-tools.ts";
 import { nextRun, type Recurrence } from "./recurrence.ts";
+import { SCHEDULE_MIGRATIONS, scheduleTables } from "./schedule-migrations.ts";
 import {
-	occurrenceMigration,
-	pauseMigration,
 	revisionOf,
 	ScheduleVersions,
 	versioned,
@@ -19,6 +18,8 @@ import type { SchedulePlan } from "./schedule-tools.ts";
 export interface Schedule {
 	/** While paused, nextRun is the stored time, not a pending firing. */
 	paused?: boolean;
+	/** What the pause was made for, as whoever made it named that; absent for one made by hand. */
+	pausedFor?: string;
 	id: number;
 	channel: ChannelKey;
 	/** The name of the background target whose conversation runs it; stored in the `mode` column. */
@@ -69,6 +70,12 @@ export interface NewSchedule {
 
 export interface ScheduleChange {
 	paused?: boolean;
+	/**
+	 * With `paused: true`: what it is paused for, a name of the caller's own, kept with the pause this
+	 * change makes and not with one that stands already. With `paused: false`: the change is made only
+	 * where the pause was made for this. Any other pause or resume takes the name away.
+	 */
+	pausedFor?: string;
 	title?: string;
 	prompt?: string;
 	recurrence?: Recurrence;
@@ -85,6 +92,7 @@ export interface ScheduleChange {
 
 interface Row {
 	paused: boolean;
+	paused_for: string | null;
 	definition_id: string;
 	id: string | number;
 	channel_key: ChannelKey;
@@ -117,6 +125,7 @@ function toSchedule(row: Row): Schedule {
 			id: Number(row.id),
 			channel: row.channel_key,
 			...(row.paused && { paused: true }),
+			...(row.paused && row.paused_for && { pausedFor: row.paused_for }),
 			target: row.mode,
 			title: row.title,
 			prompt: row.prompt,
@@ -193,63 +202,9 @@ export class PgScheduleStore implements ScheduleStore {
 	}
 
 	/** The store's tables; the host runs this before any store attaches. */
-	static readonly migration: Migration = {
-		name: "schedules",
-		up: async (sql) => {
-			await sql`
-				CREATE TABLE IF NOT EXISTS schedules (
-					id bigserial PRIMARY KEY,
-					channel_key text NOT NULL,
-					mode text NOT NULL,
-					title text NOT NULL,
-					prompt text NOT NULL,
-					recurrence text NOT NULL,
-					next_run timestamptz NOT NULL,
-					created_by_id text NOT NULL,
-					created_by_name text NOT NULL,
-					created_at timestamptz NOT NULL DEFAULT now(),
-					last_run timestamptz,
-					last_status text
-				)`;
-			// Schedules made before tiers existed were the owner's.
-			await sql`ALTER TABLE schedules ADD COLUMN IF NOT EXISTS created_tier text NOT NULL DEFAULT 'owner'`;
-			await sql`CREATE INDEX IF NOT EXISTS schedules_next_run ON schedules (next_run)`;
-			await sql`CREATE INDEX IF NOT EXISTS schedules_channel ON schedules (channel_key)`;
-		},
-	};
-
+	static readonly migration = scheduleTables;
 	static migrations(): Migration[] {
-		return [
-			PgScheduleStore.migration,
-			{
-				name: "schedules-precheck",
-				up: async (sql) => {
-					await sql`ALTER TABLE schedules ADD COLUMN IF NOT EXISTS precheck text`;
-				},
-			},
-			{
-				name: "schedules-precheck-script",
-				up: async (sql) => {
-					await sql`ALTER TABLE schedules ADD COLUMN IF NOT EXISTS precheck_script text`;
-				},
-			},
-			{
-				// Scripts saved before have none, and their tools are checked when they next run.
-				name: "schedules-precheck-tools",
-				up: async (sql) => {
-					await sql`ALTER TABLE schedules ADD COLUMN IF NOT EXISTS precheck_tools text`;
-				},
-			},
-			{
-				// Schedules made before have none: their turns keep the runtime's default time limit.
-				name: "schedules-time-limit",
-				up: async (sql) => {
-					await sql`ALTER TABLE schedules ADD COLUMN IF NOT EXISTS time_limit_minutes integer`;
-				},
-			},
-			occurrenceMigration,
-			pauseMigration,
-		];
+		return [...SCHEDULE_MIGRATIONS];
 	}
 
 	/** The store over the host's migrated pool. */
@@ -333,7 +288,10 @@ export class PgScheduleStore implements ScheduleStore {
 			return this.#sql.begin(async (tx) => {
 				const [row]: Row[] =
 					await tx`SELECT * FROM schedules WHERE id=${id} AND channel_key=${channel} FOR UPDATE`;
-				if (row) return this.#update(tx, toSchedule(row), change);
+				if (!row) return undefined;
+				const current = toSchedule(row);
+				// The row is held, so what kept it as it was is a pause made for something else.
+				return (await this.#update(tx, current, change)) ?? current;
 			});
 		const current = await this.get(id);
 		if (!current || current.channel !== channel) return undefined;
@@ -410,6 +368,13 @@ export class PgScheduleStore implements ScheduleStore {
 			change.timeLimitMinutes === undefined
 				? (current.timeLimitMinutes ?? null)
 				: change.timeLimitMinutes;
+		// Whether the name with the pause stays, which it is otherwise, and the only pause to be ended.
+		const pausedFor = change.pausedFor ?? null;
+		const keeps =
+			change.paused === undefined ||
+			(change.paused && !!current.paused && pausedFor !== null);
+		const named = change.paused ? pausedFor : null;
+		const only = change.paused === false ? pausedFor : null;
 		let next = change.nextRun;
 		if (current.paused && change.paused === false) {
 			next = nextRun(change.recurrence ?? current.recurrence, new Date());
@@ -421,6 +386,7 @@ export class PgScheduleStore implements ScheduleStore {
 		const rows: Row[] = await sql`
 			UPDATE schedules SET
 				paused = ${change.paused ?? !!current.paused},
+				paused_for = CASE WHEN ${keeps}::boolean THEN paused_for ELSE ${named}::text END,
 				title = ${change.title ?? current.title},
 				prompt = ${change.prompt ?? current.prompt},
 				recurrence = ${JSON.stringify(change.recurrence ?? current.recurrence)},
@@ -430,6 +396,7 @@ export class PgScheduleStore implements ScheduleStore {
 				precheck_tools = ${precheckTools},
 				time_limit_minutes = ${timeLimit}
 			WHERE id = ${id} AND channel_key = ${channel} AND definition_id = ${revisionOf(current)} AND paused = ${!!current.paused} AND date_trunc('milliseconds',next_run) = ${current.nextRun}
+				AND (${only}::text IS NULL OR NOT paused OR paused_for = ${only})
 			RETURNING *`;
 		if (rows[0] && rows[0].definition_id !== revisionOf(current))
 			this.versions.changed(id);
