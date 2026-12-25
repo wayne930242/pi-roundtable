@@ -188,6 +188,7 @@ const CJK_FILES = [
 	"packages/web/src/i18n/zh-tw.ts",
 	"packages/web/src/i18n/zh-tw-app.ts",
 	"packages/web/src/i18n/zh-tw-batch.ts",
+	"packages/web/src/i18n/zh-tw-guests.ts",
 	"packages/web/src/i18n/zh-tw-helper.ts",
 	"packages/web/src/i18n/zh-tw-knights.ts",
 	"packages/web/src/i18n/zh-tw-people.ts",
