@@ -276,7 +276,10 @@ describeDb("a Space as a whole, on the page", () => {
 			resting = reason;
 			try {
 				await choose("Who sees it");
-				await f.until(() => f.find("dialog .space-share li"), "the grant");
+				await f.until(
+					() => f.find(`dialog [aria-label="Stop sharing with ${name}"]`),
+					"the grant",
+				);
 				expect(sheet()).toContain(words);
 				expect(sheet()).toContain("Only you see it now");
 				expect(f.find(`dialog [aria-label="As ${name} sees it"]`)).toBeNull();

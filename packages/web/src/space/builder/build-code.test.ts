@@ -4,6 +4,7 @@ import {
 	beforeAll,
 	beforeEach,
 	expect,
+	type Mock,
 	spyOn,
 	test,
 } from "bun:test";
@@ -56,10 +57,14 @@ describeDb("a build with a custom part", () => {
 	const checker = new FakeChecker();
 	const real = { ...BUILDER };
 	let host: BuilderHost;
+	let ahead = 0;
+	let clock: Mock<typeof Date.now>;
 	const start = async () => {
 		host = await builderHost({ team, spaces: { checker } }, model);
 	};
 	beforeAll(async () => {
+		const now = Date.now.bind(Date);
+		clock = spyOn(Date, "now").mockImplementation(() => now() + ahead);
 		Object.assign(BUILDER, { sweepMs: 100 });
 		await start();
 	}, 30_000);
@@ -74,6 +79,7 @@ describeDb("a build with a custom part", () => {
 		await host.sql`UPDATE web_space_turns SET at = at - interval '2 hours'`;
 	});
 	afterAll(async () => {
+		clock.mockRestore();
 		Object.assign(BUILDER, real);
 		await host?.stop();
 	});
@@ -112,12 +118,14 @@ describeDb("a build with a custom part", () => {
 		);
 		expect(plan.seenBy.people.toSorted()).toEqual(["guest", "member"]);
 		await host.sql`UPDATE principals SET disabled_at=now() WHERE id=${guest}`;
+		ahead += 31_000;
 		try {
 			expect(await host.turn(plan.id)).toMatchObject({
 				seenBy: { people: ["member"], entry: true },
 			});
 		} finally {
 			await host.sql`UPDATE principals SET disabled_at=NULL WHERE id=${guest}`;
+			ahead += 31_000;
 		}
 	});
 
@@ -125,9 +133,8 @@ describeDb("a build with a custom part", () => {
 		const run = checker.run.bind(checker);
 		for (const why of ["archived", "signed_out"]) {
 			const space = await seeded();
-			const now = Date.now.bind(Date);
-			let ahead = 0;
-			const clock = spyOn(Date, "now").mockImplementation(() => now() + ahead);
+			await host.sql`UPDATE web_space_code SET tests = ${JSON.stringify(balconySteps)}::text::jsonb
+				WHERE team_id = ${team} AND hash = ${hashOfCode(balconyCode)}`;
 			const queued = Promise.withResolvers<void>();
 			checker.run = async (job) => {
 				job.onQueue?.(true);
@@ -161,13 +168,8 @@ describeDb("a build with a custom part", () => {
 					expect((await host.request(`/plans/${id}`)).ok).toBe(false);
 			} finally {
 				checker.run = run;
-				try {
-					await host.sql`UPDATE principals SET disabled_at=NULL WHERE id=${OWNER}`;
-					ahead += 31_000;
-					await host.config("owner");
-				} finally {
-					clock.mockRestore();
-				}
+				await host.sql`UPDATE principals SET disabled_at=NULL WHERE id=${OWNER}`;
+				ahead += 31_000;
 			}
 		}
 	});

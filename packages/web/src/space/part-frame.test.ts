@@ -1,5 +1,13 @@
 // The document of a custom part over a real host: who gets it, for which code, and with which headers.
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	type Mock,
+	spyOn,
+	test,
+} from "bun:test";
 import { describeDb } from "pi-roundtable/testing";
 import {
 	balcony,
@@ -51,7 +59,12 @@ describeDb("the frame of a custom part over a real host", () => {
 	const mine = () => ({ team: host.team, owner: OWNER });
 	const made = (def: SpaceDef, owner = OWNER) =>
 		seedSpace(host.sql, { team: host.team, owner, defs: [def] });
+	let ahead = 0;
+	let clock: Mock<typeof Date.now>;
 	beforeAll(async () => {
+		// The identity service captures its clock at boot.
+		const now = Date.now.bind(Date);
+		clock = spyOn(Date, "now").mockImplementation(() => now() + ahead);
 		host = await spaceHost();
 		hash = await seedCode(host.sql, mine(), balconyCode);
 		space = await made(balcony);
@@ -59,7 +72,10 @@ describeDb("the frame of a custom part over a real host", () => {
 		const person = await personOf(host, "guest");
 		await shareWith(host.sql, { team: host.team, space, person });
 	}, 30_000);
-	afterAll(async () => host?.stop());
+	afterAll(async () => {
+		clock.mockRestore();
+		await host?.stop();
+	});
 
 	/** As a browser asks for the document of an `<iframe>`. */
 	const framed = (id: string, code: string, who = "owner", method = "GET") =>
@@ -126,9 +142,6 @@ describeDb("the frame of a custom part over a real host", () => {
 		const id = await made(balcony);
 		const person = await personOf(host, "member");
 		await shareWith(host.sql, { team: host.team, space: id, person });
-		const now = Date.now.bind(Date);
-		let ahead = 0;
-		const clock = spyOn(Date, "now").mockImplementation(() => now() + ahead);
 		const opens = async () => {
 			ahead += 31_000;
 			return [
@@ -158,7 +171,8 @@ describeDb("the frame of a custom part over a real host", () => {
 			// The owner may still look at an archived Space.
 			expect((await framed(id, hash)).ok).toBe(true);
 		} finally {
-			clock.mockRestore();
+			await host.sql`DELETE FROM web_space_shares WHERE space_id=${id} AND person_id=${person}`;
+			ahead += 31_000;
 		}
 	});
 

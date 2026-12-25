@@ -41,6 +41,13 @@ export const isPart =
 	(el: El): el is Placed<T> =>
 		el.type === type;
 
+/** Kinds a reader can add on this page of the shared definition. */
+export const entryKinds = (page: Page): Id[] =>
+	placed(page).flatMap((el) => {
+		if (isPart("Entry")(el)) return el.props.kinds;
+		return isPart("Custom")(el) ? (el.props.adds ?? []) : [];
+	});
+
 /** Every element of one part in the whole Space. */
 export const partsOf = <T extends PartType>(
 	{ pages }: Pick<SpaceDef, "pages">,

@@ -3,7 +3,7 @@ import { type ConsolePresentation, message } from "../../features.ts";
 import type { SpaceAccess } from "../access.ts";
 import type { Cloth } from "../api-types.ts";
 import type { Definitions } from "../definitions.ts";
-import { placed } from "../parts.ts";
+import { entryKinds } from "../parts.ts";
 import { readKinds } from "../rules/kinds.ts";
 import { Reader } from "../rules/reader.ts";
 import { sampleState } from "../sample.ts";
@@ -233,7 +233,7 @@ function planned(
 				say,
 			}),
 		},
-		entry: !!page && placed(page).some(({ type }) => type === "Entry"),
+		entry: !!page && entryKinds(page).length > 0,
 		from: base?.from ?? null,
 	};
 }

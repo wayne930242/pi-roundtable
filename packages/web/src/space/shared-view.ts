@@ -1,5 +1,5 @@
 import type { SpaceSchedule } from "./api-types.ts";
-import { isPart, OPENS, placed } from "./parts.ts";
+import { entryKinds, isPart, OPENS, placed } from "./parts.ts";
 import { holds, keyOf, reachOf } from "./reach.ts";
 import { sharedEntry } from "./shared-entry.ts";
 import type {
@@ -61,13 +61,7 @@ export function sharedView(def: SpaceDef): SharedView {
 function work(def: SpaceDef): SharedView {
 	const pages = pagesOf(def);
 	const { drawn, kinds } = drawnBy(def, pages);
-	const offers = new Set<Id>();
-	for (const el of pages.flatMap(placed)) {
-		if (isPart("Entry")(el))
-			for (const kind of el.props.kinds) offers.add(kind);
-		if (isPart("Custom")(el))
-			for (const kind of el.props.adds ?? []) offers.add(kind);
-	}
+	const offers = new Set(pages.flatMap(entryKinds));
 	const shown = def.kinds.flatMap((kind) => kindOf(kind, offers, kinds) ?? []);
 	return {
 		def: {
