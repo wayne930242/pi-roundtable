@@ -18,7 +18,7 @@ const mark = (id?: string) =>
 		`${location.pathname}${location.search}${id ? `#/${id}` : ""}`,
 	);
 
-/** A login owns the book, its pending answers and its notices. Only an explicit logout erases words. */
+/** A login owns the book, its pending answers and its notices. Only a confirmed discard or the end of that invitation erases words. */
 export class Visit {
 	readonly #signal = signal();
 	readonly subscribe = this.#signal.subscribe;
@@ -27,6 +27,7 @@ export class Visit {
 	cards?: SpaceCard[];
 	space?: OpenSpace;
 	endedBy?: string;
+	endedLook?: Pick<GuestMe, "look" | "locale">;
 	unsaved = "";
 	#discarding = false;
 	expired = false;
@@ -73,7 +74,8 @@ export class Visit {
 			cache: "no-store",
 			signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
 			headers: {
-				...(me && path !== "/api/me" && { "x-space-guest": me.id }),
+				// A return check may discover a new login, but must not spend its ending.
+				...(me && { "x-space-guest": me.id }),
 				...(body !== undefined && { "content-type": "application/json" }),
 			},
 			...(body !== undefined && { body: JSON.stringify(body) }),
@@ -81,13 +83,18 @@ export class Visit {
 		const answer = await response.json().catch(() => undefined);
 		signal.throwIfAborted();
 		if (response.status === 401) {
-			const code = (answer as GuestSignedOut | undefined)?.code;
-			if (code === "ended") {
-				this.endedBy = me?.ownerName ?? "";
-				this.unsaved = remaining(this.#open.values(), this.#device);
-				this.#drop(true);
+			const notice = answer as GuestSignedOut | undefined;
+			if (notice?.code === "ended") {
+				this.endedBy = notice.ownerName ?? me?.ownerName ?? "";
+				if (notice.look && notice.locale)
+					this.endedLook = { look: notice.look, locale: notice.locale };
+				// A fresh page has no open drafts to show. Never open another account's copies here.
+				if (me && me.id === notice.id)
+					this.unsaved = remaining(this.#open.values(), this.#device);
+				this.#drop();
+				if (notice.id) discard(notice.id);
 				mark();
-			} else if (code === "expired" && me) {
+			} else if (notice?.code === "expired" && me) {
 				this.#identifying = false;
 				this.expired = true;
 				this.#device?.share("resume", true);
@@ -101,7 +108,7 @@ export class Visit {
 				if (!this.#checking) {
 					this.#identifying = true;
 					this.#emit();
-					this.#checking = this.#identify(true).finally(() => {
+					this.#checking = this.#identify("replace").finally(() => {
 						this.#checking = undefined;
 					});
 				}
@@ -125,17 +132,26 @@ export class Visit {
 	get checking() {
 		return this.#identifying;
 	}
-	async #identify(replacing = false) {
+	async #identify(reason: "open" | "replace" | "return" = "open") {
+		const replacing = reason !== "open";
 		try {
 			const me = await this.#read<GuestMe>("/api/me");
-			if (this.endedBy !== undefined || this.expired) return;
-			if (replacing) {
-				this.#drop();
+			if (this.endedBy !== undefined || (this.expired && reason !== "return"))
+				return;
+			if (replacing && this.me?.id !== me.id) {
+				this.#drop(this.#discarding);
 				mark();
 			}
 			this.#identifying = false;
+			this.expired = false;
 			this.me = me;
-			this.#device = openDevice(me.id);
+			if (!this.#device) {
+				const device = openDevice(me.id);
+				this.#device = device;
+				device.onEdit = () => {
+					if (device === this.#device) this.stay();
+				};
+			}
 			if (this.#device.shared("resume")) {
 				this.resumed = this.hasWords();
 				this.#device.share("resume", false);
@@ -152,9 +168,9 @@ export class Visit {
 		}
 	}
 	refresh(): Promise<void> {
+		if (this.#checking) return this.#checking;
 		if (this.left || this.endedBy !== undefined || this.expired)
 			return Promise.resolve();
-		if (this.#checking) return this.#checking;
 		this.#reading ??= (this.me ? this.#shelf() : this.#identify()).finally(
 			() => {
 				this.#reading = undefined;
@@ -250,13 +266,16 @@ export class Visit {
 			!!this.#device?.names().some((name) => /\/(words|kept)\//.test(name))
 		);
 	}
+	stay() {
+		this.#discarding = false;
+	}
 	async logout() {
 		const me = this.me;
 		if (!me) return;
 		this.#discarding = true;
 		await this.#read("/auth/logout", "POST");
 		if (me !== this.me) return;
-		this.#drop(true);
+		this.#drop(this.#discarding);
 		this.left = true;
 		mark();
 		this.#emit();
@@ -266,15 +285,31 @@ export class Visit {
 			if (document.visibilityState !== "hidden") void this.refresh();
 		};
 		check();
-		const timer = setInterval(check, 30000);
-		document.addEventListener("visibilitychange", check);
+		const returned = () => {
+			if (document.visibilityState === "hidden") return;
+			if (!this.expired) return check();
+			this.#checking ??= this.#identify("return").finally(() => {
+				this.#checking = undefined;
+			});
+		};
+		let timer: ReturnType<typeof setInterval> | undefined;
+		const poll = () => {
+			if (this.expired || this.left || this.endedBy !== undefined) {
+				clearInterval(timer);
+				timer = undefined;
+			} else timer ??= setInterval(check, 30000);
+		};
+		poll();
+		const stop = this.subscribe(poll);
+		document.addEventListener("visibilitychange", returned);
 		window.addEventListener("hashchange", check);
-		window.addEventListener("pageshow", check);
+		window.addEventListener("pageshow", returned);
 		return () => {
+			stop();
 			clearInterval(timer);
-			document.removeEventListener("visibilitychange", check);
+			document.removeEventListener("visibilitychange", returned);
 			window.removeEventListener("hashchange", check);
-			window.removeEventListener("pageshow", check);
+			window.removeEventListener("pageshow", returned);
 		};
 	}
 }

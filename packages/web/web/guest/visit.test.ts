@@ -175,7 +175,7 @@ for (const event of ["pageshow", "visibilitychange"])
 				(event === "pageshow" ? window : document).dispatchEvent(
 					new Event(event),
 				);
-				await Bun.sleep(5);
+				await visit.refresh();
 			};
 			await returned();
 			expect(urls.at(-1)).toBe("/api/me");

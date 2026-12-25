@@ -220,6 +220,7 @@ export class Words {
 	/** They hold what he sees and types, also when another page has other words by now. */
 	write(kind: Id, field: Id, value: string | boolean): void {
 		if (this.locked) return;
+		this.space.device.onEdit?.();
 		const { [field]: _fault, ...faults } = this.faults;
 		this.#tell({ faults, said: undefined });
 		const typed = { ...this.typed(kind), [field]: value };

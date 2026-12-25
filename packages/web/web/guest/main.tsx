@@ -16,7 +16,7 @@ function width() {
 width();
 media.addEventListener("change", width);
 visit.subscribe(() => {
-	const me = visit.me;
+	const me = visit.me ?? visit.endedLook;
 	if (!me) return;
 	document.documentElement.lang = me.locale;
 	if (document.documentElement.dataset.look !== me.look) {

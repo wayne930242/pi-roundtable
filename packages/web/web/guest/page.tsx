@@ -104,13 +104,19 @@ function Room({ visit, me, space }: Props & { space: OpenSpace }) {
 	const prefix = `space-${space.id}`;
 	const many = (visit.cards?.length ?? 0) > 1;
 	const inCard = visit.expired && page && entryKinds(page).length > 0;
-	const [continued, setContinued] = useState(visit.resumed);
+	const [continued, setContinued] = useState(false);
+	const resumed = visit.resumed;
+	useEffect(() => {
+		if (resumed) {
+			visit.resumed = false;
+			setContinued(true);
+		}
+	}, [resumed, visit]);
 	useEffect(() => {
 		if (!continued) return;
-		visit.resumed = false;
 		const timer = setTimeout(() => setContinued(false), 4500);
 		return () => clearTimeout(timer);
-	}, [continued, visit]);
+	}, [continued]);
 	return (
 		<OpenSpaceContext.Provider value={space}>
 			<div className="space-room">
@@ -279,7 +285,10 @@ function Account({ me, visit }: Props) {
 								<button
 									type="button"
 									className="secondary"
-									onClick={close}
+									onClick={() => {
+										visit.stay();
+										close();
+									}}
 									disabled={busy}
 								>
 									{t("Stay signed in for now")}
