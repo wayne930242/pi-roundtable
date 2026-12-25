@@ -227,19 +227,21 @@ test("missing and incomplete guest builds stop startup with the guest folder and
 	const assetDir = join(root, "dist");
 	const guest = join(root, "dist-guest");
 	mkdirSync(assetDir);
+	type Setup = Parameters<typeof guestEntry>;
+	type App = NonNullable<Setup[2]>;
 	const start = () =>
 		guestEntry(
-			partial({
+			partial<Setup[0]>({
 				assetDir,
 				listener: "main",
 				spaces: { guests: options, sources: {} },
 			}),
-			partial({
+			partial<Setup[1]>({
 				listener: (id) => ({ socketPath: join(root, id) }),
 				logger: silentLogger(),
-				database: () => partial({}),
+				database: () => partial<ReturnType<Setup[1]["database"]>>({}),
 			}),
-			partial({ spaces: partial({}) }),
+			partial<App>({ spaces: partial<NonNullable<App["spaces"]>>({}) }),
 		);
 	try {
 		const message = /dist-guest.*bun run build/;
