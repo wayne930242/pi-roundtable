@@ -125,6 +125,8 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"“{form}” records this too: {kinds}": "「{form}」也會記{kinds}",
 	"“{form}” reads: {queries}": "「{form}」會讀{queries}",
 	"“{form}” reads this too: {queries}": "「{form}」也會讀{queries}",
+	"“{form}” filters records differently by: {queries}":
+		"「{form}」篩選紀錄的條件改了，涉及{queries}",
 	"“{form}” does not read any more: {queries}": "「{form}」不再讀{queries}",
 	"“{form}” does not record any more: {kinds}": "「{form}」不再記{kinds}",
 	"The goal of “{part}” will be {value}": "「{part}」的目標改成 {value}",

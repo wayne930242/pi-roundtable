@@ -61,23 +61,60 @@ export function readTexts(
 			const query = def.queries[id];
 			return query ? answerHead(def, query, sources).name : id;
 		};
-	const told = (words: string, queries: readonly string[]) =>
-		queries.length
-			? [
-					fill(words, {
-						form: part,
-						queries: Names.quoted([...new Set(queries)], say),
-					}),
-				]
-			: [];
-	const more: string[] = [];
-	const less: string[] = [];
+	const told = (words: string, queries: readonly string[]) => {
+		const all = [...new Set(queries)];
+		const lines: string[] = [];
+		// None of the names a person agrees to should be hidden behind “and N more”.
+		while (all.length)
+			lines.push(
+				fill(words, {
+					form: part,
+					queries: Names.quoted(all.splice(0, 5), say),
+				}),
+			);
+		return lines;
+	};
+	const origins = (one: Part, other: Part | undefined) => {
+		const from = (part: Part) =>
+			readBy(part).flatMap((id) => {
+				const q = part.def.queries[id];
+				return q ? [q.from, ...(q.onDays ? [q.onDays.from] : [])] : [];
+			});
+		const old = new Set(other ? from(other) : []);
+		return from(one)
+			.filter((id) => !old.has(id))
+			.map((id) => origin(one.def, id, sources));
+	};
+	const more = origins(now, was);
+	const less = was ? origins(was, now) : [];
+	const filters: string[] = [];
 	if (was) {
 		const pairs = swapsOf(readsOf(was.el, was.def), readsOf(now.el, now.def));
 		for (const pair of pairs) {
 			const a = was.def.queries[pair.was],
 				b = now.def.queries[pair.now];
 			if (!a || !b) continue;
+			if (
+				now.el.type === "Custom" &&
+				a.from === b.from &&
+				!same([a.all, a.any, a.onDays], [b.all, b.any, b.onDays])
+			) {
+				for (const [q, def] of [
+					[a, was.def],
+					[b, now.def],
+				] as const) {
+					for (const { from, all } of [
+						{ from: q.from, all: [...(q.all ?? []), ...(q.any ?? [])] },
+						...(q.onDays ? [q.onDays] : []),
+					]) {
+						const kind = def.kinds.find((one) => one.id === from);
+						for (const { f } of all)
+							filters.push(
+								`${origin(def, from, sources)} · ${kind?.fields.find((field) => field.id === f)?.name ?? f}`,
+							);
+					}
+				}
+			}
 			for (const [before, after] of [
 				[a.from, b.from],
 				[a.onDays?.from, b.onDays?.from],
@@ -105,17 +142,29 @@ export function readTexts(
 		}
 	}
 	return [
-		...told(say("“{form}” reads this too: {queries}"), more),
+		...told(say("“{form}” filters records differently by: {queries}"), filters),
+		...told(
+			was
+				? say("“{form}” reads this too: {queries}")
+				: say("“{form}” reads: {queries}"),
+			more,
+		),
 		...told(say("“{form}” does not read any more: {queries}"), less),
 		...told(
 			was
 				? say("“{form}” reads this too: {queries}")
 				: say("“{form}” reads: {queries}"),
-			reads.filter((id) => !before.includes(id)).map(nameIn(now)),
+			reads
+				.filter((id) => !before.includes(id))
+				.map(nameIn(now))
+				.filter((name) => !more.includes(name)),
 		),
 		...told(
 			say("“{form}” does not read any more: {queries}"),
-			before.filter((id) => !reads.includes(id)).map(nameIn(was ?? now)),
+			before
+				.filter((id) => !reads.includes(id))
+				.map(nameIn(was ?? now))
+				.filter((name) => !less.includes(name)),
 		),
 	];
 }
