@@ -57,8 +57,6 @@ const browser = await launch({
 const { product } = await browser.send("Browser.getVersion");
 
 /** A Space as this person has it open, in the page itself. */
-const middle = (selector) =>
-	`(() => { const box = ${selector}?.getBoundingClientRect(); return box && [box.x + box.width / 2, box.y + box.height / 2, box.width]; })()`;
 async function open(actor, space) {
 	contexts = [];
 	await browser.send("Storage.setCookies", {
@@ -120,7 +118,6 @@ async function open(actor, space) {
 	}
 	return {
 		page: inPage,
-		session: page.sessionId,
 		part: inPart,
 		until,
 		/** Presses a button in the part, by a pointer on the page. */
@@ -169,46 +166,6 @@ const saw = {};
 		one.part('document.querySelector("#chosen")?.textContent'),
 	);
 	const before = await one.rows();
-	await sleep(2_500);
-	await one.page('document.querySelector("iframe").scrollIntoView({ block: "center" })');
-	await sleep(1_000);
-	const out = []; const t0 = Date.now();
-	const ctx = {};
-	for (const { sessionId, id } of contexts.toReversed()) {
-		const where = await Promise.race([sleep(1_000), browser.send("Runtime.evaluate", { expression: "location.pathname", contextId: id, returnByValue: true }, sessionId).then((x) => x?.result?.value, () => "")]);
-		if (String(where).includes("/frame/")) ctx.part ??= { sessionId, id };
-		else if (where === "/console/") ctx.page ??= { sessionId, id };
-	}
-	const on = (which) => async (expression) => (await browser.send("Runtime.evaluate", { expression, contextId: ctx[which].id, returnByValue: true, awaitPromise: true }, ctx[which].sessionId))?.result?.value;
-	const page = on("page"), part = on("part");
-	const raw = (type, x, y) => Promise.race([sleep(400).then(() => "noack"), browser.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, one.session).then(() => "ok")]);
-	const watch = (name) => `(() => { globalThis.L = []; for (const type of ["pointerdown", "pointerup", "click"]) window.addEventListener(type, (e) => L.push(["${name}", type, e.target.tagName, document.querySelector(".space-scroll")?.hasAttribute("data-aim")]), true); })()`;
-	await page(watch("page")); await part(watch("part"));
-	await page(`(() => { globalThis.N = []; new MutationObserver((all) => { for (const { addedNodes } of all) for (const x of addedNodes) if (x.matches?.(".toast")) N.push(x.innerText.slice(0, 24)); }).observe(document.body, { childList: true, subtree: true }); })()`);
-	const count = () => page(`fetch("/console/api/spaces/${spaces.honest}/data").then((one) => one.json()).then(({ answers }) => answers.waters.rows.length)`);
-	const kinds = [["no move at all", null], ["100 ms into the hold", 100], ["300 ms into the hold", 300], ["450 into, released after", 450], ["at the end", "0"], ["100 after", "100"], ["400 after", "400"], ["1500 after", "1500"]];
-	for (let n = 0; n < 3; n++) for (const [name, wait] of kinds) {
-		if (Date.now() - t0 > 58_000) break;
-		const had = await count();
-		await page("L.length = 0; N.length = 0; 0"); await part("L.length = 0; 0");
-		const [left, top] = await page('(() => { const box = document.querySelector("iframe").getBoundingClientRect(); return [box.x, box.y]; })()');
-		const [x, y] = await part(middle('document.querySelector("#add")'));
-		await raw("mouseMoved", left + x, top + y);
-		if (wait !== null) {
-			await part(`(() => { const d = document.getElementById("padpad") ?? document.body.appendChild(Object.assign(document.createElement("div"), { id: "padpad" })); d.style.height = d.style.height === "60px" ? "0px" : "60px"; })()`);
-			const began = await page('new Promise((done) => { const root = document.querySelector(".space-scroll"), until = performance.now() + 1500; const go = () => root.hasAttribute("data-aim") ? done(true) : performance.now() > until ? done(false) : setTimeout(go, 2); go(); })');
-			if (!began) { out.push([name, "NO HOLD"]); continue; }
-			if (typeof wait === "string") { await page('new Promise((done) => { const root = document.querySelector(".space-scroll"); const go = () => root.hasAttribute("data-aim") ? setTimeout(go, 2) : done(1); go(); })'); await sleep(Number(wait)); }
-			else await sleep(wait);
-		}
-		const p1 = raw("mousePressed", left + x, top + y);
-		await sleep(80);
-		const p2 = await raw("mouseReleased", left + x, top + y);
-		await sleep(700);
-		out.push([name, "| saved", (await count()) - had, "|", await p1, p2, "|", await page("JSON.stringify(L)"), await part("JSON.stringify(L)"), "| toasts", await page('N.join(" / ")')]);
-		await sleep(250);
-	}
-	throw new Error("TRACE " + out.map((x) => x.join(" ")).join("\nTRACE "));
 	await one.press("#add");
 	const notice = await one.until("the notice", one.notice);
 	await sleep(1_000);
