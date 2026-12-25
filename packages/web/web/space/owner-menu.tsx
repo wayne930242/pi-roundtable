@@ -77,6 +77,7 @@ export function OwnerMenu({
 						title: name,
 						items,
 						at: { x: box.right, y: box.bottom },
+						ends: true,
 						via: "key",
 						source,
 					});

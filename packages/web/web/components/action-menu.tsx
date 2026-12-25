@@ -154,7 +154,10 @@ function PopoverMenu({ menu }: { menu: OpenMenu }) {
 		setPlace({
 			x: Math.max(
 				EDGE,
-				Math.min(menu.at.x, window.innerWidth - box.width - EDGE),
+				Math.min(
+					menu.ends ? menu.at.x - box.width : menu.at.x,
+					window.innerWidth - box.width - EDGE,
+				),
 			),
 			y: Math.max(
 				EDGE,

@@ -24,6 +24,8 @@ export interface MenuRequest {
 	items: readonly MenuItem[];
 	/** Where the press was, in viewport coordinates; a popover opens there. */
 	at: Point;
+	/** The popover ends at `at` instead of beginning there, as under a button at the end of a line. */
+	ends?: boolean;
 	via: Via;
 	/** What had focus, or was pressed; it gets focus back when the menu closes. */
 	source: HTMLElement | null;
