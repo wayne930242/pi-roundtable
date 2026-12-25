@@ -2,7 +2,7 @@ import { sentBy } from "../sent.ts";
 import type { El, Id, SourceInfo, SpaceDef } from "../types.ts";
 import { readings } from "./disclosure.ts";
 import { Names } from "./names.ts";
-import { fill, type Say } from "./say.ts";
+import { fill, listed, type Say } from "./say.ts";
 
 /** Where a part has what these texts are about. */
 export const FORM_PLACES = ["kinds", "adds", "changes", "reads"].map(
@@ -64,24 +64,36 @@ export function readTexts(
 	sources: Readonly<Record<Id, SourceInfo>>,
 	say: Say,
 ): string[] {
+	if (!was && now.el.type !== "Custom") return [];
 	const next = readBy(now),
 		before = was ? readBy(was) : [];
-	const more = readings(next, before, now.def, was?.def, sources, say, "part");
+	const more = readings(
+		next,
+		before,
+		now.def,
+		was?.def,
+		sources,
+		say,
+		was ? "part" : "new",
+	);
 	const less =
 		was && (was.el.type === "Custom" || now.el.type === was.el.type)
 			? readings(before, next, was.def, undefined, sources, say, "removed")
 			: [];
-	const told = (words: string, what: string[]) =>
-		what.length ? [fill(words, { form: part, queries: what.join("; ") })] : [];
-	return [
-		...told(
-			was
-				? say("“{form}” now reads: {queries}")
-				: say("“{form}” reads: {queries}"),
-			more,
-		),
-		...told(say("“{form}” does not read any more: {queries}"), less),
-	];
+	if (!more.length && !less.length) return [];
+	const words = !was
+		? say("“{form}” reads: {queries}")
+		: !more.length
+			? say("“{form}” does not read any more: {queries}")
+			: say("“{form}” now reads: {queries}");
+	const queries =
+		more.length && less.length
+			? fill(say("{now} instead of {before}"), {
+					now: listed(more, say),
+					before: listed(less, say),
+				})
+			: listed([...more, ...less], say);
+	return [fill(words, { form: part, queries })];
 }
 
 /** The kinds that a part makes or changes records of. */

@@ -189,12 +189,12 @@ export class OnPage {
 					told.turned.push(id);
 				continue;
 			}
-			const other = this.#otherReads(id, el, was);
+			const other = this.#otherReads(id, el, was, !!form.length);
 			days.push(...other.days);
 			for (const name of other.names) reads.add(name);
 			const rest = this.#unseen(id, el, was, [
 				...other.places,
-				...(form.length ? FORM_PLACES : []),
+				...(form.length ? [...FORM_PLACES, "props/columns"] : []),
 			]);
 			marks.push(...rest.marks);
 			if (
@@ -387,14 +387,12 @@ export class OnPage {
 		const tell = was || !this.#drawn || el.type === "Custom";
 		return [
 			...(tell ? formTexts(name, now, before, say) : []),
-			...(base || el.type === "Custom"
-				? readTexts(name, now, before, world.sources, say)
-				: []),
+			...readTexts(name, now, before, world.sources, say),
 		];
 	}
 
 	/** Where an element goes by a query that asks something else than the live one at that place. */
-	#otherReads(id: Id, el: El, was: El) {
+	#otherReads(id: Id, el: El, was: El, told: boolean) {
 		const { base, def, say, world, state } = this.all;
 		const days: string[] = [];
 		const names: string[] = [];
@@ -424,7 +422,8 @@ export class OnPage {
 							count: asks.days,
 						}),
 					);
-				else names.push(part);
+				else if (!told || (asks.from === asked.from && asks.of === asked.of))
+					names.push(part);
 			}
 			const head = base && answerHead(base.def, asked, world.sources);
 			const answer = state.data[now];
