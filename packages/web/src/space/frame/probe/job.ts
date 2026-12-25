@@ -84,6 +84,7 @@ export interface Arrival {
 }
 export interface ProbeReport {
 	product: string;
+	progress: string[];
 	results: Record<string, CaseResult>;
 	arrived: Arrival[];
 	lookups: string[];

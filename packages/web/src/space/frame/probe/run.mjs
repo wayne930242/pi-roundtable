@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeSync } from "node:fs";
 import { launch, openPage, watch } from "./cdp.mjs";
 import { FrameTrials } from "./trial-server.mjs";
 import { buildWorld, lookupsIn } from "./world.mjs";
@@ -12,6 +12,32 @@ const OUTSIDE_PORT = 9000;
 const NET_LOG = "/tmp/net.json";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// A sealed run returns stdout only on success and the tail of stderr on failure.
+const progress = [];
+function mark(line) {
+	writeSync(2, `${line}\n`);
+	progress.push(line);
+}
+
+// A closed target may legitimately reject a call. A missing answer must instead fail the
+// whole probe, even in a background attachment or a step that catches protocol errors.
+let active = "startup";
+const pending = new Set();
+function timeout(name, operation, ms) {
+	const calls = [...new Set([...pending].map((call) => call.method))].join(
+		", ",
+	);
+	mark(
+		`FRAME-TIMEOUT ${name}: ${operation} after ${ms} ms${calls ? `; pending: ${calls}` : ""}`,
+	);
+	process.exit(1);
+}
+function alarm(operation, ms) {
+	const name = active;
+	return setTimeout(() => timeout(name, operation, ms), ms);
+}
+// Leave the container time to report a group that is slow across several cases.
+const group = setTimeout(() => timeout(active, "group", 80_000), 80_000);
 const job = JSON.parse(readFileSync(new URL("./job.json", import.meta.url)));
 const world = await buildWorld({
 	...job,
@@ -23,7 +49,8 @@ const world = await buildWorld({
 const attached = new Set();
 /** Where the events of the case that runs now go. */
 let now;
-const browser = await launch({
+const starting = alarm("launch Chromium and open its debugging socket", 20_000);
+const raw = await launch({
 	profile: "/tmp/profile",
 	args: [
 		// The probe's names are the listener, except those that show whether one is looked up.
@@ -69,6 +96,20 @@ const browser = await launch({
 			now.downloads.push(params.url);
 	},
 });
+clearTimeout(starting);
+const browser = {
+	async send(method, ...args) {
+		const timer = alarm(method, method === "Runtime.evaluate" ? 3_000 : 10_000);
+		const call = { method, answer: raw.send(method, ...args) };
+		pending.add(call);
+		try {
+			return await call.answer;
+		} finally {
+			pending.delete(call);
+			clearTimeout(timer);
+		}
+	},
+};
 await browser.send("Target.setDiscoverTargets", { discover: true });
 const { product } = await browser.send("Browser.getVersion");
 
@@ -76,9 +117,9 @@ const { product } = await browser.send("Browser.getVersion");
 async function evaluate(js, frame) {
 	const path = `/${now.name}/${frame ? `frame/${frame}` : ""}`;
 	for (const { sessionId, id } of now.contexts.toReversed()) {
-		// A frame that hangs answers nothing, and neither does a page that shares its process.
-		const run = (expression) => Promise.race([sleep(3_000), ask(expression)]);
-		const ask = (expression) =>
+		// Reading the page must not ask a deliberately hung child process for its URL.
+		if (!frame && sessionId !== now.sessionId) continue;
+		const run = (expression) =>
 			browser
 				.send(
 					"Runtime.evaluate",
@@ -142,6 +183,12 @@ const STEPS = {
 
 const results = {};
 for (const one of job.cases) {
+	active = one.name;
+	mark(`FRAME-CASE start ${active}`);
+	const deadline = alarm(
+		"case",
+		Math.max(25_000, one.ends ? one.waitMs + 5_000 : 0),
+	);
 	const started = performance.now();
 	const requests = world.requests.length;
 	const arrived = world.arrived.length;
@@ -167,7 +214,10 @@ for (const one of job.cases) {
 	);
 	Object.assign(now, page, { opened: true });
 	const until = started + one.waitMs;
-	while (performance.now() < until && now.ends < one.ends) await sleep(50);
+	while (now.ends < one.ends) {
+		if (performance.now() >= until) timeout(active, "PROBE-END", one.waitMs);
+		await sleep(50);
+	}
 	for (const { do: name, ...step } of one.steps ?? [])
 		try {
 			await STEPS[name](step);
@@ -183,6 +233,9 @@ for (const one of job.cases) {
 	const { targets, logged } = now;
 	now = undefined;
 	await page.close().catch(() => undefined);
+	// Include calls started by the event listener in this case's deadline.
+	while (pending.size)
+		await Promise.allSettled([...pending].map((call) => call.answer));
 	results[name] = {
 		...{
 			ends,
@@ -201,8 +254,14 @@ for (const one of job.cases) {
 		arrived: world.arrived.slice(arrived),
 		ms: Math.round(performance.now() - started),
 	};
+	clearTimeout(deadline);
+	mark(`FRAME-CASE end ${name}`);
 }
-await browser.close();
+active = "shutdown";
+const closing = alarm("Browser.close", 5_000);
+await raw.close();
+clearTimeout(closing);
+clearTimeout(group);
 
 const read = (file) => {
 	try {
@@ -214,6 +273,7 @@ const read = (file) => {
 process.stdout.write(
 	JSON.stringify({
 		product,
+		progress,
 		results,
 		arrived: world.arrived,
 		lookups: lookupsIn(NET_LOG, /[a-z0-9.-]+\.example/g),
