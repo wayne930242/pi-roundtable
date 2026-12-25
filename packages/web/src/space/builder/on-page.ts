@@ -6,7 +6,7 @@ import { asBefore, differing, readsOf, swapsOf, without } from "./compare.ts";
 import { scheduleIn } from "./draw.ts";
 import { idsIn } from "./draw-seen.ts";
 import { same } from "./fitness.ts";
-import { formTexts, readTexts } from "./forms.ts";
+import { FORM_PLACES, formTexts, readTexts } from "./forms.ts";
 import { alike, inkOf } from "./look.ts";
 import {
 	askedBy,
@@ -200,9 +200,7 @@ export class OnPage {
 			for (const name of other.names) reads.add(name);
 			const rest = this.#unseen(id, el, was, [
 				...other.places,
-				...(form.length
-					? ["props/kinds", "props/adds", "props/changes", "props/reads"]
-					: []),
+				...(form.length ? FORM_PLACES : []),
 			]);
 			marks.push(...rest.marks);
 			if (
@@ -386,21 +384,12 @@ export class OnPage {
 	/** What a form, or what else writes records, takes that it did not, and what it takes no more. */
 	#form(id: Id, el: El, was?: El): string[] {
 		const { def, base, say, world } = this.all;
+		const now = { el, def };
 		const before = was && base && { el: was, def: base.def };
-		const nameIn = (def: SpaceDef) => (query: Id) => {
-			const asked = def.queries[query];
-			return asked ? answerHead(def, asked, world.sources).name : query;
-		};
 		const name = this.#names.one(id);
 		return [
-			...formTexts(name, { el, def }, before, say),
-			...readTexts(
-				name,
-				{ el, def },
-				before,
-				{ now: nameIn(def), was: nameIn(base?.def ?? def) },
-				say,
-			),
+			...formTexts(name, now, before, say),
+			...readTexts(name, now, before, world.sources, say),
 		];
 	}
 

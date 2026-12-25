@@ -61,6 +61,7 @@ export class Plans {
 		const made = await thought({
 			answers: [wholeAnswer(def, drawn, { base: live })],
 			base: baseOf(live),
+			checker: true,
 		});
 		if (!made.thought || !("plan" in made.thought)) return undefined;
 		const { plan } = made.thought;

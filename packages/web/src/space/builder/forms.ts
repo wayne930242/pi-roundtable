@@ -1,6 +1,12 @@
-import type { El, Id, SpaceDef } from "../types.ts";
+import { answerHead } from "../answers.ts";
+import type { El, Id, SourceInfo, SpaceDef } from "../types.ts";
 import { Names } from "./names.ts";
 import { fill, type Say } from "./say.ts";
+
+/** Where a part has what these texts are about. */
+export const FORM_PLACES = ["kinds", "adds", "changes", "reads"].map(
+	(key) => `props/${key}`,
+);
 
 interface Part {
 	el: El;
@@ -42,10 +48,16 @@ export function readTexts(
 	part: string,
 	now: Part,
 	was: Part | undefined,
-	names: { now(query: Id): string; was(query: Id): string },
+	sources: Readonly<Record<Id, SourceInfo>>,
 	say: Say,
 ): string[] {
 	const [reads, before] = [readBy(now), was ? readBy(was) : []];
+	const nameIn =
+		({ def }: Part) =>
+		(id: Id) => {
+			const query = def.queries[id];
+			return query ? answerHead(def, query, sources).name : id;
+		};
 	const told = (words: string, queries: readonly string[]) =>
 		queries.length
 			? [
@@ -60,11 +72,11 @@ export function readTexts(
 			was
 				? say("“{form}” reads this too: {queries}")
 				: say("“{form}” reads: {queries}"),
-			reads.filter((id) => !before.includes(id)).map(names.now),
+			reads.filter((id) => !before.includes(id)).map(nameIn(now)),
 		),
 		...told(
 			say("“{form}” does not read any more: {queries}"),
-			before.filter((id) => !reads.includes(id)).map(names.was),
+			before.filter((id) => !reads.includes(id)).map(nameIn(was ?? now)),
 		),
 	];
 }
