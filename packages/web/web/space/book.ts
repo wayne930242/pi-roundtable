@@ -69,22 +69,21 @@ export class SpacesBook {
 
 	/** A Space, read when it is first asked for. */
 	space(id: string): OpenSpace {
-		let space = this.#open.get(id);
-		if (!space) {
-			space = new OpenSpace(id, this);
-			this.#open.set(id, space);
-			// A local share or return can arrive before (or without) a socket frame.
-			let previous: string | undefined;
-			space.subscribe(() => {
-				const view = space.view;
-				if (!view || view.by !== null) return;
-				const stamp = JSON.stringify([view.version, view.people]);
-				const changed = previous !== undefined && stamp !== previous;
-				previous = stamp;
-				if (changed) this.talks.changed([id]);
-			});
-			void space.load();
-		}
+		const known = this.#open.get(id);
+		if (known) return known;
+		const space = new OpenSpace(id, this);
+		this.#open.set(id, space);
+		// A local share or return can arrive before (or without) a socket frame.
+		let previous: string | undefined;
+		space.subscribe(() => {
+			const view = space.view;
+			if (!view || view.by !== null) return;
+			const stamp = JSON.stringify([view.version, view.people]);
+			const changed = previous !== undefined && stamp !== previous;
+			previous = stamp;
+			if (changed) this.talks.changed([id]);
+		});
+		void space.load();
 		return space;
 	}
 	/** The only Space he has, if he has not been here yet: it opens without its shelf. */

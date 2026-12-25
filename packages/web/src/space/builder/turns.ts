@@ -28,7 +28,7 @@ const inTalk = (sql: Db, talk: Talk) =>
  * A finished check is private to the run that takes it up. */
 const columns = (sql: Db, whole: boolean) =>
 	sql`id::text, space_id::text AS space, at, kind, state, base, step, why,
-		${whole ? sql`body` : sql`CASE WHEN state IN ('open','failed','stopped','building') THEN body - 'ready' ELSE body #- '{plan,def}' - 'ready' END AS body`},
+		${whole ? sql`body` : sql`CASE WHEN state IN ('open','failed','stopped','building') THEN body - 'ready' ELSE (body #- '{plan,def}') - 'ready' END AS body`},
 		(SELECT cur FROM web_spaces s WHERE s.team_id = web_space_turns.team_id AND s.id = space_id) AS cur`;
 /** What is left of a row's body when its run ends: nothing of the login that it went on under. */
 const ended = (sql: Db) => sql`(body - 'run' - 'login' - 'pressed')`;
