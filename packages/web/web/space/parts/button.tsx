@@ -1,5 +1,5 @@
 import type { SpaceRun } from "../../../src/api-types.ts";
-import type { Press } from "../../../src/space/types.ts";
+import { OPENS } from "../../../src/space/parts.ts";
 import { Icon } from "../../components/icons.tsx";
 import { useSelector } from "../../lib/app-store.ts";
 import { useConfig } from "../../lib/config.ts";
@@ -12,14 +12,11 @@ import { Dots, PressNote } from "./press-note.tsx";
 import type { PartView } from "./registry.tsx";
 import { CopyLine } from "./source-copy.tsx";
 
-/** Presses the page does by itself, for anyone who reads it. */
-const HERE: ReadonlySet<Press["do"]> = new Set(["set", "page"]);
-
 export function ButtonPart(part: PartView<"Button">) {
 	const { el, about, label, press } = part;
 	const space = useSpace();
 	const does = elementOf(space.view, el)?.on?.press;
-	const here = does !== undefined && HERE.has(does.do);
+	const here = does !== undefined && OPENS.has(does.do);
 	// A person it is shared with presses nothing that acts for the owner.
 	if (!here && !space.owner) return null;
 	if (does?.do === "task") return <TaskButton {...part} knight={does.agent} />;

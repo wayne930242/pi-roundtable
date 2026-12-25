@@ -14,8 +14,8 @@ export const opening: SpaceDef = {
 		{
 			id: "note",
 			name: "Note",
-			show: "{text}",
-			fields: [{ id: "text", name: "Text", type: "text" }],
+			show: "{words}",
+			fields: [{ id: "words", name: "Words", type: "text" }],
 		},
 	],
 	queries: { notes: { from: "note", pick: "rows" } },

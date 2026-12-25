@@ -6,9 +6,13 @@ import type {
 	Page,
 	PartProps,
 	PartType,
+	Press,
 	Query,
 	SpaceDef,
 } from "./types.ts";
+
+/** Presses that only open something on the page, which does them by itself for anyone who reads it. */
+export const OPENS: ReadonlySet<Press["do"]> = new Set(["set", "page"]);
 
 /** An element of one part, with the props its catalog entry gives it. A checked definition is meant. */
 export type Placed<T extends PartType> = El & {
