@@ -98,6 +98,107 @@
 	width: 100%;
 }
 
+.invite {
+	outline: none;
+	overflow-wrap: anywhere;
+}
+.invite fieldset {
+	border: 0;
+	min-width: 0;
+	padding: 0;
+	margin: 0;
+}
+.invite .invite-row {
+	display: block;
+	border-bottom: 1px solid var(--border);
+}
+.invite .space-person {
+	min-width: 0;
+	min-height: 60px;
+	flex: 1;
+}
+.invite .space-person :is(b, small),
+.invite-pair small {
+	max-width: 100%;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	display: block;
+}
+.invite :where(.space-person[aria-expanded="true"]) svg {
+	transform: rotate(90deg);
+}
+.invite small[data-late],
+.invite [role="alert"] {
+	color: var(--danger);
+}
+.invite-line,
+.invite-pair,
+.invite-notice {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.invite-notice {
+	justify-content: space-between;
+	background: var(--surface-2);
+	padding: 8px 12px;
+	border-radius: 12px;
+}
+.invite-inside {
+	display: grid;
+	gap: 8px;
+	padding: 2px 0 14px;
+}
+.invite button {
+	min-height: 44px;
+}
+.invite-pair button {
+	flex: 1;
+	min-width: 0;
+	flex-direction: column;
+	padding: 7px 8px;
+	line-height: 1.4;
+	gap: 0;
+}
+.invite-pair .danger {
+	background: var(--danger);
+	color: var(--surface);
+}
+.invite-add {
+	margin-top: 14px;
+	width: 100%;
+}
+.invite label {
+	display: block;
+	margin: 14px 0 6px;
+}
+.invite form input {
+	min-height: 44px;
+	width: 100%;
+}
+.invite-message {
+	margin-bottom: 14px;
+	user-select: text;
+}
+.invite-message p + p {
+	margin-top: 6px;
+	color: var(--muted);
+}
+.invite-ends li {
+	font: 600 1rem var(--font-heading, inherit);
+	min-height: 30px;
+}
+.invite-ends li::before {
+	content: "";
+	flex: none;
+	width: 17px;
+	height: 22px;
+	border-radius: 2px 4px 4px 2px;
+	background:
+		linear-gradient(90deg, #0004 0 2px, transparent 2px), var(--accent);
+}
+
 .space-rename {
 	display: grid;
 	gap: 14px;

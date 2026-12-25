@@ -15,7 +15,7 @@ function bootstrap(): Pick<ConfigView, "locale" | "messages"> {
 }
 let presentation: Pick<ConfigView, "locale" | "messages"> = bootstrap();
 export function setPresentation(
-	config: Pick<ConfigView, "locale" | "messages">,
+	config: ConfigView | Pick<ConfigView, "locale" | "messages">,
 ): void {
 	presentation = config;
 }
