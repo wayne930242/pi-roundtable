@@ -1,7 +1,8 @@
 import type {
-	SpaceArchived,
 	SpaceChanged,
-	SpaceReturned,
+	SpaceNow,
+	SpaceShared,
+	SpaceShelved,
 } from "../../src/api-types.ts";
 import { translate as t } from "../lib/messages.ts";
 import { currentRoute, navigate } from "../lib/router.ts";
@@ -67,6 +68,35 @@ const tell = (
 	until = book.ended,
 ): void => toast(text, "info", undo && { label: t("Undo"), run: undo }, until);
 
+/** Who sees the Space now. */
+const seenNow = ({ people }: SpaceNow): string =>
+	people.length
+		? t("You and {names} see it now", { names: listed(people) })
+		: t("Only you see it now");
+/** How it stands on or off the shelf, whatever was asked for. */
+function standing(name: string, now: SpaceShelved): string {
+	const { archived, paused, going } = now;
+	const said = [
+		archived
+			? t("Archived “{name}”", { name })
+			: t("“{name}” is back", { name }),
+	];
+	if (paused.length) {
+		const titles = listed(paused);
+		said.push(
+			archived
+				? t("Paused: {titles}", { titles })
+				: t("Still paused: {titles}", { titles }),
+		);
+	}
+	if (going.length)
+		said.push(
+			t("This still runs by itself: {titles}", { titles: listed(going) }),
+		);
+	said.push(seenNow(now));
+	return said.reduce((first, next) => t("{first}. {next}", { first, next }));
+}
+
 interface Named {
 	id: string;
 	name: string;
@@ -79,18 +109,19 @@ export function share(
 	person: Named,
 	sees: boolean,
 ): Promise<void> {
-	return perform<SpaceChanged>(book, {
+	return perform<SpaceShared>(book, {
 		space,
 		method: sees ? "PUT" : "DELETE",
 		path: `shares/${encodeURIComponent(person.id)}`,
 		body: { requestId: newId() },
-		done: () =>
+		done: (now) =>
 			tell(
 				book,
-				sees
-					? t("{name} sees it now", { name: person.name })
-					: t("{name} does not see it any more", { name: person.name }),
-				() => void share(book, space, person, !sees),
+				seenNow(now),
+				// Somebody has done the opposite since: there is nothing of this to undo.
+				now.sees === sees
+					? () => void share(book, space, person, !sees)
+					: undefined,
 				book.sharing(space),
 			),
 	});
@@ -119,25 +150,20 @@ export function rename(
 export function archive(book: SpacesBook, space: Named): Promise<void> {
 	const { id, name } = space;
 	const requestId = newId();
-	return perform<SpaceArchived>(book, {
+	return perform<SpaceShelved>(book, {
 		space: id,
 		method: "POST",
 		path: "archive",
 		body: { requestId },
-		done({ paused, going }) {
+		done(now) {
+			// It is on the shelf again since: he stays where he is, and there is nothing to undo.
+			if (!now.archived) return tell(book, standing(name, now));
 			const { pane, key } = currentRoute();
 			if (pane === "space" && key === id) navigate("space");
 			book.putAway(id);
 			tell(
 				book,
-				going.length
-					? t("Archived “{name}”. This still runs by itself: {titles}", {
-							name,
-							titles: listed(going),
-						})
-					: paused.length
-						? t("Archived “{name}”, and its schedules are paused", { name })
-						: t("Archived “{name}”", { name }),
+				standing(name, now),
 				() => void bringBack(book, space, requestId),
 			);
 		},
@@ -150,22 +176,11 @@ export function bringBack(
 	{ id, name }: Named,
 	undo?: string,
 ): Promise<void> {
-	return perform<SpaceReturned>(book, {
+	return perform<SpaceShelved>(book, {
 		space: id,
 		method: "POST",
 		path: "restore",
 		body: { requestId: newId(), ...(undo !== undefined && { undo }) },
-		done({ paused, people, less }) {
-			const back = paused.length
-				? t("“{name}” is back, and its schedules are still paused", { name })
-				: undo === undefined || less
-					? t("“{name}” is back", { name })
-					: t("“{name}” is back as it was", { name });
-			if (!less) return tell(book, back);
-			const next = people.length
-				? t("You and {names} see it now", { names: listed(people) })
-				: t("Only you see it now");
-			tell(book, t("{first}. {next}", { first: back, next }));
-		},
+		done: (now) => tell(book, standing(name, now)),
 	});
 }

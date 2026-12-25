@@ -8,14 +8,11 @@ import { lockTalk } from "./builder/turns.ts";
 import type { Definitions } from "./definitions.ts";
 import { LIMITS } from "./limits.ts";
 import { partsOf } from "./parts.ts";
+import { sharedWith } from "./people.ts";
 import { leaveReceipt, markOf, receiptOf } from "./receipts.ts";
 import { SpaceError } from "./refusal.ts";
 import type { PausedFor, SpaceSchedules } from "./schedules.ts";
-import type {
-	SpaceArchived,
-	SpaceChanged,
-	SpaceReturned,
-} from "./share-types.ts";
+import type { SpaceShelved } from "./share-types.ts";
 import { countSpaces } from "./store.ts";
 
 /**
@@ -27,8 +24,8 @@ import { countSpaces } from "./store.ts";
 interface Stopped {
 	/** The request that archived it, by which its undo names it. */
 	by: string;
-	/** Who saw it. `over`: he was stopped since, so that nothing brings him back. */
-	people: { id: string; since: string; over?: true }[];
+	/** Who saw it, but for those who were stopped since. */
+	people: { id: string; since: string }[];
 	schedules: Noted[];
 }
 interface Noted extends PausedFor {
@@ -38,11 +35,6 @@ interface Noted extends PausedFor {
 	/** Tells one that was noted a second time from the first. */
 	anew?: string;
 }
-/** How a Space's schedules stand now, by title. */
-type Standing = Pick<SpaceArchived, "paused" | "going">;
-/** What an undo says of itself, however often it is asked for. */
-type Returned = SpaceChanged & Pick<SpaceReturned, "less">;
-
 /** Archives a Space with its schedules and shares, and brings it back with or without them. */
 export class Shelving {
 	readonly #finishing = new Map<string, Promise<void>>();
@@ -59,26 +51,25 @@ export class Shelving {
 		id: string,
 		requestId: string,
 		gone: (people: string[]) => void,
-	): Promise<SpaceArchived> {
+	): Promise<SpaceShelved> {
 		const { scope } = access;
 		const asked = markOf(id, "archive");
-		const { done, people } = await this.sql.begin(async (tx) => {
+		const { again, people } = await this.sql.begin(async (tx) => {
 			const space = await lockTalk(tx, access, id);
-			let done = await receiptOf<SpaceChanged>(tx, access, requestId, asked);
+			const again = await receiptOf(tx, access, requestId, asked);
 			let people: string[] | undefined;
-			if (space && !done && !space.archivedAt) {
+			if (space && !again && !space.archivedAt) {
 				people = await this.#putAway(tx, scope, space, requestId);
-				done = { rev: space.rev + 1 };
-				await leaveReceipt(tx, access, requestId, asked, done);
+				await leaveReceipt(tx, access, requestId, asked, {});
 			}
 			await access.check(tx);
-			return { done, people };
+			return { again, people };
 		});
 		if (people) gone(people);
 		// Whoever asks, and also for one that is archived already: nobody hears so while it is half done.
 		await this.finish(scope, id);
-		if (!done) throw new SpaceError("archived");
-		return { ...done, ...(await this.#standing(access, id)) };
+		if (!again && !people) throw new SpaceError("archived");
+		return this.#standing(access, id);
 	}
 
 	/** Takes it off the shelf, and notes whom that shuts out and which schedules are to be paused. */
@@ -141,19 +132,27 @@ export class Shelving {
 		return names;
 	}
 
-	/** Asked of the schedules themselves, once all that was to be done to them is done. */
-	async #standing(access: SpaceAccess, id: string): Promise<Standing> {
+	/**
+	 * How it stands by now, once all that was to be done is done; who sees it by id. The schedules are
+	 * asked themselves.
+	 */
+	async #standing(access: SpaceAccess, id: string): Promise<SpaceShelved> {
 		const { scope } = access;
-		const space = await access.open(this.sql, id);
+		const { space, people } = await this.sql.begin(async (tx) => ({
+			space: await access.lock(tx, id),
+			people: await sharedWith(tx, scope.team, id),
+		}));
 		const noted = (await stoppedOf(this.sql, scope, id))?.schedules ?? [];
-		const standing: Standing = { paused: [], going: [] };
+		const paused: string[] = [];
+		const going: string[] = [];
 		for (const name of await this.#shownBy(this.sql, space)) {
 			const now = await this.schedules.view(scope.owner, name);
-			if (now?.paused) standing.paused.push(now.title);
+			if (now?.paused) paused.push(now.title);
 			else if (noted.some((one) => one.name === name && one.is === "going"))
-				standing.going.push(now?.title ?? "");
+				going.push(now?.title ?? "");
 		}
-		return standing;
+		const { rev, archivedAt } = space;
+		return { rev, archived: archivedAt !== null, people, paused, going };
 	}
 
 	/**
@@ -164,33 +163,32 @@ export class Shelving {
 		access: SpaceAccess,
 		id: string,
 		{ requestId, undo }: { requestId: string; undo: string | undefined },
-	): Promise<Omit<SpaceReturned, "people">> {
+	): Promise<SpaceShelved> {
 		const { scope } = access;
 		const asked = markOf(id, "restore", undo ?? null);
 		await access.open(this.sql, id);
 		// What is still to be paused is paused first: only then is known what there is to undo.
 		await this.finish(scope, id);
-		const done = await this.sql.begin(async (tx) => {
+		await this.sql.begin(async (tx) => {
 			const space = await lockTalk(tx, access, id);
-			let done = await receiptOf<Returned>(tx, access, requestId, asked);
-			if (!done) {
+			if (!(await receiptOf(tx, access, requestId, asked))) {
 				const stopped = await stoppedOf(tx, scope, id);
 				if (!space?.archivedAt || (undo !== undefined && stopped?.by !== undo))
 					throw new SpaceError("changed");
 				if ((await countSpaces(tx, access)) >= LIMITS.spaces)
 					throw new SpaceError("too_many");
-				const back = undo === undefined ? undefined : stopped;
-				await bringBack(tx, scope, id, back);
-				const less = back?.people.some(({ over }) => over);
-				done = { rev: space.rev + 1, ...(less && { less }) };
-				await leaveReceipt(tx, access, requestId, asked, done);
+				await bringBack(
+					tx,
+					scope,
+					id,
+					undo === undefined ? undefined : stopped,
+				);
+				await leaveReceipt(tx, access, requestId, asked, {});
 			}
 			await access.check(tx);
-			return done;
 		});
 		await this.finish(scope, id);
-		const { paused } = await this.#standing(access, id);
-		return { ...done, paused };
+		return this.#standing(access, id);
 	}
 
 	/**
@@ -306,9 +304,7 @@ export async function stopReturn(
 	if (!stopped?.people.some((one) => one.id === person)) return;
 	await keep(tx, whose, id, {
 		...stopped,
-		people: stopped.people.map((one) =>
-			one.id === person ? { ...one, over: true } : one,
-		),
+		people: stopped.people.filter((one) => one.id !== person),
 	});
 }
 
@@ -339,9 +335,8 @@ async function bringBack(
 	id: string,
 	stopped: Stopped | undefined,
 ): Promise<void> {
-	for (const { id: person, since, over } of stopped?.people ?? [])
-		if (!over)
-			await tx`INSERT INTO web_space_shares (team_id, owner_id, space_id, person_id, since)
+	for (const { id: person, since } of stopped?.people ?? [])
+		await tx`INSERT INTO web_space_shares (team_id, owner_id, space_id, person_id, since)
 				VALUES (${team}, ${owner}, ${id}, ${person}, ${since}::text::timestamptz)
 				ON CONFLICT DO NOTHING`;
 	// What was paused goes on; what never was paused needs nothing.

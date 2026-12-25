@@ -1,12 +1,16 @@
 import type { SQL } from "bun";
 import type { SpaceAccess } from "./access.ts";
+import { sharedWith } from "./people.ts";
 import { leaveReceipt, markOf, receiptOf } from "./receipts.ts";
 import { SpaceError } from "./refusal.ts";
-import type { SpaceChanged } from "./share-types.ts";
+import type { SpaceNow } from "./share-types.ts";
 import { stopReturn } from "./shelving.ts";
 
-/** `again`: that was done before under this very id. `ended`: he saw it until now. */
-type ShareSet = SpaceChanged & { again: boolean; ended: boolean };
+/**
+ * How it stands by now, with who sees it by id. `again`: that was done before under this very id.
+ * `ended`: he saw it until now.
+ */
+type ShareSet = SpaceNow & { again: boolean; ended: boolean };
 
 /**
  * The only writer of who sees a Space, but for its archive. It locks the Space, so that a write of
@@ -28,14 +32,10 @@ export class ShareStore {
 		return this.sql.begin(async (tx) => {
 			const space = await this.access.lock(tx, id);
 			const asked = markOf(id, "share", person, sees);
-			const before = await receiptOf<SpaceChanged>(
-				tx,
-				this.access,
-				requestId,
-				asked,
-			);
+			const again =
+				(await receiptOf(tx, this.access, requestId, asked)) !== undefined;
 			let ended = false;
-			if (!before) {
+			if (!again) {
 				if (sees && space.archivedAt) throw new SpaceError("archived");
 				if (sees)
 					await tx`INSERT INTO web_space_shares (team_id, owner_id, space_id, person_id)
@@ -49,11 +49,17 @@ export class ShareStore {
 				}
 				await tx`UPDATE web_spaces SET rev = rev + 1
 					WHERE team_id = ${team} AND owner_id = ${me} AND id = ${id}`;
+				await leaveReceipt(tx, this.access, requestId, asked, {});
 			}
-			const done = before ?? { rev: space.rev + 1 };
-			if (!before) await leaveReceipt(tx, this.access, requestId, asked, done);
+			const people = await sharedWith(tx, team, id);
 			await this.access.check(tx);
-			return { ...done, again: before !== undefined, ended };
+			return {
+				rev: again ? space.rev : space.rev + 1,
+				archived: space.archivedAt !== null,
+				people,
+				again,
+				ended,
+			};
 		}) as Promise<ShareSet>;
 	}
 }

@@ -9,7 +9,13 @@ import { LIMITS } from "./limits.ts";
 import { nameOf, sharedWith, whoSignsIn } from "./people.ts";
 import { badRequest, SpaceError } from "./refusal.ts";
 import type { Pressing } from "./runs.ts";
-import type { NameAsk, SharePerson, SharesView } from "./share-types.ts";
+import type {
+	NameAsk,
+	SharePerson,
+	SharesView,
+	SpaceNow,
+	SpaceShared,
+} from "./share-types.ts";
 import { ShareStore } from "./shares.ts";
 import type { Shelving } from "./shelving.ts";
 import { SpaceStore } from "./store.ts";
@@ -100,15 +106,20 @@ export class OwnerRoutes {
 		}
 		await access.recheck();
 		const store = new ShareStore(this.#sql, access);
-		const { again, ended, ...done } = await store.set(
-			id,
-			{ person, sees },
-			act,
-		);
+		const { again, ended, ...now } = await store.set(id, { person, sees }, act);
 		// One who never saw it hears nothing, not even that there is such a Space.
 		if (ended) this.desk.sync.stopped([person], id);
 		if (!again) this.desk.sync.changed([access.me], id);
-		return json(done);
+		const told: SpaceShared = {
+			...(await this.#named(now)),
+			sees: now.people.includes(person),
+		};
+		return json(told);
+	}
+	/** The same answer with who sees the Space by name. */
+	async #named<T extends SpaceNow>(now: T): Promise<T> {
+		const names = now.people.map((one) => nameOf(this.desk.host, one));
+		return { ...now, people: await Promise.all(names) };
 	}
 
 	/** One who sees it stays in the list when he cannot sign in any more: it can still be stopped. */
@@ -158,13 +169,13 @@ export class OwnerRoutes {
 		const { shelving, sync } = this.desk;
 		const act = await onceInput(request);
 		await access.recheck();
-		const told = await shelving.archive(access, id, act, (people) => {
+		const now = await shelving.archive(access, id, act, (people) => {
 			sync.stopped(people, id);
 			sync.changed([access.me], id);
 		});
 		// By now its schedules stand as they are told of.
 		sync.changed([access.me], id);
-		return json(told);
+		return json(await this.#named(now));
 	}
 
 	async #restore(
@@ -179,11 +190,9 @@ export class OwnerRoutes {
 			undo: body.undo === undefined ? undefined : requestId(body.undo),
 		};
 		await access.recheck();
-		const told = await shelving.restore(access, id, act);
+		const now = await shelving.restore(access, id, act);
 		sync.changed([access.me], id);
-		const people = await sharedWith(this.#sql, access.team, id);
-		const names = people.map((one) => nameOf(this.desk.host, one));
-		return json({ ...told, people: await Promise.all(names) });
+		return json(await this.#named(now));
 	}
 }
 

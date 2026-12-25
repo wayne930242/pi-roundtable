@@ -1,5 +1,5 @@
 import { type NewSchedule, SCHEDULES } from "pi-roundtable";
-import type { SpaceArchived, SpaceReturned } from "../api-types.ts";
+import type { SpaceShelved } from "../api-types.ts";
 import { health } from "../space/example/health.ts";
 import { until } from "./app-fixture.ts";
 import { personOf } from "./shared-space.ts";
@@ -44,10 +44,10 @@ export function shelfOf(host: Omit<SpaceHost, "press">) {
 		},
 		paused: async (id: number) => Boolean((await store.get(id))?.paused),
 		archive: (space: string, body = once()) =>
-			post<SpaceArchived>(`/${space}/archive`, body),
+			post<SpaceShelved>(`/${space}/archive`, body),
 		/** With `undo`, the request that archived it. */
 		restore: (space: string, undo?: string, body = once()) =>
-			post<SpaceReturned>(`/${space}/restore`, {
+			post<SpaceShelved>(`/${space}/restore`, {
 				...body,
 				...(undo !== undefined && { undo }),
 			}),

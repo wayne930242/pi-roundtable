@@ -7,7 +7,7 @@ import { personOf } from "../testing/shared-space.ts";
 import { shelfOf } from "../testing/shelf-host.ts";
 import { type SpaceHost, spaceHost } from "../testing/space-host.ts";
 import { SWEEP } from "./limits.ts";
-import type { SpaceReturned } from "./share-types.ts";
+import type { SpaceShelved } from "./share-types.ts";
 
 const real = { ...SWEEP };
 /** Nothing here is done by the next look of the host. */
@@ -103,7 +103,7 @@ describeDb("what guards an archive and its undo", () => {
 		held.go();
 		await archived;
 		expect(await shelf.paused(id)).toBe(true);
-		const told = (await (await undone).json()) as SpaceReturned;
+		const told = (await (await undone).json()) as SpaceShelved;
 		expect(told.paused).toEqual(["Shared look"]);
 	});
 

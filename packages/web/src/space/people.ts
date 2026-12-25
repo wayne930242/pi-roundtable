@@ -1,4 +1,4 @@
-import type { SQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import { IdentityError, type Principal, SYSTEM_PRINCIPAL } from "pi-roundtable";
 import type { OwnerAppOptions } from "../app/app-options.ts";
 import type { SpaceAccess } from "./access.ts";
@@ -17,7 +17,7 @@ export const nameOf = async (
 
 /** The principals a Space is shared with, the longest first. */
 export async function sharedWith(
-	sql: SQL,
+	sql: SQL | TransactionSQL,
 	team: string,
 	space: string,
 ): Promise<string[]> {

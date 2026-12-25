@@ -41,8 +41,6 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 		"{name}看得到每一頁，也可以記一筆。不能請騎士或改排程，也不能改這個空間。以後新加的頁面也看得到。",
 	"Share with {name}": "分享給{name}",
 	"Stop sharing with {name}": "停止分享給{name}",
-	"{name} sees it now": "{name}看得到了",
-	"{name} does not see it any more": "{name}看不到了",
 	"As {name} sees it": "{name}看到的樣子",
 	"Back to mine": "回到我的",
 	"This is a preview. Nothing is recorded.": "這是預覽，不會記下來",
@@ -51,14 +49,10 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"Save the name": "存成這個名字",
 	"It is called “{name}” now": "改名叫「{name}」了",
 	"Archived “{name}”": "已封存「{name}」",
-	"Archived “{name}”, and its schedules are paused":
-		"已封存「{name}」，排程也停了",
-	"Archived “{name}”. This still runs by itself: {titles}":
-		"已封存「{name}」。這裡停不了{titles}，它還會照時間跑",
+	"Paused: {titles}": "排程停了：{titles}",
+	"Still paused: {titles}": "排程還停著：{titles}",
+	"This still runs by itself: {titles}": "這裡停不了{titles}，還會照時間跑",
 	"“{name}” is back": "「{name}」放回來了",
-	"“{name}” is back as it was": "「{name}」放回來了，跟原本一樣",
-	"“{name}” is back, and its schedules are still paused":
-		"「{name}」放回來了，排程還停著",
 	"{first}. {next}": "{first}。{next}",
 	"Put “{name}” back": "把「{name}」放回來",
 	"All that is in them is kept. Their schedules are paused, and nobody else sees them.":
