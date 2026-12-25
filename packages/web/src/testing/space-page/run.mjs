@@ -195,7 +195,7 @@ const saw = {};
 		const [x, y] = await part(middle('document.querySelector("#add")'));
 		await raw("mouseMoved", left + x, top + y);
 		if (wait !== null) {
-			await part(`document.body.style.paddingBottom = document.body.style.paddingBottom === "40px" ? "0px" : "40px"; 0`);
+			await part(`(() => { const d = document.getElementById("padpad") ?? document.body.appendChild(Object.assign(document.createElement("div"), { id: "padpad" })); d.style.height = d.style.height === "60px" ? "0px" : "60px"; })()`);
 			const began = await page('new Promise((done) => { const root = document.querySelector(".space-scroll"), until = performance.now() + 1500; const go = () => root.hasAttribute("data-aim") ? done(true) : performance.now() > until ? done(false) : setTimeout(go, 2); go(); })');
 			if (!began) { out.push([name, "NO HOLD"]); continue; }
 			if (typeof wait === "string") { await page('new Promise((done) => { const root = document.querySelector(".space-scroll"); const go = () => root.hasAttribute("data-aim") ? setTimeout(go, 2) : done(1); go(); })'); await sleep(Number(wait)); }
