@@ -7,6 +7,7 @@ import {
 	builderHost,
 	heldRecords,
 	onePageMore,
+	seenOf,
 	uuid,
 } from "../../testing/builder-host.ts";
 import { FakeModel } from "../../testing/fake-completions.ts";
@@ -46,7 +47,10 @@ describeDb("a run of the Builder that does not come to its end", () => {
 		const open = await host.drawn("Weight", onePageMore(), space);
 		expect(
 			await host.refusal(
-				host.request(`/plans/${open.id}/stop`, "POST", { requestId: uuid() }),
+				host.request(`/plans/${open.id}/stop`, "POST", {
+					requestId: uuid(),
+					...seenOf(open),
+				}),
 			),
 		).toEqual([409, "changed"]);
 		const free = await heldRecords(host.sql);
@@ -58,7 +62,7 @@ describeDb("a run of the Builder that does not come to its end", () => {
 				steps: ["join", "swap"],
 				step: "join",
 			});
-			const body = { requestId: uuid() };
+			const body = { requestId: uuid(), ...seenOf(building) };
 			const stopped = await host.post(`/plans/${open.id}/stop`, body);
 			expect(stopped).toMatchObject({
 				state: "stopped",
@@ -436,7 +440,10 @@ describeDb("a run of the Builder that does not come to its end", () => {
 			WHERE team_id = ${team} AND id <> ${turn.id}`;
 		expect(
 			await host.refusal(
-				host.request(`/plans/${turn.id}/build`, "POST", { requestId: uuid() }),
+				host.request(`/plans/${turn.id}/build`, "POST", {
+					requestId: uuid(),
+					...seenOf(await host.turn(turn.id)),
+				}),
 			),
 		).toEqual([429, "too_often"]);
 	});
