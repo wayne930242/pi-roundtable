@@ -497,7 +497,8 @@ The owner can pause or remove the schedule and continue manually.
 ## Guests in shared Spaces
 
 An owner can invite someone to a Space without giving them a console account.
-The owner sends the link and tells the guest which Google account to use.
+In the Space’s sharing sheet, enter the guest’s Google address and choose **Invite**.
+Copy the invitation and send it yourself: the app does not send email.
 The link is the same for everyone and grants no access by itself.
 The guest can read the shared pages and add entries where the page offers a form.
 The owner's knights can read those entries and the writer's name.
@@ -526,6 +527,9 @@ Omit `spaces.guests` to leave the guest listener and invitation routes off.
 
 The guest has 14 days to sign in with a verified Gmail or Google Workspace address.
 Each session lasts 30 days from sign-in, and signing out ends only that session.
+The guest page checks for changes every 30 seconds while visible and when the guest returns to it.
+If the session expires, the guest can sign in with the same account on the same browser to resume a draft.
+Signing out asks before discarding drafts for that account on this device.
 Stopping a share removes one Space; ending the invitation removes all its shares and signs the guest out on every device.
 The team can have 20 guests, including expired invitations the owner has not ended or renewed.
 

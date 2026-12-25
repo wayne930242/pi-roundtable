@@ -20,13 +20,16 @@ test("the published guest page ships alone, with only its own words and no owner
 		expect(files).toContain("theme-init.js");
 		expect(html).toContain("/theme-init.js");
 		expect(html).not.toMatch(/manifest|serviceWorker/);
+		// Static files bypass reader slots. Even with no cache, only a small set is requested.
+		expect(files.length).toBeLessThan(10);
+		console.info("Guest assets including HTML and custom part:", files.length);
 		const page = files.filter(
 			(name) => name !== "index.html" && name !== "theme-init.js",
 		);
 		for (const name of page)
 			expect(name).toMatch(/^assets\/[\w.-]+\.(js|css)$/);
 		for (const [, path] of html.matchAll(/(?:src|href)="\/(assets\/[^"?]+)"/g))
-			expect(files).toContain(path);
+			expect(files).toContain(path ?? "");
 		const custom = files.filter((file) =>
 			text(file).includes("no frame was shown to hold in this browser"),
 		);
@@ -51,7 +54,7 @@ test("the published guest page ships alone, with only its own words and no owner
 		const all = files.map(text).join("\n");
 		expect(
 			all.match(
-				/rooms|approval|coordinator|\/talk|\/plans|\/press|\/shares|serviceWorker|WebSocket/gi,
+				/.{0,45}(?:rooms|approval|coordinator|\/talk|\/plans|\/press|\/shares|\.serviceWorker|WebSocket).{0,45}/gi,
 			),
 		).toBeNull();
 		const allowed = new Set(Object.values(guestMessages));

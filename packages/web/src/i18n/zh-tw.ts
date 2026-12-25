@@ -1,6 +1,7 @@
 import { ZH_TW_APP } from "./zh-tw-app.ts";
 import { ZH_TW_BATCH } from "./zh-tw-batch.ts";
 import { ZH_TW_CONNECTORS } from "./zh-tw-connectors.ts";
+import { ZH_TW_GUEST_PAGE } from "./zh-tw-guest-page.ts";
 import { ZH_TW_KNIGHTS } from "./zh-tw-knights.ts";
 import { ZH_TW_PEOPLE } from "./zh-tw-people.ts";
 import { ZH_TW_POCKET } from "./zh-tw-pocket.ts";
@@ -19,6 +20,7 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	...ZH_TW_CONNECTORS,
 	...ZH_TW_POCKET,
 	...ZH_TW_SPACE,
+	...ZH_TW_GUEST_PAGE,
 	"Knight roster": "騎士名單",
 	"Helper templates": "小幫手範本",
 	Memory: "記憶",

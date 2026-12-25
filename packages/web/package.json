@@ -18,6 +18,7 @@
 		"!src/space/fixtures",
 		"!src/space/frame/probe",
 		"dist",
+		"dist-guest",
 		"assets",
 		"LICENSE",
 		"README.md",
