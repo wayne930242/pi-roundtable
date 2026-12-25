@@ -280,7 +280,7 @@ test("in the view of someone it is shared with nothing is saved, on the server o
 	expect(JSON.stringify({ ...localStorage })).toBe(device);
 	expect(
 		await f.last().options.write({ do: "add", kind: "place", vals: place }),
-	).toMatchObject({ ok: false });
+	).toEqual({ ok: false, say: "This is a preview. Nothing is recorded." });
 	expect(server.writes()).toHaveLength(0);
 });
 

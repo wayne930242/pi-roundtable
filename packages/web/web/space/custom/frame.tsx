@@ -107,7 +107,6 @@ export function PartFrame(props: FrameOf) {
 					?.dispatchEvent(new Event("cancel", { cancelable: true }));
 			},
 			onEnd(reason) {
-				answer?.(false);
 				loads.calm(space.id, el);
 				latest.current.onEnd({
 					reason,
