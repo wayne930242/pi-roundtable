@@ -47,7 +47,9 @@ export class SpaceViews {
 			if (!access.owns && !shared.length) throw missing();
 			const seen: { space: string; person: string }[] =
 				await tx`SELECT space_id::text AS space, person_id AS person FROM web_space_shares
-				WHERE team_id = ${team} AND owner_id = ${me} ORDER BY since, person_id`;
+				WHERE team_id = ${team} AND owner_id = ${me}
+ AND EXISTS (SELECT 1 FROM principals p WHERE p.id=person_id AND p.disabled_at IS NULL)
+ ORDER BY since, person_id`;
 			const covers: SpaceCard["cover"][] = [];
 			for (const space of shown)
 				covers.push(await this.#cover(ask, access, space));

@@ -5,7 +5,7 @@ import { teamOf } from "../pocket/access.ts";
 import { errorKind } from "../pocket/error-kind.ts";
 import { spaceAccess } from "./access.ts";
 import type { SpacesFrame } from "./api-types.ts";
-import { disabledOf, sharedWith } from "./people.ts";
+import { restingOwners, sharedWith } from "./people.ts";
 
 type Told = Pick<SpacesFrame, "ids" | "talk">;
 
@@ -18,7 +18,7 @@ const active = (c: AppSocket) =>
 
 /** Tells the pages that asked for it which Spaces to read again. Nothing of a Space but its id goes on the socket. */
 export class SpaceSync {
-	/** The owners who were disabled when it was last looked. */
+	/** Owners whose shares rested at the last check. */
 	#resting: ReadonlySet<string> = new Set();
 	constructor(
 		private readonly host: OwnerAppOptions,
@@ -47,8 +47,7 @@ export class SpaceSync {
 	}
 
 	/**
-	 * Tells those an owner shares with when he is disabled, and when he is enabled again: what he
-	 * shares rests meanwhile, and whoever disables him does not tell this host.
+	 * Tell readers when the owner loses or regains the role or the account is disabled or enabled.
 	 */
 	async rests(team: string): Promise<void> {
 		const shares: { owner: string; space: string; person: string }[] =
@@ -56,7 +55,7 @@ export class SpaceSync {
 				.database`SELECT owner_id AS owner, space_id::text AS space, person_id AS person
 			FROM web_space_shares WHERE team_id = ${team}`;
 		const owners = new Set(shares.map(({ owner }) => owner));
-		const resting = new Set(await disabledOf(this.host, owners));
+		const resting = new Set(await restingOwners(this.host, owners));
 		const before = this.#resting;
 		this.#resting = resting;
 		for (const { owner, space, person } of shares)

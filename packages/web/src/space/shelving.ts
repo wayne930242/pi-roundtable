@@ -9,6 +9,7 @@ import type { Definitions } from "./definitions.ts";
 import { LIMITS } from "./limits.ts";
 import { partsOf } from "./parts.ts";
 import { sharedWith } from "./people.ts";
+import { readAtOnce } from "./reading.ts";
 import { leaveReceipt, markOf, receiptOf } from "./receipts.ts";
 import { SpaceError } from "./refusal.ts";
 import type { PausedFor, SpaceSchedules } from "./schedules.ts";
@@ -138,11 +139,11 @@ export class Shelving {
 	 */
 	async #standing(access: SpaceAccess, id: string): Promise<SpaceShelved> {
 		const { scope } = access;
-		const { space, people } = await this.sql.begin(async (tx) => ({
-			space: await access.lock(tx, id),
+		const { space, people, noted } = await readAtOnce(this.sql, async (tx) => ({
+			space: await access.open(tx, id),
 			people: await sharedWith(tx, scope.team, id),
+			noted: (await stoppedOf(tx, scope, id))?.schedules ?? [],
 		}));
-		const noted = (await stoppedOf(this.sql, scope, id))?.schedules ?? [];
 		const paused: string[] = [];
 		const going: string[] = [];
 		for (const name of await this.#shownBy(this.sql, space)) {

@@ -15,31 +15,33 @@ export const nameOf = async (
 ): Promise<string> =>
 	nameOf?.(id) ?? (await identity.principal(id))?.displayName ?? "";
 
-/** The principals a Space is shared with, the longest first. */
+/** The people who see it, longest first. Only the revocation sheet also lists
+ * dormant grants: the owner must still be able to stop those. */
 export async function sharedWith(
 	sql: SQL | TransactionSQL,
 	team: string,
 	space: string,
+	purpose: "seeing" | "revoke" = "seeing",
 ): Promise<string[]> {
 	const rows: { id: string }[] =
 		await sql`SELECT person_id AS id FROM web_space_shares
-		WHERE team_id = ${team} AND space_id = ${space} ORDER BY since, person_id`;
+		WHERE team_id = ${team} AND space_id = ${space}
+ AND (${purpose === "revoke"}::boolean OR EXISTS (SELECT 1 FROM principals p WHERE p.id=person_id AND p.disabled_at IS NULL))
+ ORDER BY since, person_id`;
 	return rows.map(({ id }) => id);
 }
 
-/** Which of these are disabled. */
-export async function disabledOf(
+/** The host lists only current, enabled owners. Keep grants while either condition lapses. */
+export async function restingOwners(
 	{ identity }: Pick<Host, "identity">,
 	people: Iterable<string>,
 ): Promise<string[]> {
-	const found = await Promise.all(
-		[...people].map(async (id) =>
-			(await identity.principal(id))?.disabled ? id : [],
-		),
-	);
-	return found.flat();
+	const ids = [...people];
+	if (!ids.length) return [];
+	const active = new Set((await identity.owners()).map((one) => one.id));
+	return ids.filter((id) => !active.has(id));
 }
-/** The owners who share something with this person and are disabled: what they share rests meanwhile. */
+/** Owners whose shares rest for this person. */
 export async function restingFor(
 	host: Pick<OwnerAppOptions, "database" | "identity">,
 	{ team, me }: { team: string; me: string },
@@ -47,7 +49,7 @@ export async function restingFor(
 	const rows: { owner: string }[] =
 		await host.database`SELECT DISTINCT owner_id AS owner FROM web_space_shares
 		WHERE team_id = ${team} AND person_id = ${me}`;
-	return disabledOf(
+	return restingOwners(
 		host,
 		rows.map(({ owner }) => owner),
 	);

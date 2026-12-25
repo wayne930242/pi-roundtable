@@ -125,7 +125,7 @@ export class OwnerRoutes {
 	/** One who sees it stays in the list when he cannot sign in any more: it can still be stopped. */
 	async #people(access: SpaceAccess, id: string): Promise<SharesView> {
 		const { host } = this.desk;
-		const seeing = await sharedWith(this.#sql, access.team, id);
+		const seeing = await sharedWith(this.#sql, access.team, id, "revoke");
 		const known = await whoSignsIn(host, access);
 		const others = known.flatMap((one) =>
 			seeing.includes(one.id) ? [] : one.id,
