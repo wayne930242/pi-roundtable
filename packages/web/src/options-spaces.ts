@@ -42,6 +42,12 @@ function checkSource(source: SpaceSource, index: number): void {
 		fail(`${at}.series must name at least one series`);
 	for (const [id, series] of Object.entries(source.series))
 		checkSeries(at, id, series);
+	const { days } = source;
+	if (
+		days !== undefined &&
+		(!Number.isInteger(days) || days < 3 || days > LIMITS.days)
+	)
+		fail(`${at}.days must be a whole number from 3 to ${LIMITS.days}`);
 	if (typeof source.read !== "function") fail(`${at}.read must be a function`);
 }
 
