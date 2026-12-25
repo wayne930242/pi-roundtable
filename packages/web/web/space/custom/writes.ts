@@ -154,9 +154,17 @@ export class PartWrites {
 }
 const inLine = ({ show }: Kind, field: string) => show.includes(`{${field}}`);
 
-// Joiners, selectors and tags are meaningful inside an actual emoji sequence only.
+// Validate without changing what gets saved. A family can combine skin tones even
+// where the recommended emoji list has no single glyph for that combination.
+const joined =
+	/\p{Extended_Pictographic}\ufe0f?\p{Emoji_Modifier}?(?:\u200d\p{Extended_Pictographic}\ufe0f?\p{Emoji_Modifier}?)+/gu;
 const invisible = (text: string) =>
 	!text.isWellFormed() ||
-	/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(
-		text.replace(/\p{RGI_Emoji}/gv, ""),
+	/[\u2800\p{Cc}\p{Cf}\p{Cn}\p{Default_Ignorable_Code_Point}]/u.test(
+		text
+			.replace(joined, "")
+			.replace(
+				/\p{RGI_Emoji}|\p{Unified_Ideograph}[\u{e0100}-\u{e01ef}]|\p{Emoji}\ufe0e|[\r\n\t]/gv,
+				"",
+			),
 	);
