@@ -342,12 +342,15 @@
 	display: flex;
 	align-items: flex-end;
 	gap: var(--gap);
+	/* Few bars stand in the middle of their places, over their days. */
+	justify-content: space-around;
 	padding-inline: calc(var(--gap) / 2);
 }
 
 .space-bars i {
 	flex: 1 1 0;
 	min-width: 0;
+	max-width: 48px;
 	border-radius: 4px 4px 0 0;
 	background: var(--space-fill);
 }
