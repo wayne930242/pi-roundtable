@@ -71,6 +71,7 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"This part does not open.": "這一塊打不開。",
 	"The newest numbers could not be read.": "讀不到最新的數字。",
 	"{name}: as of {when}": "{name}資料更新到 {when}",
+	" · older days are still coming": "，較早的數字還在補",
 	"Nothing from {name} yet": "還沒有{name}的資料",
 	"Fetch again": "更新",
 	"How many days": "看多久",

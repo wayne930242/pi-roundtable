@@ -152,8 +152,11 @@ export class SpaceApi {
 	}
 	async stop(): Promise<void> {
 		clearInterval(this.#sweeper);
-		this.#desk.sources.stop();
-		await Promise.all([this.#sweeping, this.builder.runs.stop()]);
+		await Promise.all([
+			this.#desk.sources.stop(),
+			this.#sweeping,
+			this.builder.runs.stop(),
+		]);
 	}
 	/** Sees to what a request left undone, and to what nobody tells of; one look at a time. */
 	#sweep(): void {

@@ -109,6 +109,12 @@ describeDb("a source that answers a few days at a time", () => {
 			sources.copies(sql, { team, owner }, ["watch"], [direct(days)]);
 		const open = async (owner = OWNER) =>
 			sources.refreshOld({ team, owner }, await copies(owner));
+		const select = async (days: number) =>
+			sources.refreshOld({ team, owner: OWNER }, await copies(OWNER, days), {
+				space,
+				version: 1,
+				queries: [["nights", direct(days)]],
+			});
 		const told = (n: number) =>
 			until(async () => notifications.length >= n || undefined);
 		const step = async () => {
@@ -126,6 +132,7 @@ describeDb("a source that answers a few days at a time", () => {
 			pauses,
 			copies,
 			open,
+			select,
 			step,
 			told,
 			notifications,
@@ -146,7 +153,7 @@ describeDb("a source that answers a few days at a time", () => {
 		expect(f.calls).toEqual([[OWNER, day(2), today]]);
 		expect((await f.copies()).watch?.filling).toBe(true);
 		expect((await f.copies(OWNER, 3)).watch).not.toHaveProperty("filling");
-		const rows =
+		const rows: { value: number }[] =
 			await host.sql`SELECT value FROM web_space_series WHERE team_id = ${f.team}`;
 		expect(rows.map(({ value }) => value)).toEqual([412]);
 		await f.step();
@@ -239,6 +246,40 @@ describeDb("a source that answers a few days at a time", () => {
 		expect(f.calls[2]).toEqual([OWNER, day(7), day(3)]);
 	});
 
+	test("a longer chart selection extends an active fill and skips successful islands", async () => {
+		const f = await setup(30);
+		await f.open();
+		await f.told(1);
+		await host.sql`INSERT INTO web_space_source_asks (team_id, owner_id, source, lease, first_day, last_day, series)
+			SELECT team_id, owner_id, source, ${crypto.randomUUID()}, ${day(10)}::text::date, ${day(8)}::text::date, series
+			FROM web_space_source_asks WHERE team_id = ${f.team}`;
+		await f.select(24);
+		await f.step();
+		await f.told(2);
+		await f.step();
+		await f.told(3);
+		expect(f.calls.slice(1)).toEqual([
+			[OWNER, day(7), day(3)],
+			[OWNER, day(23), day(11)],
+		]);
+	});
+
+	test("a stop during a read leaves the batch unasked and ready on restart", async () => {
+		const f = await setup();
+		await f.open();
+		await f.told(1);
+		f.answer(() => new Promise(() => {}));
+		await f.step();
+		await until(async () => f.calls[1]);
+		await f.stop();
+		f.restart();
+		f.answer(async () => ({ sleep: [] }));
+		await f.open();
+		await f.step();
+		await f.told(3);
+		expect(f.calls[2]).toEqual([OWNER, day(7), day(3)]);
+	});
+
 	test("a stop cancels the pause; opening a fresh copy after restart resumes at the next gap", async () => {
 		const f = await setup();
 		await f.open();
@@ -247,6 +288,8 @@ describeDb("a source that answers a few days at a time", () => {
 		await f.told(2);
 		await f.stop();
 		expect(f.pauses.size).toBe(0);
+		// Each series row gets its own clock_timestamp() after the lease is answered.
+		await host.sql`UPDATE web_space_series SET at = at + interval '1 second' WHERE team_id = ${f.team}`;
 		f.restart();
 		await f.open();
 		await f.open();
