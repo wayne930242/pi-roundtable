@@ -1,5 +1,6 @@
 import type { SQL } from "bun";
 import type { SpaceAccess } from "./access.ts";
+import { isGuest, lockGuest } from "./guests/store.ts";
 import { grantsOf } from "./people.ts";
 import { leaveReceipt, markOf, receiptOf } from "./receipts.ts";
 import { SpaceError } from "./refusal.ts";
@@ -37,6 +38,12 @@ export class ShareStore {
 			let ended = false;
 			if (!again) {
 				if (sees && space.archivedAt) throw new SpaceError("archived");
+				if (
+					sees &&
+					isGuest(person) &&
+					!(await lockGuest(tx, team, person, { owner: me }))
+				)
+					throw new SpaceError("gone");
 				if (sees)
 					await tx`INSERT INTO web_space_shares (team_id, owner_id, space_id, person_id)
 						VALUES (${team}, ${me}, ${id}, ${person}) ON CONFLICT DO NOTHING`;

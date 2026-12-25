@@ -7,6 +7,7 @@ import type {
 import type { PaneName } from "./api-types.ts";
 import type { WorkspaceRoot } from "./app/workspace-files.ts";
 import type { ConsoleFeatures, ConsolePresentation } from "./features.ts";
+import type { SpaceGuestOptions } from "./guests/options.ts";
 import type { PageLook } from "./page-colors.ts";
 import type { QuietWindow } from "./push/quiet-hours.ts";
 import type { SpaceSource } from "./space/types.ts";
@@ -156,6 +157,8 @@ export interface TierPanes {
 }
 
 export interface SpaceOptions {
+	/** A separate Google sign-in for invited readers, absent by default. */
+	guests?: SpaceGuestOptions;
 	/** Daily numbers a Space may show, such as those of a watch. */
 	sources?: readonly SpaceSource[];
 	/** `model`: `<provider>/<id>` of the model that plans a Space; default the coordinator's. */
@@ -469,6 +472,7 @@ export interface ResolvedOptions {
 	openCoordinator: boolean;
 	pocket?: true;
 	spaces?: {
+		guests?: SpaceGuestOptions;
 		sources: Readonly<Record<string, SpaceSource>>;
 		builder?: { model: string };
 		/** Where a plan is tried: the browser, the page made for it, and how the console's own looks. */

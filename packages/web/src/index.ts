@@ -36,6 +36,7 @@ export {
 /** Summary for a trusted host's separately stored party sessions. */
 export { conversationFiles as sessionSummary } from "./conversations.ts";
 export type { ConsoleFeatures, ConsolePresentation } from "./features.ts";
+export type { SpaceGuestOptions } from "./guests/options.ts";
 export type {
 	SpaceChecker,
 	SpaceOptions,

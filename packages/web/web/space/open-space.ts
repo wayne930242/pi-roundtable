@@ -7,19 +7,29 @@ import type {
 	QueryRow,
 	SpaceState,
 } from "../../src/space/types.ts";
-import { ApiFailure } from "../lib/api.ts";
+import { ApiFailure } from "../lib/api-failure.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { PocketServer } from "../lib/pocket-server.ts";
 import { signal } from "../lib/signal.ts";
 import { toast } from "../lib/toast.ts";
-import { Correction } from "./correction.ts";
+import type { Correction } from "./correction.ts";
 import type { Device } from "./device.ts";
 import { KeptParts } from "./kept-parts.ts";
 import { type LeftWords, leftIn, leftOf, reachable } from "./left-words.ts";
 import { tell } from "./notice.ts";
+import { kit } from "./page-kit.ts";
 import { PageStore } from "./page-store.ts";
-import { Presses, shownBy } from "./press.ts";
+import type { Presses } from "./press.ts";
 import { Ranges } from "./ranges.ts";
+import {
+	AGAIN_MOST_MS,
+	AGAIN_MS,
+	FRESH_MS,
+	goesOn,
+	LOOK_MS,
+	MARK_MS,
+	VISIT_MS,
+} from "./reading.ts";
 import { refusalText } from "./wording.ts";
 import { type Aside, Words } from "./words.ts";
 import {
@@ -31,20 +41,10 @@ import {
 	send,
 } from "./writes.ts";
 
-/** How long a new or changed row is marked. */
-const MARK_MS = 1900;
-/** How long the parts that a new version brought are marked. */
-const FRESH_MS = 2200;
-const AGAIN_MS = 4000;
-const AGAIN_MOST_MS = 60_000;
-/** How often what goes on is looked at, should the server's word of its end be missed. */
-const LOOK_MS = 10_000;
-/** What is older than this is read again when he comes back. */
-const VISIT_MS = 60_000;
-
 /** What a Space needs of the login it is open for. */
 export interface Login {
-	readonly server: PocketServer;
+	readonly server: Pick<PocketServer, "ask">;
+	readonly guest?: string;
 	readonly device: Device;
 	/** Aborted when the login ends: no answer that comes later is shown to the next one. */
 	readonly ended: AbortSignal;
@@ -62,7 +62,14 @@ export class OpenSpace {
 	revision = 0;
 	readonly store = new PageStore();
 	readonly ranges: Ranges;
-	readonly presses: Presses;
+	readonly #presses?: Presses;
+	get presses(): Presses {
+		if (!this.#presses) throw new Error("No owner actions here");
+		return this.#presses;
+	}
+	get guest() {
+		return this.login.guest;
+	}
 	readonly kept: KeptParts;
 	/** Its owner looks at it as someone else: nothing he does is kept. */
 	readonly preview: boolean = false;
@@ -99,17 +106,19 @@ export class OpenSpace {
 		private readonly login: Login,
 	) {
 		this.ranges = new Ranges(id, login.server, () => this.#emit());
-		this.presses = new Presses(
-			{
-				id,
-				version: () => this.view?.version,
-				load: () => this.load(),
-				shows: (el) => shownBy(el, this.view, this.sources),
-				changed: () => this.#emit(),
-				ended: login.ended,
-			},
-			login.server,
-		);
+		const owner = login.guest ? undefined : kit.owner;
+		if (owner)
+			this.#presses = new owner.Presses(
+				{
+					id,
+					version: () => this.view?.version,
+					load: () => this.load(),
+					shows: (el) => owner.shownBy(el, this.view, this.sources),
+					changed: () => this.#emit(),
+					ended: login.ended,
+				},
+				login.server,
+			);
 		this.kept = new KeptParts(id, login.device);
 		const page = login.device.shared(`${id}/page`);
 		if (typeof page === "string") this.#page = page;
@@ -120,7 +129,7 @@ export class OpenSpace {
 		return this.login.device;
 	}
 	get owner(): boolean {
-		return this.view?.by === null;
+		return !this.guest && this.view?.by === null;
 	}
 	get answers(): SpaceState["data"] {
 		return this.store.get("/data") as SpaceState["data"];
@@ -205,7 +214,7 @@ export class OpenSpace {
 			if (ended.aborted) return;
 			this.#take(view, data);
 			this.ranges.again();
-			this.#look();
+			if (!this.guest) this.#look();
 		} catch (failure) {
 			if (ended.aborted) return;
 			this.#missed(failure);
@@ -250,9 +259,9 @@ export class OpenSpace {
 		this.store.take(
 			this.view.def,
 			{ ...Object.fromEntries(stale), ...data.answers },
-			view.by === null,
+			this.owner,
 		);
-		this.presses.read();
+		this.#presses?.read();
 	}
 	#missed(failure: unknown): void {
 		if (failure instanceof ApiFailure && failure.status === 404) {
@@ -264,6 +273,7 @@ export class OpenSpace {
 			this.away = true;
 			if (!this.view) this.state = "failed";
 		}
+		if (this.guest) return; // The guest page owns its one foreground poll.
 		// A server that cannot check a login for a moment answers as if the Space were not there.
 		this.#again = setTimeout(() => void this.load(), this.#wait);
 		this.#wait = Math.min(this.#wait * 2, AGAIN_MOST_MS);
@@ -284,7 +294,12 @@ export class OpenSpace {
 	correction(record: string): Correction {
 		let words = this.#corrections.get(record);
 		if (!words) {
-			words = new Correction(this, record, `${this.id}/changes/${record}`);
+			if (!kit.owner || this.guest) throw new Error("No corrections here");
+			words = new kit.owner.Correction(
+				this,
+				record,
+				`${this.id}/changes/${record}`,
+			);
 			this.#corrections.set(record, words);
 		}
 		return words;
@@ -317,7 +332,8 @@ export class OpenSpace {
 			return this.device.names(start).map((name) => name.slice(start.length));
 		};
 		for (const el of named("words")) this.words(el);
-		for (const record of named("changes")) this.correction(record);
+		if (!this.guest)
+			for (const record of named("changes")) this.correction(record);
 		return {
 			words: [...this.#words.values()],
 			corrections: [...this.#corrections.values()],
@@ -478,19 +494,6 @@ export class OpenSpace {
 		this.#changed.emit();
 	}
 }
-
-/** Whether a source is asked, a schedule runs or a knight is at work for the Space. */
-const goesOn = (
-	view: SpaceView | undefined,
-	sources: SpaceData["sources"],
-): boolean =>
-	Object.values(sources).some(({ busy }) => busy) ||
-	Object.values(view?.schedules ?? {}).some(
-		(one) => one?.asked === "waiting" || one?.asked === "running",
-	) ||
-	Object.values(view?.runs ?? {}).some(
-		({ state }) => state === "starting" || state === "running",
-	);
 
 const NONE = { v: 1 as const, kinds: [], queries: {}, pages: [] };
 /** Refusals that say the page is not what the server has. */

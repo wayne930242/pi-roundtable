@@ -33,7 +33,8 @@ export async function notesMayGo(): Promise<boolean> {
 }
 
 const LOGIN = "rt-pocket-login:";
-const loginKey = (owner: string) => `${LOGIN}${encodeURIComponent(owner)}`;
+export const loginKey = (owner: string) =>
+	`${LOGIN}${encodeURIComponent(owner)}`;
 let ended = 0;
 let login: { storage: Storage; mark: string | null } | undefined;
 

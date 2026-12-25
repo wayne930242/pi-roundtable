@@ -10,6 +10,7 @@ import {
 import { PersonCharacters } from "../profile/characters.ts";
 import { PushMutes } from "../push/mutes.ts";
 import { PushSubscriptions } from "../push/subscriptions.ts";
+import { guestsMigration } from "../space/guests/migration.ts";
 import {
 	spaceActsMigration,
 	spaceMarksMigration,
@@ -55,4 +56,5 @@ export const APP_MIGRATIONS: readonly Migration[] = [
 	spacesMigration,
 	spaceActsMigration,
 	spaceMarksMigration,
+	guestsMigration,
 ];

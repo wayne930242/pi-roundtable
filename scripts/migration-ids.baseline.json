@@ -117,6 +117,7 @@
 		"web-console/web-spaces",
 		"web-console/web-space-acts",
 		"web-console/web-space-marks",
+		"web-console/web-space-guests",
 		"web-console/web-webhooks",
 		"web-console/web-webhooks-entry-target",
 		"web-console/web-connector-add-requests",

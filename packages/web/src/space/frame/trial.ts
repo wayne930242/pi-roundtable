@@ -73,9 +73,11 @@ export const isPass = (pass: unknown): pass is FramePass =>
 let known: Promise<FrameTrial> | undefined;
 
 /** The answer for this page, for as long as it stays loaded: it is tried once. */
-export function tryFrames(): Promise<FrameTrial> {
+export function tryFrames(guest?: string): Promise<FrameTrial> {
 	if (!known) {
-		const mine = run().catch((): FrameTrial => ({ ok: false, why: "unsure" }));
+		const mine = run(guest).catch(
+			(): FrameTrial => ({ ok: false, why: "unsure" }),
+		);
 		known = mine;
 		mine.then((trial) => {
 			if (!trial.ok && trial.why === "unsure" && known === mine)
@@ -85,8 +87,8 @@ export function tryFrames(): Promise<FrameTrial> {
 	return known;
 }
 
-async function run(): Promise<FrameTrial> {
-	const { test, rounds } = await ask("POST", ROUTE);
+async function run(guest?: string): Promise<FrameTrial> {
+	const { test, rounds } = await ask("POST", ROUTE, guest);
 	if (!isNumber(test) || !Array.isArray(rounds) || rounds.length !== ROUNDS)
 		throw new Error("the server gave no test");
 	const { document } = globalThis as unknown as { document: TrialDocument };
@@ -102,7 +104,7 @@ async function run(): Promise<FrameTrial> {
 	let told: Record<string, unknown>;
 	try {
 		found = await watchAll(document, `${ROUTE}/${test}`, rounds);
-		told = await ask("DELETE", `${ROUTE}/${test}`);
+		told = await ask("DELETE", `${ROUTE}/${test}`, guest);
 	} finally {
 		document.removeEventListener("securitypolicyviolation", onViolation);
 	}
@@ -139,9 +141,11 @@ const isNumber = (value: unknown): value is string =>
 async function ask(
 	method: string,
 	path: string,
+	guest?: string,
 ): Promise<Record<string, unknown>> {
 	const response = await fetch(path, {
 		method,
+		...(guest && { headers: { "x-space-guest": guest } }),
 		cache: "no-store",
 		signal: AbortSignal.timeout(MOVE_MS),
 	});

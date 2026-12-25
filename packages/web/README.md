@@ -494,6 +494,45 @@ Timed standing tasks also need the host's scheduler to pick up `TASK_LEDGER`.
 Each scheduled run that dispatches opens its own campaign from the owner's confirmed handoff and keeps the standing task's to-do board.
 The owner can pause or remove the schedule and continue manually.
 
+## Guests in shared Spaces
+
+An owner can invite someone to a Space without giving them a console account.
+In the Space’s sharing sheet, enter the guest’s Google address and choose **Invite**.
+Copy the invitation and send it yourself: the app does not send email.
+The link is the same for everyone and grants no access by itself.
+The guest can read the shared pages and add entries where the page offers a form.
+The owner's knights can read those entries and the writer's name.
+
+To enable invitations, set `spaces.guests` alongside the other [Space options](#options).
+Use a separate HTTPS hostname, a dedicated Unix socket listener and a separate Google web client with `https://shared.example.test/auth/callback` as its redirect URI, substituting your hostname.
+Route only that hostname to the guest socket, preserve the `Host` header and have your proxy set `CF-Connecting-IP` from a trusted source for the sign-in rate limit.
+Keep the console on its own listener.
+
+```ts
+const guests = {
+	hostname: "shared.example.test",
+	listener: "guests",
+	ownerName: "Sam", // visible even before sign-in
+	owners: ["sam@example.test"],
+	clientId,
+	clientSecret,
+};
+```
+
+List all owners' addresses in `owners` and any additional Google subject IDs to refuse in `ownerSubs`.
+The guest entry also refuses Google accounts linked to an owner.
+The host creates `web/guest.key` under its data directory unless `keyFile` names another `guest-<name>.key` there.
+The guest page comes from `dist-guest` beside the console's asset directory.
+Omit `spaces.guests` to leave the guest listener and invitation routes off.
+
+The guest has 14 days to sign in with a verified Gmail or Google Workspace address.
+Each session lasts 30 days from sign-in, and signing out ends only that session.
+The guest page checks for changes every 30 seconds while visible and when the guest returns to it.
+If the session expires, the guest can sign in with the same account on the same browser to resume a draft.
+Signing out asks before discarding drafts for that account on this device.
+Stopping a share removes one Space; ending the invitation removes all its shares and signs the guest out on every device.
+The team can have 20 guests, including expired invitations the owner has not ended or renewed.
+
 ## Members and the gate
 
 By default the app lets in only owners, as it always has. With `admission: "access"` it lets in everyone the host's `IDENTITY` admits on the app's surface: owners, admins and members. The app never makes a rule of its own about who that is; it asks `IDENTITY`, whose `access` configuration decides.

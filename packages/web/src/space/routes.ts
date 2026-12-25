@@ -14,6 +14,7 @@ import { type SpaceAccess, spaceAccess, spacesOf } from "./access.ts";
 import { BuilderApi } from "./builder/routes.ts";
 import { Definitions } from "./definitions.ts";
 import { FrameTrials } from "./frame/trial-server.ts";
+import { guestDesk } from "./guests/desk.ts";
 import {
 	addInput,
 	archivedInput,
@@ -105,6 +106,19 @@ export class SpaceApi {
 			shelving,
 			sync: this.sync,
 		});
+	}
+
+	/** The guest listener receives this, never the general-purpose API. */
+	guestDesk() {
+		return guestDesk(
+			{
+				host: this.host,
+				definitions: this.#definitions,
+				views: this.#views,
+				sync: this.sync,
+			},
+			this.#telling,
+		);
 	}
 
 	/** Whether someone shares a Space with this person. */

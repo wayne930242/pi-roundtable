@@ -10,6 +10,7 @@ export async function around(
 	schedules: Pick<SpaceSchedules, "view">,
 	owner: string,
 	def: SpaceDef,
+	serial = false,
 ): Promise<Pick<SpaceView, "schedules" | "knights">> {
 	const named = new Set(
 		partsOf(def, "Schedule").map(({ props }) => props.schedule),
@@ -20,14 +21,13 @@ export async function around(
 		),
 	);
 	const known = asked.size ? await knightsOf(host) : [];
+	// A guest gets just one database slot, even for a page with many schedules.
+	const entries = async (name: string) =>
+		[name, await schedules.view(owner, name)] as const;
+	const shown = serial ? [] : await Promise.all([...named].map(entries));
+	if (serial) for (const name of named) shown.push(await entries(name));
 	return {
-		schedules: Object.fromEntries(
-			await Promise.all(
-				[...named].map(
-					async (name) => [name, await schedules.view(owner, name)] as const,
-				),
-			),
-		),
+		schedules: Object.fromEntries(shown),
 		knights: Object.fromEntries(
 			[...asked].map((name) => [
 				name,

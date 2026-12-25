@@ -4,11 +4,11 @@ import { Segmented } from "../../components/segmented.tsx";
 import { translate as t } from "../../lib/messages.ts";
 import type { OwnRow } from "../correction.ts";
 import type { OpenSpace } from "../open-space.ts";
+import { kit } from "../page-kit.ts";
 import { useSpace } from "../space-context.ts";
 import { PartHead, toldValue, unread, useShownRows } from "./bits.tsx";
 import { NoneLeft, RowCount } from "./extra/narrowed.tsx";
 import { NoteCell } from "./note-cell.tsx";
-import { RecordSheet } from "./record-sheet.tsx";
 import type { PartView } from "./registry.tsx";
 
 const kindOf = (space: OpenSpace, row: QueryRow) =>
@@ -25,6 +25,7 @@ export function TablePart(props: PartView<"Table">) {
 	// The sheet keeps the record it was opened with while it closes, or while a new answer comes.
 	const [opened, open] = useState<{ row: OwnRow; times: number }>();
 	const [shown, show] = useState(false);
+	const RecordSheet = kit.owner?.RecordSheet;
 	const may = space.owner && !space.view?.archivedAt;
 	const press =
 		columns.find((column) => column === "text") ??
@@ -122,7 +123,7 @@ export function TablePart(props: PartView<"Table">) {
 				</p>
 			)}
 			{note}
-			{opened ? (
+			{opened && RecordSheet ? (
 				<RecordSheet
 					key={opened.times}
 					row={opened.row}

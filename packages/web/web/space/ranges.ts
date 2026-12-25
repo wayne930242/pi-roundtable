@@ -1,7 +1,7 @@
 import type { SpaceData } from "../../src/api-types.ts";
 import { isPart } from "../../src/space/parts.ts";
 import type { Id, QueryAnswer, SpaceDef } from "../../src/space/types.ts";
-import { ApiFailure } from "../lib/api.ts";
+import { ApiFailure } from "../lib/api-failure.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { PocketServer } from "../lib/pocket-server.ts";
 import { toast } from "../lib/toast.ts";
@@ -19,7 +19,7 @@ export class Ranges {
 	readonly #looks = new Map<Id, Look>();
 	constructor(
 		private readonly space: string,
-		private readonly server: PocketServer,
+		private readonly server: Pick<PocketServer, "ask">,
 		private readonly changed: () => void,
 	) {}
 

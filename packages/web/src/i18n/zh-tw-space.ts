@@ -1,8 +1,12 @@
+import { ZH_TW_GUEST_PAGE } from "./zh-tw-guest-page.ts";
 import { ZH_TW_HELPER } from "./zh-tw-helper.ts";
+import { ZH_TW_INVITATIONS } from "./zh-tw-invitations.ts";
 
 /** The built-in zh-TW wording of the Spaces: part of `ZH_TW`. */
 export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	...ZH_TW_HELPER,
+	...ZH_TW_GUEST_PAGE,
+	...ZH_TW_INVITATIONS,
 	Space: "空間",
 	Spaces: "空間",
 	"Your Spaces could not be read.": "讀不到你的空間。",

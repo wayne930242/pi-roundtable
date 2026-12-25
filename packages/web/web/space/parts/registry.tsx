@@ -6,7 +6,7 @@ import { type ComponentType, type JSX, type ReactNode, useRef } from "react";
 import type { Id, PartProps, PartType } from "../../../src/space/types.ts";
 import { translate as t } from "../../lib/messages.ts";
 import { CustomPlace } from "../custom-place.tsx";
-import { ButtonPart } from "./button.tsx";
+import { kit } from "../page-kit.ts";
 import { ChartPart } from "./chart.tsx";
 import { EntryPart } from "./entry.tsx";
 import {
@@ -28,7 +28,6 @@ import { KeptFocus } from "./kept-focus.tsx";
 import { ListPart } from "./list.tsx";
 import { NumbersPart } from "./numbers.tsx";
 import { PartBoundary } from "./part-boundary.tsx";
-import { SchedulePart } from "./schedule.tsx";
 import { TablePart } from "./table.tsx";
 import { TextPart } from "./text.tsx";
 
@@ -103,8 +102,8 @@ export const PARTS: ComponentRegistry = {
 	Table: framed("Table", TablePart),
 	Entry: framed("Entry", EntryPart, true),
 	List: framed("List", ListPart),
-	Button: framed("Button", ButtonPart, true),
-	Schedule: framed("Schedule", SchedulePart, true),
+	Button: framed("Button", kit.Button, true),
+	Schedule: framed("Schedule", kit.Schedule, true),
 	Custom: framed("Custom", CustomPlace),
 	Stack: framed("Stack", StackPart),
 	Grid: framed("Grid", GridPart),

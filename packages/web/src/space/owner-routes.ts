@@ -4,6 +4,8 @@ import { missing } from "../app/task-http.ts";
 import { json } from "../http.ts";
 import type { SpaceAccess } from "./access.ts";
 import type { Definitions } from "./definitions.ts";
+import { guestList, guestRoute } from "./guests/routes.ts";
+import { isGuest } from "./guests/store.ts";
 import { dataInput, isUuid, read, requestId } from "./input.ts";
 import { LIMITS } from "./limits.ts";
 import {
@@ -56,10 +58,13 @@ export class OwnerRoutes {
 	/** Undefined for a path that is not one of these. */
 	async route(
 		request: Request,
-		[id, area, item, ...rest]: readonly (string | undefined)[],
+		parts: readonly (string | undefined)[],
 		access: SpaceAccess,
 		pressing: Pressing,
 	): Promise<Response | undefined> {
+		const [id, area, item, ...rest] = parts;
+		if (id === "guests" || area === "guests")
+			return guestRoute(this.desk, request, parts, access);
 		if (!AREAS.has(area)) return undefined;
 		// The right comes before the form, as everywhere below a Space.
 		if (!access.owns || !isUuid(id) || rest.length) throw missing();
@@ -120,6 +125,7 @@ export class OwnerRoutes {
 		const told: SpaceShared = {
 			...(await this.#named({ ...now, people })),
 			sees: people.includes(person),
+			...(isGuest(person) && { shared: now.people.includes(person) }),
 		};
 		return json(told);
 	}
@@ -136,11 +142,18 @@ export class OwnerRoutes {
 	/** One who sees it stays in the list when he cannot sign in any more: it can still be stopped. */
 	async #people(access: SpaceAccess, id: string): Promise<SharesView> {
 		const { host } = this.desk;
-		const grants = await grantsOf(this.#sql, access.team, id, "revoke");
+		const invited = host.spaces?.guests
+			? await guestList(this.#sql, access, host.spaces.guests, id)
+			: undefined;
+		const grants = (
+			await grantsOf(this.#sql, access.team, id, "revoke")
+		).filter((person) => !isGuest(person));
 		// list() reads current account status. A single principal lookup may be cached.
 		const all = await host.identity.list();
 		const known = await whoSignsIn(host, access, all);
-		const others = known.filter((one) => !grants.includes(one.id));
+		const others = known.filter(
+			(one) => !isGuest(one.id) && !grants.includes(one.id),
+		);
 		const granted = async (id: string): Promise<SharePerson> => {
 			const resting = await restingShare(
 				host,
@@ -154,8 +167,11 @@ export class OwnerRoutes {
 			};
 		};
 		return {
+			...(invited && { guests: invited.guests }),
 			people: await Promise.all([
 				...grants.map(granted),
+				...(invited?.people.filter((one) => one.guest.shared) ?? []),
+				...(invited?.people.filter((one) => !one.guest.shared) ?? []),
 				...others.map(async ({ id }) => ({ id, name: await nameOf(host, id) })),
 			]),
 		};

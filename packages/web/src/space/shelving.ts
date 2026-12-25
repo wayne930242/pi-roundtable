@@ -6,6 +6,7 @@ import type { Scope } from "../pocket/store.ts";
 import { type OpenSpace, type SpaceAccess, spacesOf } from "./access.ts";
 import { lockTalk } from "./builder/turns.ts";
 import type { Definitions } from "./definitions.ts";
+import { isGuest, lockGuest } from "./guests/store.ts";
 import { LIMITS } from "./limits.ts";
 import { partsOf } from "./parts.ts";
 import { grantsOf } from "./people.ts";
@@ -336,10 +337,19 @@ async function bringBack(
 	id: string,
 	stopped: Stopped | undefined,
 ): Promise<void> {
-	for (const { id: person, since } of stopped?.people ?? [])
+	const back = (stopped?.people ?? []).toSorted((a, b) =>
+		a.id < b.id ? -1 : 1,
+	);
+	const live = new Set<string>();
+	for (const { id: person } of back)
+		if (!isGuest(person) || (await lockGuest(tx, team, person, { owner })))
+			live.add(person);
+	for (const { id: person, since } of back) {
+		if (!live.has(person)) continue;
 		await tx`INSERT INTO web_space_shares (team_id, owner_id, space_id, person_id, since)
 				VALUES (${team}, ${owner}, ${id}, ${person}, ${since}::text::timestamptz)
 				ON CONFLICT DO NOTHING`;
+	}
 	// What was paused goes on; what never was paused needs nothing.
 	const on = (stopped?.schedules ?? []).flatMap((one): Noted[] =>
 		one.is === "off" ? [{ ...one, is: "on" }] : [],

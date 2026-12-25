@@ -15,6 +15,7 @@ import type { Talks } from "../builder/talks.ts";
 import type { Wording } from "../custom-place.tsx";
 import { draftKey } from "../kept-parts.ts";
 import type { OpenSpace } from "../open-space.ts";
+import { ownerCopy } from "../owner-copy.ts";
 import type { PartView } from "../parts/registry.tsx";
 import { bridge } from "./bridge.ts";
 import { endText, helpText } from "./ends.ts";
@@ -94,7 +95,7 @@ export default function CustomPart(view: CustomView) {
 function Tried({ view, can }: { view: CustomView; can: Can }) {
 	const { trial } = bridge;
 	useSyncExternalStore(trial.subscribe, () => trial.revision);
-	useEffect(() => bridge.trial.start(), []);
+	useEffect(() => bridge.trial.start(view.space.guest), [view.space.guest]);
 	const { answer, tries, busy } = trial;
 	const { height } = view;
 	if (!answer)
@@ -246,7 +247,7 @@ function Helper({
 	view: CustomView;
 	text: string;
 }) {
-	if (!talks?.on || !space.owner) return null;
+	if (!ownerCopy || !talks?.on || !space.owner) return null;
 	return (
 		<button
 			type="button"
@@ -257,7 +258,7 @@ function Helper({
 				talks.show(space.id);
 			}}
 		>
-			{t("Ask the Helper to look")}
+			{ownerCopy.ask()}
 		</button>
 	);
 }

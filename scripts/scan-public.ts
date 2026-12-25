@@ -17,6 +17,7 @@ const allowedNames = (
 	file: string,
 ): readonly string[] => [
 	...(allow[file] ?? []),
+	...(GUEST_BUNDLE.test(file) ? (allow["packages/web/dist/"] ?? []) : []),
 	...Object.entries(allow).flatMap(([key, names]) =>
 		key.endsWith("/") && file.startsWith(key) ? names : [],
 	),
@@ -188,6 +189,9 @@ const CJK_FILES = [
 	"packages/web/src/i18n/zh-tw.ts",
 	"packages/web/src/i18n/zh-tw-app.ts",
 	"packages/web/src/i18n/zh-tw-batch.ts",
+	"packages/web/src/i18n/zh-tw-guests.ts",
+	"packages/web/src/i18n/zh-tw-guest-page.ts",
+	"packages/web/src/i18n/zh-tw-invitations.ts",
 	"packages/web/src/i18n/zh-tw-helper.ts",
 	"packages/web/src/i18n/zh-tw-knights.ts",
 	"packages/web/src/i18n/zh-tw-people.ts",
@@ -203,6 +207,9 @@ const CJK_FILES = [
 	"packages/web/src/space/example/health.ts",
 	"packages/web/scripts/fixture-balcony.ts",
 	"packages/web/scripts/fixture-builder.ts",
+	"packages/web/scripts/fixture-guests.ts",
+	"packages/web/web/guest/fixture.ts",
+	"packages/web/web/guest/owner-fixture.tsx",
 	"packages/web/scripts/fixture-trip.ts",
 	"packages/web/scripts/fixture-trip-records.ts",
 	"packages/web/web/space/pages.test.tsx",
@@ -220,6 +227,9 @@ const CJK_FILES = [
  * come from a library (addresses, credentials, names) run over them.
  */
 const BUILT_DIRECTORIES = ["packages/web/dist/"];
+// Only the guest bundler's named, hashed assets get the same treatment. Keep scanning its other files.
+const GUEST_BUNDLE =
+	/^packages\/web\/dist-guest\/assets\/(?:main|page|chunk-(?:main|custompart))-[a-z0-9]{8}\.(?:js|css)$/;
 /** The content hash the bundler puts in a built file's name; other built files and the precache list repeat it. */
 const HASHED = /-([a-z0-9]{8})\.[a-z0-9]+$/;
 
@@ -260,6 +270,7 @@ export function scanTree(
 		file: relative(root, path).split(sep).join("/"),
 	}));
 	const isBuilt = (file: string) =>
+		GUEST_BUNDLE.test(file) ||
 		BUILT_DIRECTORIES.some((directory) => file.startsWith(directory));
 	const hashes = new Set(
 		files.flatMap(({ file }) =>

@@ -1,7 +1,7 @@
 import type { RecordAdd, SpaceRecord } from "../../src/api-types.ts";
 import type { Id } from "../../src/space/types.ts";
 import { signal } from "../lib/signal.ts";
-import { KeptWords, type SentWords } from "./device.ts";
+import { type Device, KeptWords, SentWords } from "./device.ts";
 import type { OpenSpace } from "./open-space.ts";
 import { beyond, readTyped, sameWords, type Typed, wordsOf } from "./typed.ts";
 import {
@@ -100,6 +100,16 @@ function without({ kind, vals }: RecordAdd, kept: Kept): Kept {
 }
 
 const asText = (kind: Id, typed: Typed) => `${kind} ${wordsOf(typed)}`;
+
+/** Unopened forms and copies another tab wrote after this one last read the form. */
+export function unreadDrafts(device: Device, name: string): Typed[] {
+	const copies = device.read(name, true) as Kept[];
+	const { typed = {}, beside = [] } = unsaved(
+		join(copies),
+		new SentWords(device.sent()),
+	);
+	return [...Object.values(typed), ...beside.map((one) => one.typed)];
+}
 /** What stands here without the entries that another page saved. */
 function unsaved(kept: Kept, sent: SentWords): Kept {
 	const { typed = {}, doubt, beside = [], ...more } = kept;
@@ -210,6 +220,7 @@ export class Words {
 	/** They hold what he sees and types, also when another page has other words by now. */
 	write(kind: Id, field: Id, value: string | boolean): void {
 		if (this.locked) return;
+		this.space.device.onEdit?.("entry");
 		const { [field]: _fault, ...faults } = this.faults;
 		this.#tell({ faults, said: undefined });
 		const typed = { ...this.typed(kind), [field]: value };
@@ -348,6 +359,18 @@ export class Words {
 		this.#keep({ ...this.#kept, doubt: add });
 		const outcome = await this.space.send(this.#asked(add));
 		this.busy = false;
+		// An expired retry says nothing about the earlier attempt. Only a first send is certain.
+		if (
+			this.sending &&
+			this.space.guest &&
+			outcome.is === "lost" &&
+			outcome.expired
+		) {
+			this.sending = false;
+			const { doubt: _, ...kept } = this.#kept;
+			this.#keep(kept);
+			return;
+		}
 		this.sending = false;
 		this.#settle(add, outcome);
 		return outcome.is === "saved" ? outcome.record : undefined;

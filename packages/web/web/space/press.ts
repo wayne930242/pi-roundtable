@@ -49,7 +49,7 @@ export class Presses {
 	readonly #refusedAt = new Map<Id, string>();
 	constructor(
 		private readonly space: Pressed,
-		private readonly server: PocketServer,
+		private readonly server: Pick<PocketServer, "ask">,
 	) {}
 
 	of(el: Id): PressState | undefined {

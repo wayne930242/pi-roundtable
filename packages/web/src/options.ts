@@ -215,6 +215,20 @@ export function resolveOptions(options: WebConsoleOptions): ResolvedOptions {
 		assetDir: options.assetDir,
 		look,
 	});
+	if (spaces?.guests) {
+		if (!openCoordinator || legacyNavigation || !panes.owner.includes("rooms"))
+			fail(
+				"spaces.guests needs Spaces with the rooms pane and openCoordinator",
+			);
+		if (
+			spaces.guests.listener === (options.listener ?? "public") ||
+			spaces.guests.hostname.split(":")[0] ===
+				URL.parse(origin)?.hostname.replace(/\.$/, "")
+		)
+			fail("spaces.guests needs a different hostname and a dedicated listener");
+		if (auth.mode === "oidc" && auth.clientId === spaces.guests.clientId)
+			fail("spaces.guests needs its own Google client");
+	}
 	const home = options.appearance?.home ?? "rooms";
 	if (home !== "rooms" && home !== "chats")
 		fail("appearance.home must be rooms or chats");
