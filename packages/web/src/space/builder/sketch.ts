@@ -1,7 +1,8 @@
 import type { El, Id, Page, SpaceDef, SpaceState } from "../types.ts";
 import { MOST_NAMES, paragraph } from "./draw-kit.ts";
-import { DRAW, type Drawn, type Pen, titleOf } from "./draw-parts.ts";
+import { DRAW, type Drawn, type Pen } from "./draw-parts.ts";
 import { idsIn, isFolded, isSeen, seenOn } from "./draw-seen.ts";
+import { Names } from "./names.ts";
 import type { Brief } from "./reply.ts";
 import { fill, listed, type Say } from "./say.ts";
 import { text } from "./svg.ts";
@@ -24,6 +25,8 @@ export interface Sketched {
 	say: Say;
 	/** What the custom parts will roughly look like, by their ids. */
 	outlines?: Readonly<Record<Id, Brief>>;
+	/** The first drawing of a new Space, not a page added to a live one. */
+	first?: boolean;
 	/** The elements in ink, and the rest pale; without it all are. */
 	inked?: ReadonlySet<Id>;
 }
@@ -43,6 +46,29 @@ export const pale = (svg: string): string => svg && `<g class="old">${svg}</g>`;
 const comesAndGoes = ({ visible }: El): boolean =>
 	!!visible && visible.$state !== "/me/owner";
 
+/** The empty hint and what replaces it are two states of the same drawing.
+ * Filtered counts and time windows can still be zero after the first record. */
+function emptyState({ visible }: El, def: SpaceDef): boolean {
+	if (!visible) return false;
+	const id = /^\/data\/([^/]+)\/value$/.exec(visible.$state)?.[1];
+	const q = id && def.queries[id];
+	if (
+		!q ||
+		q.pick !== "count" ||
+		q.days ||
+		q.all?.length ||
+		q.any?.length ||
+		q.onDays
+	)
+		return false;
+	if ("eq" in visible) return visible.eq === 0;
+	if ("ne" in visible) return visible.ne === 0;
+	if ("gt" in visible) return visible.gt === 0;
+	if ("gte" in visible) return visible.gte === 1;
+	if ("lt" in visible) return visible.lt === 1;
+	return visible.lte === 0;
+}
+
 export function sketch({
 	def,
 	page,
@@ -50,16 +76,15 @@ export function sketch({
 	schedule,
 	say,
 	outlines = {},
+	first = false,
 	inked,
 }: Sketched): Sketch {
 	const at = new Map<Id, { y: number; h: number }>();
 	const seen = seenOn(page, state);
 	const ids = new Map(Object.entries(page.els).map(([id, el]) => [el, id]));
+	const names = new Names(page, { state, schedule }, say);
 	const titles = (ids: readonly Id[]) =>
-		ids.flatMap((id) => {
-			const el = page.els[id];
-			return (el && titleOf(el, pen)) ?? [];
-		});
+		ids.flatMap((id) => names.title(id) ?? []);
 	const named = (ids: readonly Id[]) => listed([...new Set(titles(ids))], say);
 	const pen: Pen = {
 		def,
@@ -101,14 +126,27 @@ export function sketch({
 	let y = TOP;
 	let svg = "";
 	const all = idsIn(page, [...page.main, ...page.side]);
+	const conditional = all.filter(
+		(id) => page.els[id] && comesAndGoes(page.els[id]),
+	);
+	const empty = new Set(
+		first
+			? conditional.filter(
+					(id) => page.els[id] && emptyState(page.els[id], def),
+				)
+			: [],
+	);
 	const atTimes = new Set(
 		idsIn(
 			page,
-			all.filter((id) => page.els[id] && comesAndGoes(page.els[id])),
+			conditional.filter((id) => !empty.has(id)),
 		),
 	);
-	const absent = all.filter((id) => !seen.has(id) || atTimes.has(id));
-	const missing = named(absent);
+	const hints = new Set(idsIn(page, [...empty]));
+	const absent = all.filter(
+		(id) => atTimes.has(id) || (!seen.has(id) && !hints.has(id)),
+	);
+	const missing = Names.atTimes(titles(absent), say);
 	const last =
 		missing && fill(say("Not always there: {parts}"), { parts: missing });
 	for (const id of pen.here([...page.main, ...page.side])) {

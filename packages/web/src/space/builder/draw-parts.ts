@@ -20,6 +20,7 @@ import {
 	usual,
 	wordsOf,
 } from "./draw-kit.ts";
+import { worded } from "./draw-samples.ts";
 import { outlined } from "./outline.ts";
 import { namesIn } from "./reply.ts";
 import { line, path, rect, text } from "./svg.ts";
@@ -62,9 +63,12 @@ export const DRAW: { readonly [T in PartType]: Draw<T> } = {
 	Chart: chart,
 	Table: table,
 	Entry: entry,
-	List({ props }, { state }, x, y, w) {
+	List({ props }, { def, state }, x, y, w) {
 		const head = titled(props.title, x, y, w);
-		const rows = usual(state.data[props.query]?.rows ?? [], 3);
+		const kind = def.kinds.find(
+			({ id }) => id === def.queries[props.query]?.from,
+		);
+		const rows = worded(kind, usual(state.data[props.query]?.rows ?? [], 3));
 		const count = rows.length + (props.add ? 1 : 0);
 		return {
 			svg:
@@ -108,16 +112,17 @@ export const DRAW: { readonly [T in PartType]: Draw<T> } = {
 			rect(x + w - 25, y + 9, 22, 12, "gold", 6),
 		h: 30,
 	}),
-	// Its title and its height are certain; what is dashed is only what it will roughly look like.
+	// Fit the dashed box to the square sketch. Without one, show the part's actual proportions.
 	Custom(el, pen, x, y, w) {
 		const { title, height } = el.props;
-		const h = Math.max(height * SCALE, 55);
+		const shapes = pen.outline(el);
+		const h = shapes.length ? w - 4 : Math.max(height * SCALE, 55);
 		return {
 			svg:
 				box(x, y, w, h + 35) +
 				small(x + 3, y + 18, title, w - 6, "b") +
 				rect(x + 2, y + 27, w - 4, h, "rough", 6) +
-				outlined(pen.outline(el), x + 6, y + 31, w - 12, h - 8),
+				outlined(shapes, x + 6, y + 31, w - 12, h - 8),
 			h: h + 35,
 		};
 	},
@@ -282,7 +287,8 @@ export function titleOf(
 		if (typeof query === "string") return state.data[query]?.name ?? query;
 	if (children || type === "Divider") return undefined;
 	const words = wordsOf(props.text);
-	if (/[\p{L}\p{N}]/u.test(words)) return cut(words, LIMITS.name);
+	if (typeof props.text === "string" && /[\p{L}\p{N}]/u.test(words))
+		return cut(words, LIMITS.name);
 	const bound = [...namesIn(props)].find((id) => Object.hasOwn(state.data, id));
 	return bound === undefined ? "\u2026" : state.data[bound]?.name;
 }

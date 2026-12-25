@@ -1,6 +1,6 @@
 import type { PlanDrawing } from "../api-types.ts";
-import { sampleState } from "../sample.ts";
 import type { Id, Page, SpaceDef, SpaceState } from "../types.ts";
+import { drawingState } from "./draw-samples.ts";
 import { freshOn } from "./fresh.ts";
 import type { Brief, Note } from "./reply.ts";
 import type { Say } from "./say.ts";
@@ -19,7 +19,7 @@ import type { World } from "./world.ts";
 const [WIDE, FRAME_X, FRAME_W] = [340, 14, 196];
 
 const STYLE =
-	"text{font:12px system-ui,sans-serif;fill:#23221c}.ti{font:600 17px serif}.b{font-weight:650}.dim{fill:#5b5644}.on{fill:#fff}.n{font-size:13px;fill:#5c3a00;font-weight:600}.frame{fill:#f8f1dc;stroke:#23221c;stroke-width:1.4}.fill{fill:#cdc2a0}.ink{fill:#3a372c}.box{fill:#e9dfc1}.field{fill:#fffaf0;stroke:#8d8262}.btn{fill:#7a4e00}.gold{fill:#c98f1e}.red{fill:#b3352b}.ln{fill:none;stroke:#3a372c;stroke-width:1.6}.dash{stroke:#7a4e00;stroke-dasharray:3 3}.hair{stroke:#cdc2a0}.lead{fill:none;stroke:#7a4e00;stroke-width:1.3}.dot{fill:#7a4e00}.rough{fill:none;stroke:#7a4e00;stroke-width:1.3;stroke-dasharray:5 4}.old{opacity:.42}";
+	"text{font:12px system-ui,sans-serif;fill:#23221c}.ti{font:600 17px serif}.b{font-weight:650}.dim{fill:#5b5644}.key{font-size:10px;fill:#5b5644}.on{fill:#fff}.n{font-size:13px;fill:#5c3a00;font-weight:600}.frame{fill:#f8f1dc;stroke:#23221c;stroke-width:1.4}.fill{fill:#cdc2a0}.ink{fill:#3a372c}.box{fill:#e9dfc1}.field{fill:#fffaf0;stroke:#8d8262}.btn{fill:#7a4e00}.gold{fill:#c98f1e}.red{fill:#b3352b}.ln{fill:none;stroke:#3a372c;stroke-width:1.6}.dash{stroke:#7a4e00;stroke-dasharray:3 3}.hair{stroke:#cdc2a0}.lead{fill:none;stroke:#7a4e00;stroke-width:1.3}.dot{fill:#7a4e00}.rough{fill:none;stroke:#7a4e00;stroke-width:1.3;stroke-dasharray:5 4}.old{opacity:.42}";
 
 export interface Drawing {
 	name: string;
@@ -54,7 +54,7 @@ export function draw({
 	base,
 	renamed = false,
 	world,
-	state = sampleState(def, { sources: world.sources }),
+	state = drawingState(def, world),
 	say,
 }: Drawing): PlanDrawing & { fresh: Id[] } {
 	const page = def.pages.find(({ id }) => id === show);
@@ -66,6 +66,7 @@ export function draw({
 		page,
 		state,
 		schedule: scheduleIn(world, say),
+		first: !base,
 		say,
 		...(custom && { outlines: custom }),
 		// Of a page that is live, what is not new is pale, also when that is all of it.

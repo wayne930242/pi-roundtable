@@ -22,8 +22,6 @@ describeDb("a plan that changes more than its drawing shows", () => {
 		SpaceDef["kinds"][number],
 		SpaceDef["kinds"][number],
 	];
-	const weightReading = `“Every weight” reads: ${kg.name} · ${kg.fields[0]?.name} · up to 400 records, all dates, newest first`;
-	const otherWeight = `On “Weight”: ${weightReading}`;
 	const emptied: Page = {
 		id: "today",
 		name: nameOf("today"),
@@ -45,7 +43,7 @@ describeDb("a plan that changes more than its drawing shows", () => {
 		const space = await seeded();
 		const weight = await host.drawn("A page for weight", onePageMore(), space);
 		expect(weight).toMatchObject({
-			also: { pages: [], added: [], kinds: [], here: [weightReading] },
+			also: { pages: [], added: [], kinds: [], here: [] },
 			drawing: { page: "Weight" },
 		});
 		// A page sent back word for word is as good as kept.
@@ -59,7 +57,7 @@ describeDb("a plan that changes more than its drawing shows", () => {
 			pages: [],
 			added: [],
 			kinds: [],
-			here: [weightReading],
+			here: [],
 		});
 		const fresh = await host.drawn("Log my weight", answerFor());
 		// Of a new Space he sees one page, and is told the names of the others.
@@ -96,7 +94,7 @@ describeDb("a plan that changes more than its drawing shows", () => {
 			pages: [nameOf("today"), nameOf("log")],
 			added: ["Weight"],
 			kinds: [bp.name],
-			here: [otherWeight],
+			here: [],
 		});
 		expect(open.drawing?.page).toBe(nameOf("bp"));
 		await host.press("build", open.id);
@@ -126,7 +124,7 @@ describeDb("a plan that changes more than its drawing shows", () => {
 			pages: [],
 			added: ["Weight"],
 			kinds: [],
-			here: [...here, otherWeight],
+			here,
 		} as never);
 
 		// A smaller change is named beside the drawing.
@@ -148,11 +146,7 @@ describeDb("a plan that changes more than its drawing shows", () => {
 			pages: [trend.name],
 			added: ["Weight"],
 			kinds: [],
-			here: [
-				...here,
-				`The page “${trend.name}” will be called “Lines”`,
-				otherWeight,
-			],
+			here: [...here, `The page “${trend.name}” will be called “Lines”`],
 		} as never);
 	});
 

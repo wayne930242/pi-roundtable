@@ -1,9 +1,9 @@
 import { dot, line, rect, text } from "./svg.ts";
-import { cut } from "./widths.ts";
+import { cut, widthOf } from "./widths.ts";
 
 /**
  * What a custom part will roughly look like, as the Builder gives it: a few shapes, placed in
- * hundredths of the box from its upper left corner. It is data, and is drawn dashed.
+ * a square of 100 by 100 units from its upper left corner. It is data, and is drawn dashed.
  */
 export type Shape =
 	| { rect: [x: number, y: number, w: number, h: number] }
@@ -47,17 +47,20 @@ export function outlined(
 	w: number,
 	h: number,
 ): string {
-	const x = (n: number) => left + (n / 100) * w;
-	const y = (n: number) => top + (n / 100) * h;
-	return shapes
+	const side = Math.min(w, h);
+	const unit = side / 100;
+	const x = (n: number) => left + (w - side) / 2 + n * unit;
+	const y = (n: number) => top + (h - side) / 2 + n * unit;
+	const labels: string[] = [];
+	const marks = shapes
 		.map((shape) => {
 			if ("rect" in shape) {
 				const [at, down, wide, high] = shape.rect;
 				return rect(
 					x(at),
 					y(down),
-					(Math.min(wide, 100 - at) / 100) * w,
-					(Math.min(high, 100 - down) / 100) * h,
+					Math.min(wide, 100 - at) * unit,
+					Math.min(high, 100 - down) * unit,
 					"rough",
 				);
 			}
@@ -68,19 +71,22 @@ export function outlined(
 			if ("circle" in shape) {
 				const [at, down, r] = shape.circle;
 				// Within the box, whatever was asked for.
-				const most = Math.min(at, 100 - at) * (w / 100);
-				const high = Math.min(down, 100 - down) * (h / 100);
-				return dot(
-					x(at),
-					y(down),
-					Math.min((r / 100) * w, most, high),
-					"rough",
-				);
+				const radius = Math.min(r, at, 100 - at, down, 100 - down);
+				return dot(x(at), y(down), radius * unit, "rough");
 			}
 			const [at, down] = shape.text;
-			const room = ((100 - at) / 100) * w;
-			const words = cut(shape.say, room / 12);
-			return text(x(at), Math.max(y(down), top + 10), words, "dim");
+			// Paint labels last on the same ground as the box, even when the model
+			// puts a stroke through a digit or supplies the legend before the lines.
+			const words = cut(shape.say, Math.max(1, (w - 4) / 10));
+			const width = widthOf(words) * 10 + 4;
+			const start = Math.max(left, Math.min(x(at) - 2, left + w - width));
+			const baseline = Math.max(top + 10, Math.min(y(down), top + h - 3));
+			labels.push(
+				rect(start, baseline - 10, width, 13, "box", 1) +
+					text(start + 2, baseline, words, "key"),
+			);
+			return "";
 		})
 		.join("");
+	return marks + labels.join("");
 }

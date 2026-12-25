@@ -3,6 +3,7 @@ import { ZH_TW_HELPER } from "./zh-tw-helper.ts";
 /** The built-in zh-TW wording of the Spaces: part of `ZH_TW`. */
 export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	...ZH_TW_HELPER,
+	Space: "空間",
 	Spaces: "空間",
 	"Your Spaces could not be read.": "讀不到你的空間。",
 	"No Spaces yet": "還沒有空間",
@@ -133,11 +134,11 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	minimum: "最小值",
 	maximum: "最大值",
 	"latest record": "最新一筆",
-	"up to {count} records": "最多 {count} 筆紀錄",
-	"last {count} days": "最近 {count} 天",
+	"{record} ({fields})": "{record}（{fields}）",
+	"{now} instead of {before}": "{now}，不再讀{before}",
+	"more records": "更多紀錄",
+	"up to {count} days back": "往前看 {count} 天",
 	"all dates": "不限日期",
-	"oldest first": "舊的在前",
-	"newest first": "新的在前",
 	"filtered by {fields}": "依{fields}篩選",
 	"previous filter: {fields}": "原本依{fields}篩選",
 	"“{form}” does not read any more: {queries}": "「{form}」不再讀{queries}",

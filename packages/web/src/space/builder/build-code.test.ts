@@ -124,8 +124,16 @@ describeDb("a build with a custom part", () => {
 		expect(plan.also.here.join()).toContain(`“${declared.title}” now reads:`);
 		expect(plan.seenBy.people.toSorted()).toEqual(["guest", "member"]);
 		expect(plan.also.disclosures).toBe(1);
-		for (const word of ["guest", "member", "100"])
+		const water = balcony.kinds[0]!;
+		for (const word of [
+			"guest",
+			"member",
+			water.name,
+			...water.fields.map((f) => f.name),
+			"more records",
+		])
 			expect(plan.also.here[0]).toContain(word);
+		expect(plan.also.here[0]).not.toContain("100");
 		await host.sql`UPDATE principals SET disabled_at=now() WHERE id=${guest}`;
 		ahead += 31_000;
 		try {
@@ -134,7 +142,8 @@ describeDb("a build with a custom part", () => {
 				seenBy: { people: ["member"], entry: true },
 			});
 			if (later.kind !== "plan") throw new Error("not a plan");
-			expect(later.also.here[0]).toMatch(/member.*100/);
+			expect(later.also.here[0]).toMatch(/member.*more records/);
+			expect(later.also.here[0]).not.toContain("100");
 			expect(later.also.here.join()).not.toContain("guest");
 		} finally {
 			await host.sql`UPDATE principals SET disabled_at=NULL WHERE id=${guest}`;

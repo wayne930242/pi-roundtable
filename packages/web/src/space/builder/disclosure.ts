@@ -63,51 +63,60 @@ function fieldsOf(
 	old: Kind | undefined,
 	ids: Id[],
 	say: Say,
+	omit?: string,
 ) {
 	if (!kind) return "";
 	return listed(
-		[...new Set(ids)].map((id) =>
-			renamed(
-				old?.fields.find((f) => f.id === id)?.name,
-				kind.fields.find((f) => f.id === id)?.name ?? id,
-				say,
-			),
-		),
+		[...new Set(ids)]
+			.map((id) =>
+				renamed(
+					old?.fields.find((f) => f.id === id)?.name,
+					kind.fields.find((f) => f.id === id)?.name ?? id,
+					say,
+				),
+			)
+			.filter((label) => label !== omit),
 		say,
 	);
 }
 
-function range(q: Query, say: Say): string {
-	const what = () => {
-		switch (q.pick) {
-			case "count":
-				return say("count");
-			case "sum":
-				return say("sum");
-			case "avg":
-				return say("average");
-			case "min":
-				return say("minimum");
-			case "max":
-				return say("maximum");
-			case "last":
-				return say("latest record");
-			case "rows":
-				return fill(say("up to {count} records"), { count: limit(q) });
-		}
-	};
-	return listed(
-		[
-			what(),
-			q.days
-				? fill(say("last {count} days"), { count: q.days })
-				: say("all dates"),
-			...(q.pick === "rows"
-				? [q.order === "old" ? say("oldest first") : say("newest first")]
-				: []),
-		],
-		say,
-	);
+function measure(q: Query, say: Say): string {
+	switch (q.pick) {
+		case "count":
+			return say("count");
+		case "sum":
+			return say("sum");
+		case "avg":
+			return say("average");
+		case "min":
+			return say("minimum");
+		case "max":
+			return say("maximum");
+		case "last":
+			return say("latest record");
+		case "rows":
+			return "";
+	}
+}
+
+/** This describes the range, never decides whether to disclose it. */
+function span(q: Query, prior: Sent[], say: Say): string {
+	// An undated count must not hide a date restriction lifted from the rows.
+	const rows = prior.filter(({ query }) => query.pick === "rows");
+	const comparable = q.pick === "rows" && rows.length ? rows : prior;
+	if (
+		q.pick === "rows" &&
+		comparable.some(
+			({ query: old }) =>
+				old.days === q.days &&
+				same(filters(old), filters(q)) &&
+				(old.pick !== "rows" || limit(old) < limit(q)),
+		)
+	)
+		return say("more records");
+	if (q.days) return fill(say("up to {count} days back"), { count: q.days });
+	if (comparable.some(({ query }) => query.days)) return say("all dates");
+	return "";
 }
 
 /** Compare the union of what reaches the reader, not pairs of queries or parts. */
@@ -118,33 +127,34 @@ export function readings(
 	live: SpaceDef | undefined,
 	sources: Sources,
 	say: Say,
-	mode: "shared" | "part" | "removed" = "shared",
+	mode: "shared" | "part" | "removed" | "new" = "shared",
 	opened?: (fact: unknown, rows?: Query) => void,
 ): string[] {
 	const name = (from: Id) => origin(def, from, sources, say, live);
-	const fields = (from: Id, ids: Id[]) =>
+	const fields = (from: Id, ids: Id[], omit?: string) =>
 		fieldsOf(
 			def.kinds.find((k) => k.id === from),
 			live?.kinds.find((k) => k.id === from),
 			ids,
 			say,
+			omit,
 		);
-	const lines = new Map<Id, Set<string>>();
-	for (const { id, query: q, facts } of now) {
+	if (mode === "new") {
+		const kinds = now.flatMap(({ query: q }) =>
+			q.onDays ? [q.from, q.onDays.from] : [q.from],
+		);
+		return [...new Set(kinds)].map(name);
+	}
+	const lines = new Map<Id, { ids: Id[]; details: Set<string> }>();
+	for (const { query: q, facts } of now) {
 		const prior = before.filter((a) => a.query.from === q.from);
-		const covering = prior.filter(({ id: old, query: a }) => {
+		const covering = prior.filter(({ query: a }) => {
 			if (mode === "shared") return covers(a, q);
-			// A change of range isn't also a loss of every field in the range.
-			if (mode === "removed") return a.pick === q.pick;
-			// OnPage already gives the new number of days for a change of days alone.
-			const was =
-				q.days &&
-				(old === id || !now.some((one) => one.id === old)) &&
-				def.queries[id] === q &&
-				live?.queries[old] === a
-					? { ...a, days: q.days }
-					: a;
-			return covers(was, q) && covers(q, was);
+			// OnPage names changes of period, order and row count separately.
+			return (
+				a.pick === q.pick &&
+				(mode === "removed" || same(filters(a), filters(q)))
+			);
 		});
 		const added = [...facts].filter(
 			([key]) =>
@@ -160,8 +170,11 @@ export function readings(
 				),
 		);
 		if (!added.length) continue;
-		const ids = added.flatMap(([, ids]) => ids);
-		const parts = [name(q.from), fields(q.from, ids), range(q, say)];
+		const group = lines.get(q.from) ?? { ids: [], details: new Set<string>() };
+		group.ids.push(...added.flatMap(([, ids]) => ids));
+		const parts =
+			mode !== "shared" && q.pick === "last" ? [] : [measure(q, say)];
+		if (mode === "shared" && !covering.length) parts.push(span(q, prior, say));
 		const by = (one: Query) => {
 			const filters = [...(one.all ?? []), ...(one.any ?? [])].map((c) => c.f);
 			const other = one.onDays;
@@ -211,11 +224,22 @@ export function readings(
 					}),
 				);
 		}
-		const group = lines.get(q.from) ?? new Set<string>();
-		group.add(parts.filter(Boolean).join(" · "));
+		const detail = parts.filter(Boolean).join(" · ");
+		if (detail) group.details.add(detail);
 		lines.set(q.from, group);
 	}
-	return [...lines.values()].map((group) => [...group].join("; "));
+	return [...lines].map(([from, group]) => {
+		const record = name(from);
+		const labels = fields(
+			from,
+			group.ids,
+			mode === "shared" ? undefined : record,
+		);
+		const heading = labels
+			? fill(say("{record} ({fields})"), { record, fields: labels })
+			: record;
+		return [heading, ...group.details].join(" · ");
+	});
 }
 
 export interface Disclosure {

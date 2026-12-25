@@ -16,9 +16,13 @@ export const fill = (
 const AT_ONCE = 5;
 
 /** The first names, and how many more there are. */
-export function shortly(names: readonly string[], say: Say): string {
-	const more = names.length - AT_ONCE;
-	const first = listed(names.slice(0, AT_ONCE), say);
+export function shortly(
+	names: readonly string[],
+	say: Say,
+	limit = AT_ONCE,
+): string {
+	const more = names.length - limit;
+	const first = listed(names.slice(0, limit), say);
 	return more > 0
 		? fill(say("{names} and {count} more"), { names: first, count: more })
 		: first;
