@@ -113,3 +113,151 @@ test("a change of a record goes the same way", async () => {
 	expect(copy.typed).toEqual({ note: "from the second page" });
 	expect(book.unsaved()).toBe(1);
 });
+
+/** Everything he can read on the page: what stands in a field too. */
+const seen = () =>
+	[
+		f.text(),
+		...[...f.page.container.querySelectorAll("input")].map((one) => one.value),
+	].join(" ");
+/** The page loads again; the other one stays as it is. */
+const reload = async () => {
+	await f.open(server);
+	await f.show();
+};
+/** The browser tells the other pages of each write too. */
+const wrote = () =>
+	f.page.act(() => {
+		window.dispatchEvent(
+			Object.assign(new Event("storage"), {
+				key: "rt-space:owner:x",
+				newValue: "{}",
+			}),
+		);
+	});
+
+test("two pages with other words for one form lose neither: after a reload both are there", async () => {
+	await start();
+	const { entry, book } = await second();
+	await type("sys", "121");
+	await type("note", "written for ten minutes");
+	entry.write("bp", "sys", "147");
+	entry.write("bp", "note", "from the other page");
+	await reload();
+	for (const words of [
+		"121",
+		"written for ten minutes",
+		"147",
+		"from the other page",
+	])
+		expect(seen()).toContain(words);
+	// They stand in one place, and are never mixed into one record.
+	expect(f.book.unsaved()).toBe(1);
+	expect([
+		["121", "written for ten minutes"],
+		["147", "from the other page"],
+	]).toContainEqual(
+		["sys", "note"].map(
+			(name) =>
+				f.find<HTMLInputElement>(`${ENTRY} [name="${name}"]`)?.value ?? "",
+		),
+	);
+	book.close();
+});
+
+test("a page that took up the words of another and wrote on leaves them to it", async () => {
+	await start();
+	await type("note", "first thought");
+	const { entry } = await second();
+	entry.write("bp", "note", "something else");
+	await wrote();
+	await reload();
+	expect(seen()).toContain("first thought");
+	expect(seen()).toContain("something else");
+	// Letting one go is not letting the other go, and it is no longer there after a reload.
+	await f.page.click(f.button("Throw away", ".space-left"));
+	const left = f.find<HTMLInputElement>(`${ENTRY} [name="note"]`)?.value ?? "";
+	await reload();
+	expect(seen()).toContain(left);
+	expect(f.find(".space-left")).toBeNull();
+});
+
+test("saving the words of one page leaves those of the other, and the same words stand there once", async () => {
+	await start();
+	const { entry } = await second();
+	await fill();
+	entry.write("bp", "note", "from the other page");
+	await reload();
+	const strip = f.find(".space-left");
+	expect(strip).toBeTruthy();
+	if (f.find<HTMLInputElement>(`${ENTRY} [name="sys"]`)?.value !== "121") {
+		await fill();
+	}
+	const before = count();
+	await f.page.click(f.button("Save", ENTRY));
+	await f.until(() => count() === before + 1, "saved");
+	await reload();
+	expect(seen()).toContain("from the other page");
+	await f.reset();
+
+	await start();
+	const { entry: twin } = await second();
+	await type("note", "the very same");
+	twin.write("bp", "note", "the very same");
+	await reload();
+	expect(f.find(".space-left")).toBeNull();
+	expect(seen()).toContain("the very same");
+});
+
+test("an entry in doubt on one page keeps its request beside the words of the other", async () => {
+	await start();
+	const { entry } = await second();
+	await type("note", "written here");
+	entry.write("bp", "sys", "147");
+	entry.write("bp", "dia", "91");
+	server.lose = 1;
+	await entry.save("bp");
+	expect(entry.doubt).toBeDefined();
+	const before = count();
+	await reload();
+	expect(seen()).toContain("written here");
+	expect(f.find(".space-left")?.textContent).toContain("147");
+	await f.page.click(f.button("Ask again", ".space-left"));
+	await f.until(() => !f.find(".space-left"), "asked");
+	// It had arrived: it is one record, asked for twice under one id.
+	expect(count()).toBe(before);
+	expect(new Set(server.writes().map(({ body }) => body.requestId)).size).toBe(
+		1,
+	);
+	expect(f.find<HTMLInputElement>(`${ENTRY} [name="note"]`)?.value).toBe(
+		"written here",
+	);
+});
+
+test("words of two pages for one record are both there after a reload, and go to nobody else", async () => {
+	await start();
+	const [first] = server.space().records;
+	if (!first) throw new Error("no record");
+	const row = { ...first, value: null, text: "", when: "" };
+	const { space } = await second();
+	f.book
+		.space(uuid(1))
+		.correction(first.id)
+		.open(row)
+		.write("note", "said on the first");
+	space.correction(first.id).open(row).write("note", "said on the second");
+	await reload();
+	const mine = f.book.space(uuid(1));
+	const found = mine.correction(first.id);
+	const texts = [`${found.typed.note}`, ...mine.left().map(({ text }) => text)];
+	expect(texts.toSorted()).toEqual(["said on the first", "said on the second"]);
+	expect(f.book.unsaved()).toBe(1);
+	// He closes the sheet: that lets go of the words in it, and of no others.
+	found.open(row).leave();
+	await reload();
+	expect(f.book.space(uuid(1)).held()).toHaveLength(1);
+	other?.stop();
+	other = undefined;
+	await f.open(server, "someone");
+	expect(JSON.stringify({ ...localStorage })).not.toContain("said on");
+});
