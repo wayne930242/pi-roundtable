@@ -11,7 +11,7 @@ const drawn = (def: SpaceDef, show: string, more: Partial<Drawing> = {}) =>
 		def,
 		show,
 		notes: [],
-		world: { sources: healthHost.sources ?? {}, knights: [], schedules: [] },
+		world: { sources: healthHost.sources ?? {}, schedules: [] },
 		say: (words) => words,
 		...more,
 	});
@@ -126,13 +126,53 @@ describe("the drawing", () => {
 		expect(
 			drawn(asked, today.id, { base: health }).fresh.length,
 		).toBeGreaterThan(0);
-		// With nothing to point at, the page is drawn in full.
-		const same = drawn(health, today.id, { base: health });
-		expect(same.fresh).toEqual([]);
-		expect(same.svg).not.toContain('class="old"');
+		// So is one whose days are chosen by other records.
+		const days = structuredClone(health);
+		const { hrv_short } = days.queries;
+		if (hrv_short?.onDays)
+			hrv_short.onDays.all = [{ f: "value", op: "lt", v: 1 }];
+		expect(drawn(days, "trend", { base: health }).fresh).toEqual(["finding"]);
+		// And one that goes by a kind for its days alone, once that kind changes.
+		const byKind = structuredClone(health);
+		if (byKind.queries.hrv_short)
+			byKind.queries.hrv_short.onDays = {
+				from: "kg",
+				all: [{ f: "kg", op: "gt", v: 1 }],
+			};
+		const heavier = structuredClone(byKind);
+		const [, kg] = heavier.kinds;
+		if (kg) kg.name = "Mass";
+		expect(drawn(heavier, "trend", { base: byKind }).fresh).toEqual([
+			"finding",
+		]);
+		expect(drawn(health, today.id).svg).not.toContain('class="old"');
 		expect(drawn(health, today.id).fresh.toSorted()).toEqual(
 			Object.keys(today.els).toSorted(),
 		);
+	});
+
+	test("nothing is in ink where nothing is new, the heading of a group neither", () => {
+		const inked = (svg: string) =>
+			wordsIn(svg.replace(/<g class="old">.*?<\/g>/g, ""));
+		for (const def of [health, reading])
+			for (const page of def.pages) {
+				const same = drawn(def, page.id, { base: def });
+				expect(same.fresh).toEqual([]);
+				expect(inked(same.svg)).toEqual([]);
+			}
+		const def = structuredClone(reading);
+		const [now] = def.pages as [Page];
+		now.main.push("more");
+		now.els.more = { type: "Text", props: { text: "MORE" } };
+		expect(inked(drawn(def, "now", { base: reading }).svg)).toEqual(["MORE"]);
+		const { top } = now.els;
+		if (top) top.props.title = "TITLED";
+		now.name = "RENAMED";
+		expect(inked(drawn(def, "now", { base: reading }).svg)).toEqual([
+			"RENAMED",
+			"TITLED",
+			"MORE",
+		]);
 	});
 
 	test("a form whose kind has other fields is in ink, a table that reads as before is not", () => {
@@ -251,7 +291,7 @@ describe("the drawing", () => {
 		expect(said).toContain("Also inside: SECOND, THIRD");
 		expect(said).toContain("Also inside: HOW MANY");
 		expect(said).toMatch(
-			/Not always there: GHOST, NONE, UNSET, ?SECRET, ?NEVER/,
+			/Not always there: GHOST, MANY, NONE, ?UNSET, ?SECRET, ?LONG, ?NEVER/,
 		);
 		// Those who hear the drawing are told of the same parts, titled or not.
 		expect(parts).toEqual([
@@ -268,7 +308,7 @@ describe("the drawing", () => {
 			"WIDE",
 			"INSIDE",
 			"LONG",
-			"Not always there: GHOST, NONE, UNSET, SECRET, NEVER",
+			"Not always there: GHOST, MANY, NONE, UNSET, SECRET, LONG, NEVER",
 		]);
 	});
 

@@ -8,6 +8,8 @@ export interface World {
 	sources: Readonly<Record<Id, SourceInfo>>;
 	knights: SpaceKnight[];
 	schedules: { id: string; title: string }[];
+	/** Whom an `ask` goes to, by name. */
+	coordinator?: string;
 }
 
 type Host = KnightHost &
@@ -16,6 +18,9 @@ type Host = KnightHost &
 	};
 
 export async function worldOf(host: Host, owner: string): Promise<World> {
+	const { directory, team } = host.agents;
+	const coordinator = team.coordinator();
+	const name = coordinator && directory.agent(coordinator)?.displayName;
 	return {
 		sources: Object.fromEntries(
 			Object.entries(host.spaces?.sources ?? {}).map(
@@ -27,5 +32,6 @@ export async function worldOf(host: Host, owner: string): Promise<World> {
 			id: `${id}`,
 			title,
 		})),
+		...(name && { coordinator: name }),
 	};
 }

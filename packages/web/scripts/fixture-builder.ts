@@ -8,6 +8,7 @@ import { HAN } from "./fixture-knight.ts";
 //   a question mark at the end   it asks something back
 //   "impossible"                 it never answers with a plan, so it fails
 //   "take away"                  the last page goes
+//   "a lot"                      the open Space changes in more ways than its drawing shows
 //   anything else                a page for walks; asked again before that is built, with the form first
 
 /** What `messageOf` writes, as far as the script reads it. */
@@ -30,6 +31,8 @@ const WORDS = {
 		did: "Has a page for walks now",
 		gone: "The page {name} will be gone, and the others stay as they are.",
 		less: "Took away a page",
+		much: "The Space has another name, cover and order, and the page {name} another look.",
+		other: "Another {name}",
 		name: "Walks",
 		kind: "Walk",
 		far: "Distance",
@@ -47,6 +50,8 @@ const WORDS = {
 		did: "多了「散步」這一頁",
 		gone: "「{name}」這一頁會拿掉，其他頁都不變。",
 		less: "拿掉了一頁",
+		much: "空間會換名字、封面和順序，「{name}」這一頁也會重排。",
+		other: "新的{name}",
 		name: "散步",
 		kind: "散步",
 		far: "距離",
@@ -75,6 +80,9 @@ export function builderAnswer({ request, space, drawn }: Asked): string {
 			show: live[0]?.id,
 			notes: [],
 		});
+	const [first] = live;
+	if (/a lot|很多/i.test(request) && first)
+		return manyAtOnce(words, live, first);
 	const page = walks(words, drawn !== undefined);
 	return JSON.stringify({
 		will: drawn === undefined ? words.will : words.first,
@@ -124,6 +132,40 @@ export function builderAnswer({ request, space, drawn }: Asked): string {
 			{ el: "walk_totals", lines: [words.notes[0]] },
 			{ el: "walk_add", lines: [words.notes[1]] },
 		],
+	});
+}
+
+/** The first page turned over and without its last part, and the Space around it another. */
+function manyAtOnce(
+	words: (typeof WORDS)["en"],
+	live: readonly Page[],
+	first: Page,
+): string {
+	const other = (name: string) => words.other.replace("{name}", name);
+	const last = [...first.main, ...first.side].at(-1) ?? "";
+	const { [last]: _, ...els } = first.els;
+	const left = (ids: readonly string[]) =>
+		ids.filter((id) => id !== last).toReversed();
+	return JSON.stringify({
+		will: words.much.replace("{name}", first.name),
+		did: words.much.replace("{name}", first.name),
+		name: other(words.name),
+		cloth: "wine",
+		pages: [
+			...live
+				.slice(1)
+				.toReversed()
+				.map(({ id }) => ({ keep: id })),
+			{
+				...first,
+				name: other(first.name),
+				main: left(first.main),
+				side: left(first.side),
+				els,
+			},
+		],
+		show: first.id,
+		notes: [],
 	});
 }
 

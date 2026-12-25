@@ -366,7 +366,8 @@ export interface PlanTurn extends TurnHead {
 	drops: string[];
 	/**
 	 * What else is built with the press, to be told before it, by name. The server compares the two
-	 * definitions; the model has no say in it. All are empty for a plan without a drawing.
+	 * definitions place by place, so whatever differs is told; the model has no say in it. All are
+	 * empty for a plan without a drawing.
 	 */
 	also: {
 		/** Live pages besides the one drawn that would look or act differently, also when only what they read changes. By the names they have now. */
@@ -375,6 +376,12 @@ export interface PlanTurn extends TurnHead {
 		added: string[];
 		/** Live kinds that change, by the names they have now. */
 		kinds: string[];
+		/**
+		 * What neither the drawing nor a name above tells: a part that goes or comes and goes, what a
+		 * press sends or starts, another name, cover or order, what is further down than the drawing.
+		 * Sentences in the host's language, written by the server, the most telling first.
+		 */
+		here: string[];
 	};
 	/** Who else sees the page of the drawing, by name, and whether they can add an entry on it. */
 	seenBy: { people: string[]; entry: boolean };

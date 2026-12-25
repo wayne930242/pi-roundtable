@@ -45,7 +45,7 @@ describeDb("a Space through its Builder", () => {
 			kind: "plan",
 			state: "thinking",
 			drops: [],
-			also: { pages: [], added: [], kinds: [] },
+			also: { pages: [], added: [], kinds: [], here: [] },
 			seenBy: { people: [], entry: false },
 			steps: [],
 			step: null,

@@ -122,6 +122,12 @@ function hands(host: SpaceHost, model: FakeModel) {
 				? now
 				: undefined;
 		}, 8000);
+	/** The turn once it is of this kind: a plan that thought may have become a `say`. */
+	const settledAs = (id: string, kind: TalkTurn["kind"]) =>
+		until(async () => {
+			const now = await turn(id);
+			return now.kind === kind ? now : undefined;
+		}, 8000);
 	/** Asks, lets the model answer, and gives the drawing. */
 	async function drawn(
 		text: string,
@@ -146,6 +152,7 @@ function hands(host: SpaceHost, model: FakeModel) {
 		ask,
 		press,
 		settled,
+		settledAs,
 		drawn,
 		/** Draws, builds, and gives the plan once it is live. */
 		async made(text: string, answer: object, space?: string) {

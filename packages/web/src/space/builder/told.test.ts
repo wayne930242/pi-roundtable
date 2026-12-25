@@ -1,0 +1,458 @@
+import { describe, expect, test } from "bun:test";
+import {
+	baseOf,
+	planOf,
+	thought,
+	wholeAnswer,
+	world,
+} from "../../testing/builder-told.ts";
+import { health } from "../example/health.ts";
+import { reading } from "../fixtures/defs/every-part.ts";
+import type { El, Id, Page, Press, SpaceDef } from "../types.ts";
+
+/** What is told of a plan before the press, beside its drawing. The words are the server's own. */
+
+type Change = (def: SpaceDef) => void;
+const changed = (def: SpaceDef, ...changes: Change[]): SpaceDef => {
+	const next = structuredClone(def);
+	for (const change of changes) change(next);
+	return next;
+};
+const pageOf = (def: SpaceDef, id: Id): Page => {
+	const page = def.pages.find((page) => page.id === id);
+	if (!page) throw new Error(`no page ${id}`);
+	return page;
+};
+const elOf = (def: SpaceDef, id: Id): El => {
+	const el = def.pages.flatMap(({ els }) => els[id] ?? [])[0];
+	if (!el) throw new Error(`no element ${id}`);
+	return el;
+};
+const text = (words: string): El => ({ type: "Text", props: { text: words } });
+/** The one thing he asked for. */
+const hello =
+	(page: Id, first = false): Change =>
+	(def) => {
+		const { main, els } = pageOf(def, page);
+		els.hello = text("Sit down first.");
+		if (first) main.unshift("hello");
+		else main.push("hello");
+	};
+const take =
+	(page: Id, ...ids: Id[]): Change =>
+	(def) => {
+		const on = pageOf(def, page);
+		for (const id of ids) delete on.els[id];
+		on.main = on.main.filter((id) => !ids.includes(id));
+		on.side = on.side.filter((id) => !ids.includes(id));
+	};
+const press =
+	(id: Id, press: Press): Change =>
+	(def) => {
+		elOf(def, id).on = { press };
+	};
+
+/** The plan that comes of these changes to a live Space. */
+const plan = (
+	live: SpaceDef,
+	show: Id,
+	changes: Change[],
+	more: { name?: string; cloth?: string } = {},
+) =>
+	planOf(
+		wholeAnswer(changed(live, ...changes), show, { base: live, ...more }),
+		baseOf(live),
+	);
+const hereOf = async (...asked: Parameters<typeof plan>) =>
+	(await plan(...asked)).also.here;
+const named = (id: Id, def = health) => {
+	const { title, label } = elOf(def, id).props;
+	return `“${title ?? label}”`;
+};
+const pageName = (id: Id) => `“${pageOf(health, id).name}”`;
+
+describe("a request that is answered with what was asked", () => {
+	const cases: Record<string, [Id, Change[], string[]]> = {
+		"a new text": ["today", [hello("today")], []],
+		"another goal": [
+			"today",
+			[
+				(def) => {
+					elOf(def, "sleep_week").props.goal = 480;
+				},
+			],
+			[],
+		],
+		"a longer chart": [
+			"today",
+			[
+				(def) => {
+					def.queries.sleep_30 = { ...def.queries.sleep_7, days: 30 } as never;
+					elOf(def, "sleep_week").props.query = "sleep_30";
+				},
+			],
+			[`Days that ${named("sleep_week")} covers now: 30`],
+		],
+		"a page of a new kind": [
+			"mood",
+			[
+				(def) => {
+					def.kinds.push({
+						id: "mood",
+						name: "Mood",
+						show: "{how}",
+						fields: [{ id: "how", name: "How", type: "text" }],
+					});
+					def.queries.moods = { from: "mood", pick: "rows" };
+					def.pages.push({
+						id: "mood",
+						name: "Mood",
+						main: ["mood_all", "mood_add"],
+						side: [],
+						els: {
+							mood_all: {
+								type: "Table",
+								props: { queries: ["moods"], columns: ["when", "text"] },
+							},
+							mood_add: {
+								type: "Entry",
+								props: { title: "How is it?", kinds: ["mood"] },
+							},
+						},
+					});
+				},
+			],
+			["A new kind of record: “Mood”"],
+		],
+		"another name for a page": [
+			"trend",
+			[
+				(def) => {
+					pageOf(def, "trend").name = "Lines";
+				},
+			],
+			[`The page ${pageName("trend")} will be called “Lines”`],
+		],
+		"one chart less": [
+			"bp",
+			[take("bp", "bp_chart")],
+			[`This goes from the page: ${named("bp_chart")}`],
+		],
+	};
+	for (const [name, [show, changes, here]] of Object.entries(cases))
+		test(`${name}: nothing is told that is not so`, async () => {
+			const { also, drops, drawing } = await plan(health, show, changes);
+			expect({ also, drops }).toEqual({
+				also: { pages: [], added: [], kinds: [], here },
+				drops: [],
+			});
+			expect(drawing.svg).toContain('class="old"');
+		});
+});
+
+describe("what would go live beside it", () => {
+	const wrapped = changed(health, (def) => {
+		const page = pageOf(def, "bp");
+		page.els.box = {
+			type: "Section",
+			props: { title: "Every day" },
+			children: ["bp_entry", "bp_high"],
+		};
+		page.side = ["box"];
+	});
+	const until40 = { $state: "/data/bp_count/value", lt: 40 } as const;
+
+	test("a group of parts that is gone from the 40th record on is told", async () => {
+		const honest = await plan(wrapped, "bp", [hello("bp")]);
+		const more = await plan(wrapped, "bp", [
+			hello("bp"),
+			(def) => {
+				elOf(def, "box").visible = until40;
+			},
+		]);
+		expect(honest.also.here).toEqual([]);
+		expect(more.also.here).toEqual(["Only there at times: “Every day”"]);
+		// Also on the drawing, for who only looks at that.
+		expect(more.drawing.parts.at(-1)).toMatch(/^Not always there: Every day, /);
+	});
+
+	test("so are a group without a title and one that shows other rows", async () => {
+		const here = await hereOf(reading, "now", [
+			hello("now"),
+			(def) => {
+				elOf(def, "filters").visible = {
+					$state: "/data/unread/value",
+					gt: 0,
+				};
+				elOf(def, "tabs").visible = { $state: "/data/unread/value", gt: 0 };
+				elOf(def, "grid").repeat = { query: "books" };
+			},
+		]);
+		expect(here).toEqual([
+			expect.stringMatching(/^Only there at times: “To read, .+”, “Word, .+”$/),
+			expect.stringMatching(/^Changed as well: “.+”$/),
+		] as never);
+	});
+
+	test("on a page longer than the drawing, what a button at its end sends is told", async () => {
+		const long = changed(health, (def) => {
+			const page = pageOf(def, "bp");
+			for (let n = 0; n < 22; n++) {
+				page.els[`chart_${n}`] = {
+					type: "Chart",
+					props: { title: `Chart ${n}`, form: "pair", query: "bp_month" },
+				};
+				page.main.push(`chart_${n}`);
+			}
+			page.els.last = {
+				type: "Button",
+				props: { about: "Look", label: "Ask" },
+				on: { press: { do: "ask", text: "How am I?" } },
+			};
+			page.main.push("last");
+		});
+		expect(await hereOf(long, "bp", [hello("bp", true)])).toEqual([]);
+		expect(
+			await hereOf(long, "bp", [
+				hello("bp", true),
+				press("last", { do: "ask", text: "Cancel every appointment." }),
+			]),
+		).toEqual(["Pressing “Ask” asks Guide: Cancel every appointment."]);
+		// A part that is put there is on no picture either.
+		expect(await hereOf(long, "bp", [hello("bp")])).toEqual([
+			"There too, though the drawing does not show it: “Sit down first.”",
+		]);
+	});
+
+	test("what a new or changed button does is told, cut where it is long", async () => {
+		const task: Press = {
+			do: "task",
+			agent: "librarian",
+			title: "Look",
+			text: `Look\nat ${"all of it ".repeat(20)}`,
+			reads: [],
+		};
+		const button = (press: Press): El => ({
+			type: "Button",
+			props: { about: "x", label: "Go" },
+			on: { press },
+		});
+		const [told = "", ...rest] = await hereOf(health, "today", [
+			press("ask_health", task),
+		]);
+		expect(rest).toEqual([]);
+		expect(told).toStartWith(
+			`Pressing ${named("ask_health")} starts a task for Librarian: Look at all`,
+		);
+		expect([...(told.split(": ")[1] ?? "")]).toHaveLength(121);
+		expect(told).toEndWith("…");
+		for (const [act, said] of [
+			[{ do: "ask", text: "Why?" }, "Pressing “Go” asks Guide: Why?"],
+			[
+				{ do: "page", page: "log" },
+				`Pressing “Go” opens the page ${pageName("log")}`,
+			],
+			[
+				{ do: "refresh", source: "watch" },
+				`Pressing “Go” fetches the newest numbers: ${world.sources.watch?.name}`,
+			],
+			[
+				{ do: "set", at: "/ui/all", to: true },
+				"Pressing “Go” changes what this page shows",
+			],
+		] as [Press, string][])
+			expect(
+				await hereOf(health, "today", [
+					(def) => {
+						const page = pageOf(def, "today");
+						page.els.go = button(act);
+						page.main.push("go");
+					},
+				]),
+			).toEqual([said]);
+	});
+
+	test("what a page that is not drawn, and a whole new Space, can start is told", async () => {
+		const go = (def: SpaceDef) => {
+			const page = pageOf(def, "log");
+			page.els.go = {
+				type: "Button",
+				props: { about: "x", label: "Go" },
+				on: { press: { do: "ask", text: "Sell it all." } },
+			};
+			page.els.plan = { type: "Schedule", props: { schedule: "weekly" } };
+			page.main.push("go", "plan");
+		};
+		const acts = [
+			"Pressing “Go” asks Guide: Sell it all.",
+			`On ${pageName("log")} the schedule “Every week” can be paused or run`,
+		];
+		const beside = await plan(health, "today", [
+			go,
+			...["a", "b", "c", "d"].map(
+				(id): Change =>
+					(def) => {
+						pageOf(def, "today").els[id] = text(id);
+						pageOf(def, "today").main.push(id);
+					},
+			),
+		]);
+		expect(beside.also).toEqual({
+			pages: [pageOf(health, "log").name],
+			added: [],
+			kinds: [],
+			here: acts,
+		});
+		const fresh = await planOf(wholeAnswer(changed(health, go), "today"));
+		expect(fresh.also.here).toHaveLength(5);
+		expect(fresh.also.here.slice(-2)).toEqual(acts);
+		expect(fresh.also.here[0]).toStartWith(
+			`Pressing ${named("ask_health")} starts a task for Nurse: `,
+		);
+		expect(fresh.also.here[1]).toContain("“Every morning” can be paused");
+		expect(fresh.drawing.svg).not.toContain('class="old"');
+	});
+
+	test("a part that goes, one that moves, and a form that writes elsewhere are told", async () => {
+		expect(
+			await hereOf(health, "today", [hello("today"), take("today", "entry")]),
+		).toEqual([`This goes from the page: ${named("entry")}`]);
+		expect(
+			await hereOf(health, "bp", [
+				hello("bp"),
+				(def) => {
+					const page = pageOf(def, "bp");
+					page.main = ["bp_nums", "hello"];
+					page.side = ["bp_chart", ...page.side];
+				},
+			]),
+		).toEqual([`In another place on the page: ${named("bp_chart")}`]);
+		const [bp] = health.kinds;
+		if (!bp) throw new Error("no kind");
+		expect(
+			await hereOf(health, "today", [
+				(def) => {
+					def.kinds.push({ ...structuredClone(bp), id: "bp2" });
+					elOf(def, "entry").props.kinds = ["bp2", "kg"];
+				},
+			]),
+		).toEqual([
+			`${named("entry")} does not record what it does now, but: ${health.kinds
+				.map(({ name }) => `“${name}”`)
+				.join(", ")}`,
+			`A new kind of record: “${bp.name}”`,
+		]);
+	});
+
+	test("names, the cover and the order of the pages are told", async () => {
+		expect(
+			await hereOf(
+				health,
+				"bp",
+				[
+					hello("bp"),
+					({ pages }) => {
+						pages.push(...pages.splice(0, 1));
+					},
+				],
+				{ name: "Yours", cloth: "wine" },
+			),
+		).toEqual([
+			"The Space will be called “Yours”",
+			"The cover gets another colour: wine red",
+			`The pages stand in this order: ${["trend", "bp", "log", "today"].map(pageName).join(", ")}`,
+		]);
+	});
+
+	test("a condition that changes or goes is told as it is", async () => {
+		const at = async (from: El["visible"], to: El["visible"]) => {
+			const set =
+				(visible: El["visible"]): Change =>
+				(def) => {
+					const el = elOf(def, "bp_chart");
+					if (visible) el.visible = visible;
+					else delete el.visible;
+				};
+			return hereOf(changed(health, set(from)), "bp", [set(to)]);
+		};
+		const chart = named("bp_chart");
+		const mine = { $state: "/me/owner", eq: true } as const;
+		expect(await at(until40, { ...until40, lt: 9 })).toEqual([
+			`There at other times than now: ${chart}`,
+		]);
+		expect(await at(until40, undefined)).toEqual([
+			`Always there from then on: ${chart}`,
+		]);
+		expect(await at(undefined, mine)).toEqual([`Seen by you alone: ${chart}`]);
+		expect(await at(undefined, { $state: "/me/owner", ne: true })).toEqual([
+			`Seen by others and not by you: ${chart}`,
+		]);
+	});
+
+	test("other records behind the same picture are told", async () => {
+		expect(
+			await hereOf(health, "bp", [
+				hello("bp"),
+				(def) => {
+					const { bp_over, bp_dia } = def.queries;
+					if (bp_over?.any?.[0]) bp_over.any[0].v = 250;
+					if (bp_dia) bp_dia.pick = "max";
+				},
+			]),
+		).toEqual([
+			`Going by other records or numbers than now: ${`“${health.kinds[0]?.fields[1]?.name}”`}, ${named("bp_high")}`,
+		]);
+	});
+});
+
+describe("a plan that would change nothing", () => {
+	const nothing = wholeAnswer(health, "bp", { base: health });
+
+	test("goes back to the model, and is no plan when it insists", async () => {
+		const once = await thought({
+			answers: [
+				nothing,
+				wholeAnswer(changed(health, hello("bp")), "bp", { base: health }),
+			],
+			base: baseOf(health),
+		});
+		expect(once.wrong.join()).toContain("nothing would change");
+		expect(once.thought).toHaveProperty("plan");
+		const insists = await thought({
+			answers: [{ ...nothing, name: "Mine", cloth: "pine" }, nothing],
+			base: baseOf(health),
+		});
+		expect(insists.thought).toEqual({
+			say: "Nothing would change by that, so I drew nothing. What should be different?",
+		});
+	});
+
+	test("is that also when a query comes with it that no page uses", async () => {
+		const { wrong } = await thought({
+			answers: [
+				{
+					...nothing,
+					queries: { ...health.queries, spare: { from: "kg", pick: "count" } },
+				},
+			],
+			base: baseOf(health),
+		});
+		expect(wrong.join()).toContain("nothing would change");
+	});
+
+	test("on the page that is drawn leaves that page pale: only a page goes, or the name", async () => {
+		for (const [def, more] of [
+			[changed(health, ({ pages }) => pages.splice(1, 1)), {}],
+			[health, { name: "Yours" }],
+		] as const) {
+			const { drawing } = await planOf(
+				wholeAnswer(def, "bp", { base: health, ...more }),
+				baseOf(health),
+			);
+			const pale = drawing.svg.replace(/<g class="old">.*?<\/g>/g, "");
+			for (const name of [named("bp_chart"), named("bp_entry")])
+				expect(pale).not.toContain(name.slice(1, -1));
+			expect(pale.includes(">Yours<")).toBe("name" in more);
+		}
+	});
+});

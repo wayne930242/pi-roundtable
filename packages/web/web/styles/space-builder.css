@@ -211,6 +211,26 @@ button.space-drawing {
 	margin-top: 0;
 }
 
+.space-here {
+	margin-top: 10px;
+	color: var(--muted);
+	font-size: 0.875rem;
+	overflow-wrap: anywhere;
+}
+
+.space-here ul {
+	display: grid;
+	gap: 6px;
+	margin: 0;
+	padding-left: 1.2em;
+}
+
+.space-here summary {
+	min-height: 44px;
+	align-content: center;
+	cursor: pointer;
+}
+
 .space-yes {
 	display: flex;
 	flex-wrap: wrap;

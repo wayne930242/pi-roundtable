@@ -33,6 +33,8 @@ export interface Pen {
 	row?: QueryRow | undefined;
 	/** Those of them that no condition keeps off the page, in this row. */
 	here(ids: readonly Id[]): Id[];
+	/** The heading of a part that holds others: pale, unless that part itself is new. */
+	own(el: El, svg: string): string;
 	/** Pale, unless one of these elements or what is in them is new. */
 	aged(ids: readonly Id[], drawn: Drawn): Drawn;
 	/** What these elements and those in them are called, one after another; empty for none. */
