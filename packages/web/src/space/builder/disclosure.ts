@@ -1,0 +1,184 @@
+import { LIMITS } from "../limits.ts";
+import { sourceOf } from "../rules/queries.ts";
+import { type Sent, sentBy } from "../sent.ts";
+import type { Id, Kind, Query, SourceInfo, SpaceDef } from "../types.ts";
+import { same } from "./fitness.ts";
+import { fill, listed, type Say } from "./say.ts";
+
+type Sources = Readonly<Record<Id, SourceInfo>>;
+const filters = (q: Query) => [q.all ?? [], q.any ?? [], q.onDays];
+const limit = (q: Query) => q.limit ?? LIMITS.rows;
+
+/** Filtering before a limit can bring older rows into view. A different filter,
+ * even a stricter one, is not enough to prove that no more will be sent. */
+function covers(a: Query, b: Query) {
+	if (a.from !== b.from || a.pick !== b.pick || !same(filters(a), filters(b)))
+		return false;
+	if (a.days !== undefined && (b.days === undefined || a.days < b.days))
+		return false;
+	if (b.pick !== "rows") return true;
+	return limit(a) >= limit(b) && (a.order ?? "new") === (b.order ?? "new");
+}
+
+function renamed(before: string | undefined, now: string, say: Say) {
+	return before && before !== now
+		? fill(say("{before} (now {name})"), { before, name: now })
+		: now;
+}
+
+export function origin(
+	def: SpaceDef,
+	from: Id,
+	sources: Sources,
+	say: Say,
+	live?: SpaceDef,
+) {
+	const ref = sourceOf(from);
+	if (ref) {
+		const source = sources[ref.source];
+		return `${source?.name ?? ref.source} · ${source?.series[ref.series]?.name ?? ref.series}`;
+	}
+	return renamed(
+		live?.kinds.find((k) => k.id === from)?.name,
+		def.kinds.find((k) => k.id === from)?.name ?? from,
+		say,
+	);
+}
+
+function fieldsOf(
+	kind: Kind | undefined,
+	old: Kind | undefined,
+	ids: Id[],
+	say: Say,
+) {
+	if (!kind) return "";
+	return listed(
+		[...new Set(ids)].map((id) =>
+			renamed(
+				old?.fields.find((f) => f.id === id)?.name,
+				kind.fields.find((f) => f.id === id)?.name ?? id,
+				say,
+			),
+		),
+		say,
+	);
+}
+
+function range(q: Query, say: Say): string {
+	const what = () => {
+		switch (q.pick) {
+			case "count":
+				return say("count");
+			case "sum":
+				return say("sum");
+			case "avg":
+				return say("average");
+			case "min":
+				return say("minimum");
+			case "max":
+				return say("maximum");
+			case "last":
+				return say("latest record");
+			case "rows":
+				return fill(say("up to {count} records"), { count: limit(q) });
+		}
+	};
+	return listed(
+		[
+			what(),
+			q.days
+				? fill(say("last {count} days"), { count: q.days })
+				: say("all dates"),
+			...(q.pick === "rows"
+				? [q.order === "old" ? say("oldest first") : say("newest first")]
+				: []),
+		],
+		say,
+	);
+}
+
+/** Compare the union of what reaches the reader, not pairs of queries or parts. */
+export function readings(
+	now: Sent[],
+	before: Sent[],
+	def: SpaceDef,
+	live: SpaceDef | undefined,
+	sources: Sources,
+	say: Say,
+	owner = false,
+): string[] {
+	const name = (from: Id) => origin(def, from, sources, say, live);
+	const fields = (from: Id, ids: Id[]) =>
+		fieldsOf(
+			def.kinds.find((k) => k.id === from),
+			live?.kinds.find((k) => k.id === from),
+			ids,
+			say,
+		);
+	const lines = new Set<string>();
+	for (const { query: q, facts } of now) {
+		const prior = before.filter((a) => a.query.from === q.from);
+		const covering = prior.filter(
+			({ query: a }) => covers(a, q) && (!owner || covers(q, a)),
+		);
+		const added = [...facts].filter(
+			([key]) =>
+				!covering.some(
+					(a) =>
+						a.facts.has(key) ||
+						(key.startsWith("fallback:") &&
+							a.facts.has(`text:${key.split(":")[2]}`)),
+				),
+		);
+		if (!added.length) continue;
+		const ids = added.flatMap(([, ids]) => ids);
+		const parts = [name(q.from), fields(q.from, ids), range(q, say)];
+		const by = (one: Query) => {
+			const filters = [...(one.all ?? []), ...(one.any ?? [])].map((c) => c.f);
+			const other = one.onDays;
+			return [
+				fields(one.from, filters),
+				...(other
+					? [
+							name(other.from),
+							fields(
+								other.from,
+								other.all.map((c) => c.f),
+							),
+						]
+					: []),
+			].filter(Boolean);
+		};
+		const conditions = by(q);
+		if (conditions.length)
+			parts.push(
+				fill(say("filtered by {fields}"), { fields: listed(conditions, say) }),
+			);
+		if (!covering.length) {
+			const gone = new Set(
+				prior.flatMap(({ query: a }) =>
+					same(filters(a), filters(q)) ? [] : by(a),
+				),
+			);
+			if (gone.size)
+				parts.push(
+					fill(say("previous filter: {fields}"), {
+						fields: listed([...gone], say),
+					}),
+				);
+		}
+		lines.add(parts.filter(Boolean).join(" · "));
+	}
+	return [...lines];
+}
+
+export function moreForOthers(
+	def: SpaceDef,
+	live: SpaceDef,
+	sources: Sources,
+	say: Say,
+): string {
+	return readings(sentBy(def), sentBy(live), def, live, sources, say).join(
+		"; ",
+	);
+}
