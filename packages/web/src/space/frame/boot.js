@@ -5,7 +5,8 @@
  * one cannot run without the other.
  *
  * The code shares this window and may change any prototype. What still has to hold after it
- * started uses only what was taken from the window here at the top.
+ * started uses only what was taken from the window here at the top. An object that the browser or
+ * `stringify` looks something up on is `bare`: else a getter of the code's would run in there.
  */
 // biome-ignore lint/correctness/noUnusedVariables: document.ts calls it, as text
 function boot(part, { guardFocus, tellHands, countTurns }) {
@@ -14,6 +15,7 @@ function boot(part, { guardFocus, tellHands, countTurns }) {
 	const { parse, stringify } = JSON;
 	const { ceil } = Math;
 	const { create, entries, freeze } = Object;
+	const bare = (object) => ({ __proto__: null, ...object });
 	const page = window.parent;
 	const lower = String.prototype.toLowerCase;
 	const now = performance.now.bind(performance);
@@ -48,6 +50,9 @@ function boot(part, { guardFocus, tellHands, countTurns }) {
 	const setInner = describe(Element.prototype, "innerHTML").set;
 	const { attachShadow } = Element.prototype;
 	const dataOf = getter(MessageEvent, "data");
+	const bodyOf = getter(Document, "body");
+	const { getBoundingClientRect } = Element.prototype;
+	const heightOf = getter(DOMRectReadOnly, "height");
 
 	const refused = create(null);
 	for (const name of part.refused) refused[name] = true;
@@ -189,7 +194,7 @@ function boot(part, { guardFocus, tellHands, countTurns }) {
 	fix(Element.prototype, "attachShadow", {
 		// Only an open root shows `hands.js` what a key was typed into.
 		value(options) {
-			return apply(attachShadow, this, [{ ...options, mode: "open" }]);
+			return apply(attachShadow, this, [bare({ ...options, mode: "open" })]);
 		},
 	});
 	const { define } = CustomElementRegistry.prototype;
@@ -236,11 +241,12 @@ function boot(part, { guardFocus, tellHands, countTurns }) {
 		const listeners = { data: [], look: [] };
 		let port;
 		let state;
+		// Chromium tells the page by this whether the person did something in here.
+		const vouch = freeze(bare({ includeUserActivation: true }));
 		const sendText = (text) => {
-			// Chromium tells the page by this whether the person did something in here.
-			if (port) apply(post, port, [text, { includeUserActivation: true }]);
+			if (port) apply(post, port, [text, vouch]);
 		};
-		const send = (message) => sendText(stringify(message));
+		const send = (message) => sendText(stringify(bare(message)));
 
 		strayed = () => {
 			strayed = () => {};
@@ -290,7 +296,7 @@ function boot(part, { guardFocus, tellHands, countTurns }) {
 		);
 
 		// Heights and unsent words go out at most four times a second, the newest alone.
-		const waiting = {};
+		const waiting = create(null);
 		let timer = false;
 		const soon = (message) => {
 			waiting[message.t] = message;
@@ -409,8 +415,8 @@ function boot(part, { guardFocus, tellHands, countTurns }) {
 				root.style.setProperty(name, value);
 		};
 		const measure = () => {
-			const { height } = document.body.getBoundingClientRect();
-			soon({ t: "height", px: Math.max(0, Math.ceil(height)) });
+			const box = apply(getBoundingClientRect, bodyOf(document), []);
+			soon({ t: "height", px: ceil(heightOf(box)) });
 		};
 		const take = {
 			data(message) {

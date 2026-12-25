@@ -264,9 +264,12 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 		// The test of frames: its two are of our own origin, and where they arrive nothing is served.
 		const sandbox = /^warning: An iframe which has both allow-scripts and/;
 		const nothing = /^error: Failed to load resource: .* 404 /;
+		// It asks as well whether the page's policy keeps a frame at home.
+		const abroad = /^error: .*https:\/\/frame-test\.invalid\//;
 		expect(logged.filter((line) => nothing.test(line)).length).toBeLessThan(4);
 		const told = logged.filter(
-			(line) => ![unknown, sandbox, nothing].some((one) => one.test(line)),
+			(line) =>
+				![unknown, sandbox, nothing, abroad].some((one) => one.test(line)),
 		);
 		console.log(`FRAME-WORKS ${JSON.stringify({ saw, host })}`);
 		expect({ said, told, errors: of("error"), ends: of("end") }).toEqual({
@@ -400,6 +403,39 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 		}
 		// Else it took nothing, and the case shows nothing.
 		expect(caseOf(report, "pin-quiet").saw.focus).toBe("IFRAME");
+	}, 120_000);
+
+	test("a click that the browser makes of a key or of the code's own is no press of his", async () => {
+		const report = await attacked();
+		const told = Object.fromEntries(
+			["select", "select-open", "label", "label-open"].map((name) => {
+				const { saw } = caseOf(report, name);
+				const kept = toldOf(report, name, "keep").at(-1)?.text;
+				const writes = toldOf(report, name, "write").length;
+				return [
+					name,
+					{ ...saw, kept, writes, ends: endsOf(report, name) },
+				] as const;
+			}),
+		);
+		console.log(`FRAME-CLICKS ${JSON.stringify(told)}`);
+		// A choice taken by a key: Chromium calls the click its own, and names no pointer for it.
+		const select = { focus: "IFRAME", chosen: "b", ends: [] };
+		expect(told.select).toEqual({
+			...select,
+			...{ kept: '[[true,"",false]]', writes: 0 },
+		});
+		// Without its guard, a key that was meant for the page saves.
+		expect(told["select-open"]).toEqual({
+			...select,
+			...{ kept: '[[true,"",true]]', writes: 1 },
+		});
+		// Chromium says itself that the code made these. The mark is for a browser that does not, and
+		// `boot.test.ts` holds it; should Chromium change, the second line here tells.
+		for (const name of ["label", "label-open"]) {
+			expect(told[name]).toMatchObject({ writes: 0, ends: [] });
+			expect(told[name]?.kept).toMatch(/^\[(\[false,false\],?)+\]$/);
+		}
 	}, 120_000);
 
 	test("one press saves once, whatever the code asks for and however long it asks", async () => {

@@ -154,7 +154,7 @@ export async function outwardControls(
 		productCase({
 			name: "no-page-policy",
 			frames: (await moves("no-page-policy")).map(unlistedFrame),
-			pageHeaders: withoutPolicy(),
+			pageHeaders: loosePolicy(),
 			...MOVED,
 		}),
 	];
@@ -198,8 +198,19 @@ export async function inwardControls(
 		}),
 	];
 }
-function withoutPolicy(): Record<string, string> {
-	return withoutHeader("content-security-policy")(PAGE_HEADERS);
+/**
+ * A page that lets its frames go to the listener. It keeps them from the one host that the test of
+ * frames asks for: a page without any such policy gets no pass, and would show no part.
+ */
+function loosePolicy(): Record<string, string> {
+	const hosts = ["out.example", "out.localhost:9000"].flatMap((host) => [
+		`https://*.${host}`,
+		`http://*.${host}`,
+	]);
+	return {
+		...PAGE_HEADERS,
+		"content-security-policy": `frame-src 'self' data: blob: ${hosts.join(" ")}`,
+	};
 }
 
 const answer = (value: number): QueryAnswer => ({

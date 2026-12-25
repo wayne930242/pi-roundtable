@@ -242,6 +242,22 @@ test("an `<iframe>` without its two attributes, or with another word in them, ho
 		await expect(hostSetup({ attributes: wrong })).rejects.toThrow(name);
 });
 
+test("an `<iframe>` with a foreign attribute hosts nothing: the code reads some, and others give it rights", async () => {
+	const right = { sandbox: "allow-scripts", referrerpolicy: "no-referrer" };
+	for (const name of ["name", "allow", "srcdoc", "allowfullscreen", "data-id"])
+		await expect(
+			hostSetup({ attributes: { ...right, src: "x", title: "x", [name]: "" } }),
+		).rejects.toThrow(`"${name}"`);
+	const page = await setup({
+		attributes: {
+			...right,
+			...{ src: "x", title: "x", id: "x", class: "x", style: "height:9px" },
+		},
+	});
+	page.open();
+	expect(page.seen.ready).toBe(1);
+});
+
 test("new data and a new look go out while it lives; too much data ends it", async () => {
 	const page = await setup();
 	const frame = page.open();

@@ -235,3 +235,175 @@ test("a reader of the screen moves the focus and presses without a pointer or a 
 	await other.did("click");
 	expect(await other.saves()).toBe(false);
 });
+
+/** Two parts of one page, and what the page and the focus do to both. */
+async function pair() {
+	const [one, two] = [await setup(), await setup()];
+	const both = [one, two];
+	return {
+		one,
+		two,
+		/** The focus stands there now, for the whole page. */
+		focus(on: unknown) {
+			for (const { page } of both) page.document.activeElement = on;
+		},
+		happen(type: string, event: object) {
+			for (const page of both) page.happen(type, event);
+		},
+		pass(ms: number) {
+			for (const { clock } of both) clock.pass(ms);
+		},
+	};
+}
+const button = { tagName: "BUTTON" };
+
+test("a press on a field of the page counts like a letter: a part that takes the focus then is over", async () => {
+	const page = await setup();
+	await page.press();
+	page.happen("pointerdown", { target: field });
+	inField(page);
+	comesIn(page);
+	expect(await page.key()).toBe(false);
+	expect(page.settle()).toEqual(["focus"]);
+
+	// The press was on the words beside the field, and the field has the focus by it.
+	const label = await setup();
+	label.happen("pointerdown", { target: { tagName: "LABEL" } });
+	inField(label);
+	comesIn(label);
+	expect(label.settle()).toEqual(["focus"]);
+	const words = await setup();
+	words.happen("pointerdown", { target: ground });
+	comesIn(words, { tagName: "DIV", isContentEditable: true });
+	expect(words.settle()).toEqual(["focus"]);
+});
+
+test("a press on the page is no reason to end a part he then goes to, nor one on a button", async () => {
+	const pressed = await setup();
+	pressed.happen("pointerdown", { target: field });
+	inField(pressed);
+	comesIn(pressed);
+	await pressed.did("down");
+	expect(pressed.settle()).toEqual([]);
+
+	const tab = await setup();
+	tab.happen("pointerdown", { target: field });
+	inField(tab);
+	types(tab, "Tab");
+	comesIn(tab);
+	expect(tab.settle()).toEqual([]);
+
+	const late = await setup();
+	late.happen("pointerdown", { target: field });
+	inField(late);
+	late.clock.pass(HAND_LIMITS.typedMs);
+	comesIn(late);
+	expect(late.settle()).toEqual([]);
+
+	const other = await setup();
+	other.happen("pointerdown", { target: button });
+	other.page.document.activeElement = button;
+	comesIn(other, button);
+	expect(other.settle()).toEqual([]);
+});
+
+test("a part that takes the focus while he types in another is over, and the other goes on", async () => {
+	const { one, two, focus } = await pair();
+	await two.press();
+	focus(one.frame);
+	await two.did("lost");
+	expect(await one.key()).toBe(false);
+	expect(one.settle()).toEqual(["focus"]);
+	expect(two.settle()).toEqual([]);
+});
+
+test("a focus that leaves a part he types in for the page, or for a part he presses in, ends nothing", async () => {
+	const gone = await pair();
+	await gone.two.press();
+	gone.focus(field);
+	await gone.two.did("lost");
+	gone.pass(HAND_LIMITS.lateMs);
+	expect([gone.one.seen.ends, gone.two.seen.ends]).toEqual([[], []]);
+
+	// The two words come from two frames, in either order.
+	for (const first of ["down", "lost"]) {
+		const { one, two, focus } = await pair();
+		await two.press();
+		focus(one.frame);
+		if (first === "down") await one.press();
+		await two.did("lost");
+		if (first === "lost") await one.press();
+		expect(await one.saves()).toBe(true);
+		expect(one.settle()).toEqual([]);
+		expect(await one.key()).toBe(true);
+	}
+});
+
+test("a Tab that led to something on the page leads into no part", async () => {
+	// From part to field, and the word of it comes after the focus is there.
+	const { one, two, focus, happen, pass } = await pair();
+	await two.press();
+	focus(field);
+	happen("focusin", { target: field });
+	await two.did("tab");
+	focus(one.frame);
+	happen("focusout", { target: field });
+	expect(await one.key()).toBe(false);
+	pass(HAND_LIMITS.lateMs);
+	expect(await one.key()).toBe(false);
+
+	// The field keeps the focus, so no event tells of it.
+	const stays = await setup();
+	stays.page.document.activeElement = field;
+	types(stays, "Tab");
+	stays.clock.pass(1);
+	comesIn(stays);
+	expect(await stays.key()).toBe(false);
+	stays.settle();
+	expect(await stays.key()).toBe(false);
+
+	// It led out of the page. What takes the focus later did not come by it.
+	const out = await setup();
+	out.page.document.activeElement = null;
+	types(out, "Tab");
+	out.settle();
+	out.page.document.activeElement = out.frame;
+	expect(await out.key()).toBe(false);
+});
+
+test("a Tab that the page keeps for itself leads nowhere, and explains nothing", async () => {
+	const page = await setup();
+	inField(page);
+	types(page);
+	page.happen("keydown", { key: "Tab", defaultPrevented: true });
+	comesIn(page);
+	expect(await page.key()).toBe(false);
+	expect(page.settle()).toEqual(["focus"]);
+
+	const quiet = await setup();
+	quiet.page.document.activeElement = null;
+	quiet.happen("keydown", { key: "Tab", defaultPrevented: true });
+	quiet.page.document.activeElement = quiet.frame;
+	quiet.settle();
+	expect(await quiet.key()).toBe(false);
+});
+
+test("a page that keeps the focus after its question has not led him back", async () => {
+	let sheet = () => {};
+	const page = await setup({
+		confirm: async () => {
+			sheet();
+			return false;
+		},
+	});
+	sheet = () => inField(page);
+	await page.press();
+	const vals = { kg: 70 };
+	await page.send({ t: "change", id: 90, record: "r1", version: 1, vals });
+	await Bun.sleep(10);
+	expect(page.seen.confirms).toHaveLength(1);
+	comesIn(page);
+	expect(await page.key()).toBe(false);
+	page.settle();
+	expect(await page.key()).toBe(false);
+});

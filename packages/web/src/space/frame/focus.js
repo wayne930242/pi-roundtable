@@ -4,7 +4,7 @@
  * text beside `boot.js`, which calls it before any of the part's own code.
  *
  * Answers with what tells whether the code itself is making an event just now: a press it makes on
- * a label becomes one of the browser's own on the field, and no person made that one either.
+ * a label becomes another on the field, and not every browser need say that no person made that one.
  */
 // biome-ignore lint/correctness/noUnusedVariables: boot.js calls it, as text
 function guardFocus({ apply, describe, fix, getter, isElement }) {
@@ -76,17 +76,20 @@ function guardFocus({ apply, describe, fix, getter, isElement }) {
 			return make(dispatchEvent, this, [event]);
 		},
 	});
+	const lengthOf = getter(NodeList, "length");
+	const autofocus = ["autofocus"];
 	for (const name of ["showPopover", "togglePopover"]) {
 		const method = HTMLElement.prototype[name];
 		if (method)
 			fix(HTMLElement.prototype, name, {
 				value(...args) {
-					if (!hasFocus())
-						for (const box of [
-							this,
-							...apply(querySelectorAll, this, ["[autofocus]"]),
-						])
-							apply(removeAttribute, box, ["autofocus"]);
+					if (!hasFocus()) {
+						apply(removeAttribute, this, autofocus);
+						// By number: the code may have changed how a list is walked.
+						const inside = apply(querySelectorAll, this, ["[autofocus]"]);
+						for (let n = 0; n < lengthOf(inside); n += 1)
+							apply(removeAttribute, inside[n], autofocus);
+					}
 					return apply(method, this, args);
 				},
 			});

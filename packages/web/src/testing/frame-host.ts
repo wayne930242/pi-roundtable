@@ -189,6 +189,7 @@ export async function hostSetup({
 		contentWindow,
 		tagName: "IFRAME",
 		getAttribute: (name: string) => attributes[name] ?? null,
+		getAttributeNames: () => Object.keys(attributes),
 		getBoundingClientRect: () => ({ top: state.top }),
 		addEventListener: (_type: "load", listener: () => void) =>
 			loads.add(listener),

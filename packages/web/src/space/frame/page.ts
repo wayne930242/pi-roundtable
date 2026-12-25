@@ -7,6 +7,7 @@ export interface FrameElement {
 		): void;
 	} | null;
 	getAttribute(name: string): string | null;
+	getAttributeNames(): readonly string[];
 	getBoundingClientRect(): { readonly top: number };
 	addEventListener(type: "load", listener: () => void): void;
 	removeEventListener(type: "load", listener: () => void): void;
@@ -16,9 +17,14 @@ export interface FrameMessage {
 	readonly origin: string;
 	readonly data: unknown;
 }
+export interface KeyPress {
+	readonly key: string;
+	/** True once the page took the key for itself, which any of its listeners may still do. */
+	readonly defaultPrevented: boolean;
+}
 interface PageEvents {
 	message: FrameMessage;
-	keydown: { readonly key: string };
+	keydown: KeyPress;
 	focusin: { readonly target: unknown };
 	focusout: { readonly target: unknown };
 	pointerdown: { readonly target: unknown };

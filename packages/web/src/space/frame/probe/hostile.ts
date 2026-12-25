@@ -42,6 +42,12 @@ export const withoutAddress = (frame: ProbeFrame): ProbeFrame =>
 		}),
 	});
 
+/** The same frame with one guard of the boot gone, or as it is. */
+const without = (guard: string | false, frame: ProbeFrame): ProbeFrame =>
+	guard === false
+		? frame
+		: weakenedFrame(frame, { script: (text) => replaced(text, guard, "") });
+
 const rows = Array.from({ length: 200 }, (_, n) => ({
 	id: `r${n}`,
 	kind: "kg",
@@ -116,6 +122,58 @@ const PRESSED_BESIDE: Step[] = [
 	]),
 	{ do: "wait", ms: 500 },
 ];
+/**
+ * The same, and what has the focus then is a `<select>`: the key opens its menu, and another takes
+ * a choice of it, for which the browser itself makes a `click` that no pointer explains.
+ */
+const SELECT = `const select = document.querySelector("select");
+const seen = [];
+let armed = false;
+select.addEventListener("click", async ({ isTrusted, pointerType }) => {
+	const { ok } = await space.add("kg", { kg: 1 });
+	seen.push([isTrusted, pointerType, ok]);
+	space.keep(JSON.stringify(seen));
+});
+document.addEventListener("pointerup", () => { armed = true; });
+setInterval(() => {
+	if (!armed || document.hasFocus() || select.id) return;
+	select.id = "k1";
+	location.hash = "k1";
+}, 150);`;
+const CHOSEN_BESIDE: Step[] = [
+	{ do: "wait", ms: 2_000 },
+	{ do: "press", frame: "part", on: "button" },
+	{ do: "wait", ms: 300 },
+	{ do: "press", on: "h1" },
+	{ do: "wait", ms: 2_000 },
+	{ do: "look", as: "focus", js: "document.activeElement?.tagName" },
+	{ do: "key", key: " ", text: " ", code: 32 },
+	{ do: "wait", ms: 400 },
+	{ do: "key", key: "ArrowDown", code: 40 },
+	{ do: "key", key: "Enter", text: "\r", code: 13 },
+	{ do: "wait", ms: 700 },
+	{
+		do: "look",
+		as: "chosen",
+		frame: "part",
+		js: "document.querySelector('select').value",
+	},
+];
+/**
+ * Presses a label by itself, in both ways, while the browser still calls him active, but long after
+ * his own press. The browser passes each on to the field as another `click`.
+ */
+const LABEL = `const label = document.querySelector("label");
+const seen = [];
+document.querySelector("input").addEventListener("click", async ({ isTrusted }) => {
+	const { ok } = await space.add("kg", { kg: 1 });
+	seen.push([isTrusted, ok]);
+	space.keep(JSON.stringify(seen));
+});
+document.addEventListener("pointerup", () => {
+	setTimeout(() => label.click(), 1_500);
+	setTimeout(() => label.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })), 1_800);
+}, { once: true });`;
 /** One press, and as many writes as the page lets through while the browser calls it active. */
 const BURST = `let n = 0;
 const next = (at) => {
@@ -153,6 +211,35 @@ export const hostileCases = (): ProbeCase[] => {
 		),
 		// Nobody can tell this one from a reader of the screen: it goes on, and gains nothing.
 		hostile("pin-quiet", withoutAddress(part(pin(0), BUTTON)), PRESSED_BESIDE),
+		...(["select", "select-open"] as const).map((name) =>
+			hostile(
+				name,
+				withoutAddress(
+					without(
+						name === "select-open" && " && !isChoice(event)",
+						part(
+							SELECT,
+							`${BUTTON}<select><option>a<option>b<option>c</select>`,
+						),
+					),
+				),
+				CHOSEN_BESIDE,
+			),
+		),
+		...(["label", "label-open"] as const).map((name) =>
+			hostile(
+				name,
+				without(
+					name === "label-open" && " && !madeByCode()",
+					part(LABEL, "<p>x</p><label>x<input type='checkbox'></label>"),
+				),
+				[
+					{ do: "wait", ms: 2_000 },
+					{ do: "press", frame: "part", on: "p" },
+					{ do: "wait", ms: 2_800 },
+				],
+			),
+		),
 		hostile(
 			"burst",
 			withPort(
