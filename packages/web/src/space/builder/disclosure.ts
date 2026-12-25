@@ -98,9 +98,12 @@ function measure(q: Query, say: Say): string {
 
 /** This describes the range, never decides whether to disclose it. */
 function span(q: Query, prior: Sent[], say: Say): string {
+	// An undated count must not hide a date restriction lifted from the rows.
+	const rows = prior.filter(({ query }) => query.pick === "rows");
+	const comparable = q.pick === "rows" && rows.length ? rows : prior;
 	if (
 		q.pick === "rows" &&
-		prior.some(
+		comparable.some(
 			({ query: old }) =>
 				old.days === q.days &&
 				same(filters(old), filters(q)) &&
@@ -109,7 +112,7 @@ function span(q: Query, prior: Sent[], say: Say): string {
 	)
 		return say("more records");
 	if (q.days) return fill(say("up to {count} days back"), { count: q.days });
-	if (prior.some(({ query }) => query.days)) return say("all dates");
+	if (comparable.some(({ query }) => query.days)) return say("all dates");
 	return "";
 }
 
