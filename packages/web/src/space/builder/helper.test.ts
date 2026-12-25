@@ -86,6 +86,14 @@ test("one disclosure names the people, kind and fields, without row caps or orde
 		"Ann will also see: Job (Task, Size) · up to 7 days back",
 	]);
 });
+test("more rows over the same week describes the increase, not just the unchanged week", () => {
+	const next = sheet({ table });
+	const live = structuredClone(next);
+	live.queries.jobs!.limit = 1;
+	const lines = addressed(comparedWith(live, world, say)(next), ["Ann"]);
+	expect(lines).toEqual(["Ann will also see: Job (Task, Size) · more records"]);
+});
+
 test("a change of field is named once and a change of range alone has no second line", async () => {
 	const live = sheet({ table });
 	delete live.queries.n;
@@ -189,6 +197,7 @@ test("conditional boxes get three titles and a remainder, not templates with hol
 		};
 	}
 	const def = sheet(els);
+	delete def.queries.jobs;
 	const plan = await planOf(wholeAnswer(def, "today"));
 	expect(plan.drawing.parts.at(-1)).toBe(
 		"Not always there: Batch 1, Batch 2, Batch 3 and 2 more",
