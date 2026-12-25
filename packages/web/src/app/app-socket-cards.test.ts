@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import {
 	type ApprovedBy,
 	IDENTITY,
@@ -8,6 +8,7 @@ import {
 } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
 import type { MessagesView, ServerFrame } from "../api-types.ts";
+import { Gate } from "../gate.ts";
 import {
 	ADA_DISCORD,
 	agentReply,
@@ -380,6 +381,17 @@ describeDb("the owner app over a real host", () => {
 	test("yolo approvals are shown in the room", async () => {
 		const tab = await Client.open(app, { "x-actor": "owner" });
 		if (!tab) throw new Error("the owner was refused");
+		await tab.take(ofType("ready"));
+		const release = Promise.withResolvers<void>();
+		const before = Gate.prototype.required;
+		const gate = spyOn(Gate.prototype, "required").mockImplementationOnce(
+			async function (this: Gate, viewer) {
+				await release.promise;
+				return before.call(this, viewer);
+			},
+		);
+		const opening = await Client.open(app, { "x-actor": "owner" });
+		if (!opening) throw new Error("the owner was refused");
 		const modes = app.host.context.services.get(MODES);
 		modes.autoApproved({
 			channel: SCOUT,
@@ -400,6 +412,17 @@ describeDb("the owner app over a real host", () => {
 			tool: "shell",
 			action: "write notes.txt",
 		});
+		release.resolve();
+		gate.mockRestore();
+		await opening.take(ofType("ready"));
+		const page = (await (
+			await rest(app, `rooms/${encodeURIComponent(SCOUT)}/messages`)
+		).json()) as MessagesView;
+		expect(page.messages).toContainEqual(line.message);
+		await opening.take(
+			(frame) => frame.type === "message" && frame.message.kind === "system",
+		);
+		opening.close();
 		tab.close();
 	});
 
