@@ -124,10 +124,12 @@ describeDb("a button that starts a task", () => {
 			...button.reads,
 		])
 			expect(told).toContain(words);
+		// The id is random, and can hold the digits of a value.
+		const rest = told.replaceAll(space, "");
 		const { answers } = await host.data(space);
 		for (const query of Object.keys(answers))
 			for (const { text } of answers[query]?.rows ?? [])
-				if (text.length > 2) expect(told).not.toContain(text);
+				if (text.length > 2) expect(rest).not.toContain(text);
 	});
 
 	test("an id that did one thing does no other", async () => {
