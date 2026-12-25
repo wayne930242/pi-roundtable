@@ -10,8 +10,9 @@ import {
 } from "../../testing/builder-host.ts";
 import { OWNER } from "../../testing/space-host.ts";
 import { seedSpace } from "../../testing/space-seed.ts";
-import type { PlanTurn } from "../api-types.ts";
+import type { PlanTurn, TalkAsked } from "../api-types.ts";
 import { health } from "../example/health.ts";
+import { BUILDER } from "./limits.ts";
 
 /** A press is about what its page showed. Another device may have brought the plan further by then. */
 describeDb("a press on a plan that is not what he saw", () => {
@@ -139,5 +140,71 @@ describeDb("a press on a plan that is not what he saw", () => {
 		const asked = await host.ask("Put it first", space);
 		(await host.model.next()).answer(JSON.stringify({ say: "Before what?" }));
 		await host.settledAs(asked.turn.id, "say");
+	});
+
+	test("the talk tells what the last plan is, also when it is further back than its rows", async () => {
+		const space = await seeded();
+		const { last: none } = await host.talk(space);
+		expect(none).toBeUndefined();
+		const open = await host.drawn("Weight", onePageMore(), space);
+		const real = { ...BUILDER };
+		Object.assign(BUILDER, { turns: 3 });
+		try {
+			for (const text of ["One", "Two"]) {
+				const { last } = await host.talk(space);
+				expect(last).toEqual({ plan: open.id, ...seenOf(open) } as never);
+				const { turn } = await host.post<TalkAsked>("/talk", {
+					requestId: uuid(),
+					space,
+					text,
+					saw: last,
+				});
+				(await host.model.next()).answer(JSON.stringify({ say: "Which?" }));
+				await host.settledAs(turn.id, "say");
+			}
+			const { turns, last } = await host.talk(space);
+			expect(turns.some(({ kind }) => kind === "plan")).toBe(false);
+			expect(last?.plan).toBe(open.id);
+			// The rows before those tell the same.
+			const older = await host.talk(space, "owner", `&before=${turns[0]?.id}`);
+			expect(older.last).toEqual(last as never);
+		} finally {
+			Object.assign(BUILDER, real);
+		}
+	});
+
+	test("words can be said to a plan that was replaced, whose drawing is not shown any more", async () => {
+		const space = await seeded();
+		const open = await host.drawn("Weight", onePageMore(), space);
+		await host.sql`UPDATE web_space_turns SET state = 'replaced', why = 'moved' WHERE id = ${open.id}`;
+		const { last } = await host.talk(space);
+		expect(last).toEqual({ plan: open.id, state: "replaced" });
+		const { turn } = await host.ask("Weight again", space);
+		(await host.model.next()).answer(JSON.stringify({ say: "Which?" }));
+		await host.settledAs(turn.id, "say");
+	});
+
+	test("a request is the same one only with the same words about the same plan", async () => {
+		const space = await seeded();
+		const open = await host.drawn("Weight", onePageMore(), space);
+		const saw = { plan: open.id, ...seenOf(open) };
+		const said = { requestId: uuid(), space, text: "Put it first", saw };
+		const { turn } = await host.post<TalkAsked>("/talk", said);
+		const call = await host.model.next();
+		const REUSED: [number, "reused"] = [409, "reused"];
+		const again = (path: string, body: object) =>
+			host.refusal(host.request(path, "POST", body));
+		expect(
+			await again("/talk", { ...said, saw: { ...saw, state: "failed" } }),
+		).toEqual(REUSED);
+		expect((await host.post<TalkAsked>("/talk", said)).turn.id).toBe(turn.id);
+		call.answer(JSON.stringify(onePageMore()));
+		const drawn = await host.settled(turn.id, "open");
+		const press = { requestId: uuid(), ...seenOf(drawn) };
+		await host.post(`/plans/${turn.id}/build`, press);
+		expect(
+			await again(`/plans/${turn.id}/build`, { ...press, state: "failed" }),
+		).toEqual(REUSED);
+		await host.settled(turn.id, "live");
 	});
 });
