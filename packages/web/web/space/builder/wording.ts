@@ -150,6 +150,18 @@ export function stepText(step: BuildStep): string {
 const listed = (names: readonly string[]): string =>
 	new Intl.ListFormat(locale(), { type: "conjunction" }).format(names);
 
+/** The most names in one sentence. */
+const AT_ONCE = 5;
+const shortly = (names: readonly string[]): string =>
+	names.length > AT_ONCE
+		? t("{names} and {count} more", {
+				names: names
+					.slice(0, AT_ONCE)
+					.reduce((first, next) => t("{first}, {next}", { first, next })),
+				count: names.length - AT_ONCE,
+			})
+		: listed(names);
+
 /** Who else will see it. */
 export function seenText({ people, entry }: PlanTurn["seenBy"]): string {
 	const names = listed(people);
@@ -165,15 +177,15 @@ export const dropsText = (drops: readonly string[]): string =>
 /** What else would come, look or act differently, by name. */
 export const alsoTexts = ({ also }: PlanTurn): string[] => [
 	...(also.added.length
-		? [t("These pages come with it: {pages}", { pages: listed(also.added) })]
+		? [t("These pages come with it: {pages}", { pages: shortly(also.added) })]
 		: []),
 	...(also.pages.length
-		? [t("These pages change too: {pages}", { pages: listed(also.pages) })]
+		? [t("These pages change too: {pages}", { pages: shortly(also.pages) })]
 		: []),
 	...(also.kinds.length
 		? [
 				t("What a record looks like changes too: {kinds}", {
-					kinds: listed(also.kinds),
+					kinds: shortly(also.kinds),
 				}),
 			]
 		: []),

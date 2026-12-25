@@ -161,7 +161,8 @@ button:not(.icon-button) {
 	background: var(--accent);
 }
 
-.space-plan:focus-visible {
+.space-answer:focus-visible,
+.space-here li:focus-visible {
 	outline: 2px solid var(--accent);
 	outline-offset: 6px;
 	border-radius: 6px;
@@ -236,6 +237,24 @@ button.space-drawing {
 	flex-wrap: wrap;
 	gap: 8px;
 	margin-top: 12px;
+}
+
+.space-more {
+	flex-basis: 100%;
+	color: var(--muted);
+	font-size: 0.875rem;
+}
+
+.space-here .space-all {
+	min-height: 0;
+	/* As high as a finger, without spreading the lines. */
+	margin: -14px 0;
+	padding: 14px 6px;
+	border: 0;
+	background: none;
+	color: var(--accent);
+	font: inherit;
+	text-decoration: underline;
 }
 
 .space-yes button {

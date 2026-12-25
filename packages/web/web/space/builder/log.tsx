@@ -46,13 +46,18 @@ export function TalkLog({ book, talk, onWords }: LogProps) {
 		if (box) below.current = box.scrollHeight - box.scrollTop;
 		await talk.readEarlier();
 	};
+	// The button he presses here goes once it has done its work, and the keyboard stays in the log.
+	const stay = () => scroll.current?.focus({ preventScroll: true });
 	return (
-		<div ref={scroll} className="steady-body space-log">
+		<div ref={scroll} tabIndex={-1} className="steady-body space-log">
 			{talk.earlier ? (
 				<button
 					type="button"
 					className="secondary"
-					onClick={() => void readEarlier()}
+					onClick={() => {
+						stay();
+						void readEarlier();
+					}}
 				>
 					{t("What was said before")}
 				</button>
@@ -77,7 +82,9 @@ export function TalkLog({ book, talk, onWords }: LogProps) {
 							{t("I draw it for you first, and build it once you say yes.")}
 						</p>
 					</div>
-					{talk.space === null ? <Examples talk={talk} /> : null}
+					{talk.space === null ? (
+						<Examples talk={talk} onWords={onWords} />
+					) : null}
 				</div>
 			) : state === "waiting" ? (
 				<div className="space-turns" aria-busy="true">
@@ -89,7 +96,10 @@ export function TalkLog({ book, talk, onWords }: LogProps) {
 					<button
 						type="button"
 						className="secondary"
-						onClick={() => void talk.load()}
+						onClick={() => {
+							stay();
+							void talk.load();
+						}}
 					>
 						{t("Try again")}
 					</button>
@@ -107,6 +117,7 @@ function Turn({
 }: LogProps & {
 	turn: TalkTurn;
 }) {
+	const answer = useRef<HTMLDivElement>(null);
 	if (turn.kind === "me")
 		return (
 			<p className="space-me">
@@ -115,7 +126,7 @@ function Turn({
 			</p>
 		);
 	return (
-		<>
+		<div ref={answer} tabIndex={-1} className="space-answer">
 			<p className="space-by">
 				<Mark size={24} />
 				{t("Helper")}
@@ -123,9 +134,15 @@ function Turn({
 			{turn.kind === "say" ? (
 				<p className="space-prose">{turn.text}</p>
 			) : (
-				<PlanView book={book} talk={talk} turn={turn} onWords={onWords} />
+				<PlanView
+					book={book}
+					talk={talk}
+					turn={turn}
+					onWords={onWords}
+					onPress={() => answer.current?.focus({ preventScroll: true })}
+				/>
 			)}
-		</>
+		</div>
 	);
 }
 

@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { PlanDrawing } from "../../../src/api-types.ts";
 import { Sheet } from "../../components/sheet.tsx";
 import { plural, translate as t } from "../../lib/messages.ts";
@@ -51,6 +51,8 @@ export function Drawing({ drawing, here }: DrawingProps) {
 
 /** So many are there at once; the rest is a press away. */
 const AT_ONCE = 5;
+export const foldedOf = (texts: readonly string[]): number =>
+	Math.max(0, texts.length - AT_ONCE);
 
 function Here({ id, texts }: { id: string; texts: readonly string[] }) {
 	const more = texts.slice(AT_ONCE);
@@ -71,7 +73,38 @@ function Here({ id, texts }: { id: string; texts: readonly string[] }) {
 const Lines = ({ texts }: { texts: readonly string[] }) => (
 	<ul>
 		{texts.map((text) => (
-			<li key={text}>{text}</li>
+			<Line key={text} text={text} />
 		))}
 	</ul>
 );
+
+/** Of a longer sentence so many characters are in view; what a button sends can be a page of words. */
+const LONG = 160;
+function Line({ text }: { text: string }) {
+	const [open, setOpen] = useState(false);
+	const line = useRef<HTMLLIElement>(null);
+	// The button goes as he presses it.
+	useLayoutEffect(() => {
+		if (open) line.current?.focus({ preventScroll: true });
+	}, [open]);
+	const letters = [...text];
+	if (open || letters.length <= LONG)
+		return (
+			<li ref={line} tabIndex={open ? -1 : undefined}>
+				{text}
+			</li>
+		);
+	return (
+		<li ref={line}>
+			{letters.slice(0, LONG).join("").trimEnd()}…
+			<button
+				type="button"
+				className="space-all"
+				aria-expanded="false"
+				onClick={() => setOpen(true)}
+			>
+				{t("Show all")}
+			</button>
+		</li>
+	);
+}

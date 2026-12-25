@@ -64,6 +64,9 @@ export const ZH_TW_HELPER: Readonly<Record<string, string>> = {
 	"What a record looks like changes too: {kinds}": "紀錄的樣子也會變：{kinds}",
 	"{count} more change": "還有 {count} 項改動",
 	"{count} more changes": "還有 {count} 項改動",
+	"{count} more change is told above": "上面還有 {count} 項改動",
+	"{count} more changes are told above": "上面還有 {count} 項改動",
+	"Show all": "全部",
 	"{names} will see this page too": "{names}也看得到這一頁",
 	"{names} will see this page too, and can record here":
 		"{names}也看得到這一頁，也能在這裡記",

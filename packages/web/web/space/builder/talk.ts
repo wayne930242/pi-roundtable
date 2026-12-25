@@ -1,6 +1,5 @@
 import type {
 	PlanPress,
-	PlanSeen,
 	PlanTurn,
 	TalkAsk,
 	TalkAsked,
@@ -15,6 +14,7 @@ import { type Device, KeptWords } from "../device.ts";
 import { newId } from "../writes.ts";
 import { type Answer, askOnce } from "./asks.ts";
 import { beyond, isHeld, join, type Kept } from "./box-words.ts";
+import { atSwap, atWork, isPlan, seenOf } from "./plan-state.ts";
 import { askRefused, pressRefused, tooLate, unheard } from "./wording.ts";
 
 export type Act = "build" | "stop";
@@ -33,23 +33,8 @@ export interface TalkHost {
 	told(talk: Talk): void;
 }
 
-/** What is being put up, or is up, cannot be stopped. */
-const atSwap = (turn: PlanTurn | undefined): boolean =>
-	turn?.state === "live" || (turn?.state === "building" && !turn.may);
-
 const AGAIN_MS = 4000;
 const AGAIN_MOST_MS = 60_000;
-
-export const atWork = (turn: TalkTurn | undefined): boolean =>
-	turn?.kind === "plan" &&
-	(turn.state === "thinking" || turn.state === "building");
-
-/** What of a plan stands on the page: a press on it is about that and nothing newer. */
-const seenOf = ({ state, mark }: PlanTurn): PlanSeen => ({
-	state,
-	...(mark !== undefined && { mark }),
-});
-const isPlan = (turn: TalkTurn): turn is PlanTurn => turn.kind === "plan";
 
 let serial = 0;
 
@@ -197,11 +182,12 @@ export class Talk {
 		const from = this.turns.findIndex(({ id }) => id === view.turns[0]?.id);
 		const older = from > 0 ? this.turns.slice(0, from) : [];
 		if (!older.length) this.earlier = view.earlier;
-		const before = this.state === "ready" ? this.turns : [];
+		const known = this.state === "ready";
+		const before = known ? this.turns : [];
 		this.state = "ready";
 		this.turns = [...older, ...view.turns];
 		this.#settleDoubts();
-		this.#compare(before);
+		this.#compare(before, known);
 	}
 	#missed(failure: unknown): void {
 		this.#reached = false;
@@ -227,7 +213,8 @@ export class Talk {
 		];
 		this.#compare(before);
 	}
-	#compare(before: readonly TalkTurn[]): void {
+	/** `known`: the rows were read before, so what is not among them is new. */
+	#compare(before: readonly TalkTurn[], known = true): void {
 		const turned = this.turns.flatMap((turn): [TalkTurn, PlanTurn][] => {
 			const was = before.find(({ id }) => id === turn.id);
 			return was?.kind === "plan" &&
@@ -237,6 +224,15 @@ export class Talk {
 				? [[turn, was]]
 				: [];
 		});
+		// One from another device can come together with the words it was asked for with.
+		const last = this.turns.at(-1);
+		if (
+			known &&
+			last?.kind === "plan" &&
+			last.state === "open" &&
+			!before.some(({ id }) => id === last.id)
+		)
+			turned.push([last, { ...last, state: "thinking" }]);
 		for (const [{ id }] of turned) {
 			// The next press on it is another act.
 			for (const act of ["build", "stop"]) this.#lost.delete(`${id} ${act}`);

@@ -1,10 +1,10 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useId } from "react";
 import type { PlanTurn } from "../../../src/api-types.ts";
 import { Icon } from "../../components/icons.tsx";
-import { translate as t } from "../../lib/messages.ts";
+import { plural, translate as t } from "../../lib/messages.ts";
 import type { SpacesBook } from "../book.ts";
 import { useFollow } from "../space-context.ts";
-import { Drawing } from "./drawing.tsx";
+import { Drawing, foldedOf } from "./drawing.tsx";
 import type { Talk } from "./talk.ts";
 import {
 	alsoTexts,
@@ -22,31 +22,20 @@ interface PlanProps {
 	turn: PlanTurn;
 	/** He wants to say it otherwise. */
 	onWords(): void;
+	/** He pressed something here. What he pressed can go, so the keyboard does not stay on it. */
+	onPress(): void;
 }
 
 /** One request and what comes of it: the drawing, his yes, the steps, and how it ended. */
-export function PlanView({ book, talk, turn, onWords }: PlanProps) {
+export function PlanView({ book, talk, turn, onWords, onPress }: PlanProps) {
 	const { state, will, drawing, why, live } = turn;
-	const at = useRef<HTMLDivElement>(null);
-	const pressed = useRef(false);
-	// The button he pressed goes with the state it belonged to; what takes its place is next.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: the state is what takes the button away
-	useEffect(() => {
-		if (!pressed.current) return;
-		pressed.current = false;
-		const lost =
-			!document.activeElement || document.activeElement === document.body;
-		if (lost)
-			(
-				at.current?.querySelector<HTMLElement>(".space-yes button") ??
-				at.current
-			)?.focus({ preventScroll: true });
-	}, [state]);
+	const more = useId();
 	const press = (act: "build" | "stop") => {
-		pressed.current = true;
+		onPress();
 		void talk.press(turn.id, act);
 	};
 	const busy = talk.pressing?.plan === turn.id;
+	const folded = drawing ? foldedOf(turn.also.here) : 0;
 	const note = talk.note?.plan === turn.id ? talk.note.text : "";
 	const build = (label: string, main = true) =>
 		turn.may === "build" && !talk.working ? (
@@ -55,10 +44,22 @@ export function PlanView({ book, talk, turn, onWords }: PlanProps) {
 				className={main ? undefined : "secondary"}
 				disabled={busy}
 				aria-busy={busy || undefined}
+				aria-describedby={folded ? more : undefined}
 				onClick={() => press("build")}
 			>
 				{label}
 			</button>
+		) : null;
+	// Not all that is told is in view, and he knows it before he presses.
+	const above =
+		folded && turn.may === "build" ? (
+			<p id={more} className="space-more">
+				{plural(
+					folded,
+					"{count} more change is told above",
+					"{count} more changes are told above",
+				)}
+			</p>
 		) : null;
 	const otherwise = (label: string) => (
 		<button type="button" className="secondary" onClick={onWords}>
@@ -68,14 +69,16 @@ export function PlanView({ book, talk, turn, onWords }: PlanProps) {
 
 	if (state === "thinking")
 		return (
-			<p className="space-thinking">
-				{t("Thinking of a way")}
-				<span className="typing" aria-hidden="true">
-					<i />
-					<i />
-					<i />
-				</span>
-			</p>
+			<div className="space-plan">
+				<p className="space-thinking">
+					{t("Thinking of a way")}
+					<span className="typing" aria-hidden="true">
+						<i />
+						<i />
+						<i />
+					</span>
+				</p>
+			</div>
 		);
 	if (state === "replaced")
 		return (
@@ -87,7 +90,7 @@ export function PlanView({ book, talk, turn, onWords }: PlanProps) {
 		);
 	const name = book.talks.nameOf(talk);
 	return (
-		<div ref={at} tabIndex={-1} className="space-plan">
+		<div className="space-plan">
 			{will ? (
 				<>
 					<p className="space-small">{t("Once it is done")}</p>
@@ -115,6 +118,7 @@ export function PlanView({ book, talk, turn, onWords }: PlanProps) {
 			{drawing ? <Drawing drawing={drawing} here={turn.also.here} /> : null}
 			{state === "open" ? (
 				<Yes>
+					{above}
 					{build(t("Build it like this"))}
 					{otherwise(t("Change something"))}
 				</Yes>
@@ -140,6 +144,7 @@ export function PlanView({ book, talk, turn, onWords }: PlanProps) {
 				<End title={t("Stopped. Nothing was put up.")}>
 					<p>{untouched(name)}</p>
 					<Yes>
+						{above}
 						{build(t("Build it after all"), false)}
 						{otherwise(t("Change something"))}
 					</Yes>
@@ -155,13 +160,14 @@ export function PlanView({ book, talk, turn, onWords }: PlanProps) {
 						{why ? faultText(why) : null} {will ? untouched(name) : null}
 					</p>
 					<Yes>
+						{above}
 						{build(t("Try again"))}
 						{otherwise(t("Another way"))}
 					</Yes>
 				</End>
 			) : null}
 			{state === "live" && live ? (
-				<Live book={book} turn={turn} live={live} />
+				<Live book={book} turn={turn} live={live} onPress={onPress} />
 			) : null}
 			<p className="space-told" role="status">
 				{note}
@@ -237,7 +243,8 @@ function Live({
 	book,
 	turn,
 	live,
-}: Pick<PlanProps, "book" | "turn"> & {
+	onPress,
+}: Pick<PlanProps, "book" | "turn" | "onPress"> & {
 	live: NonNullable<PlanTurn["live"]>;
 }) {
 	const space = useFollow(book.space(live.space));
@@ -260,7 +267,10 @@ function Live({
 					<button
 						type="button"
 						className="secondary"
-						onClick={() => void book.talks.look(turn)}
+						onClick={() => {
+							onPress();
+							void book.talks.look(turn);
+						}}
 					>
 						{t("Have a look")}
 					</button>
@@ -268,9 +278,15 @@ function Live({
 						<button
 							type="button"
 							className="secondary"
-							onClick={() =>
-								void book.talks.back(live.space, before, version, wentBackOne())
-							}
+							onClick={() => {
+								onPress();
+								void book.talks.back(
+									live.space,
+									before,
+									version,
+									wentBackOne(),
+								);
+							}}
 						>
 							{t("Back to the version before")}
 						</button>
