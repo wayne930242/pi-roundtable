@@ -201,6 +201,7 @@ const CJK_FILES = [
 	"packages/web/src/i18n/zh-tw.test.ts",
 	// A whole Space as its owner would have it, with invented contents; the checks and screens are tried on it.
 	"packages/web/src/space/example/health.ts",
+	"packages/web/scripts/fixture-balcony.ts",
 	"packages/web/scripts/fixture-builder.ts",
 	"packages/web/scripts/fixture-trip.ts",
 	"packages/web/scripts/fixture-trip-records.ts",

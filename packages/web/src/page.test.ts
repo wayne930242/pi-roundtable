@@ -240,6 +240,21 @@ test("the Spaces are a lazy chunk with json-render in it, which a host without t
 	expect(
 		gzipSync(readFileSync(join(dir, space)), { level: 9 }).length,
 	).toBeLessThanOrEqual(100 * 1024);
+	// What stands around a custom part is a chunk of its own, for the Spaces that hold one: neither the
+	// Spaces nor the first page carry the page's side of a frame.
+	const parts = scripts.filter((name) => name.startsWith("chunk-custompart-"));
+	expect(parts).toHaveLength(1);
+	const framed = scripts.filter((name) =>
+		text(name).includes("no frame was shown to hold in this browser"),
+	);
+	expect(framed).toEqual(parts);
+	const [part = ""] = parts;
+	expect(text(space)).toContain(part);
+	expect(precached).not.toContain(part);
+	expect(readFileSync(join(dir, "index.html"), "utf8")).not.toContain(part);
+	expect(
+		gzipSync(readFileSync(join(dir, part)), { level: 9 }).length,
+	).toBeLessThanOrEqual(20 * 1024);
 });
 
 test("the files pane's editor is a lazy chunk of its own, each language another, and no file the page loads first carries CodeMirror", async () => {

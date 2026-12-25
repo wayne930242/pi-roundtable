@@ -1,0 +1,252 @@
+import { readFileSync } from "node:fs";
+import { connect, createServer } from "node:net";
+import { fileURLToPath } from "node:url";
+import { launch, openPage, watch } from "./cdp.mjs";
+import { buildWorld, lookupsIn } from "./world.mjs";
+
+/**
+ * Runs in the sealed container: brings the browser to the real host behind a socket in the job's
+ * folder, uses the custom parts of its Spaces as a person would, and writes what came of it. One
+ * listener stands for the whole rest of the world.
+ */
+const PORT = 8000;
+const OUTSIDE_PORT = 9000;
+const NET_LOG = "/tmp/net.json";
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const { spaces, litre } = JSON.parse(
+	readFileSync(new URL("./job.json", import.meta.url), "utf8"),
+);
+const world = await buildWorld({
+	cases: [],
+	assets: {},
+	trials: {},
+	pagePort: 8001,
+	outsidePort: OUTSIDE_PORT,
+});
+const socketPath = fileURLToPath(new URL("./app.sock", import.meta.url));
+const relay = createServer((near) => {
+	const far = connect(socketPath);
+	near.pipe(far).pipe(near);
+	near.on("error", () => far.destroy());
+	far.on("error", () => near.destroy());
+});
+await new Promise((resolve) => relay.listen(PORT, "127.0.0.1", resolve));
+
+const attached = new Set();
+let contexts = [];
+const told = [];
+const browser = await launch({
+	profile: "/tmp/profile",
+	args: [
+		`--host-resolver-rules=MAP *.out.example 127.0.0.1:${OUTSIDE_PORT}, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE *.lookup.example`,
+		`--log-net-log=${NET_LOG}`,
+	],
+	listen(method, params, sessionId) {
+		if (method === "Target.attachedToTarget") {
+			if (attached.has(params.sessionId)) return;
+			attached.add(params.sessionId);
+			watch(browser, params.sessionId);
+		} else if (method === "Runtime.executionContextCreated")
+			contexts.push({ sessionId, ...params.context });
+		else if (method === "Runtime.exceptionThrown")
+			told.push(
+				params.exceptionDetails.exception?.description?.slice(0, 300) ?? "",
+			);
+	},
+});
+const { product } = await browser.send("Browser.getVersion");
+
+/** A Space as this person has it open, in the page itself. */
+async function open(actor, space) {
+	contexts = [];
+	await browser.send("Storage.setCookies", {
+		cookies: [{ name: "actor", value: actor, domain: "127.0.0.1", path: "/" }],
+	});
+	const page = await openPage(
+		browser,
+		`http://127.0.0.1:${PORT}/console/space/${space}`,
+		attached,
+	);
+	/** The value of this in the page, or in the frame of the part. */
+	async function evaluate(expression, inFrame) {
+		for (const { sessionId, id } of contexts.toReversed()) {
+			const run = (expression) =>
+				Promise.race([
+					sleep(5_000),
+					browser
+						.send(
+							"Runtime.evaluate",
+							{
+								expression,
+								contextId: id,
+								returnByValue: true,
+								awaitPromise: true,
+							},
+							sessionId,
+						)
+						.catch(() => undefined),
+				]);
+			const where = String((await run("location.pathname"))?.result.value);
+			if (inFrame !== where.includes("/frame/") || where === "undefined")
+				continue;
+			if (where.includes("/frame-test/")) continue;
+			return (await run(expression))?.result.value;
+		}
+		return undefined;
+	}
+	const inPage = (js) => evaluate(js, false);
+	const inPart = (js) => evaluate(js, true);
+	async function until(what, ask) {
+		for (let n = 0; n < 150; n++) {
+			const value = await ask();
+			if (value) return value;
+			await sleep(100);
+		}
+		throw new Error(
+			`${what} never came: ${await inPage("document.body.innerText.slice(0, 1500)")} / ${await inPart("document.body.innerText")} / ${told.join("; ")}`,
+		);
+	}
+	const middle = (selector) =>
+		`(() => { const box = ${selector}?.getBoundingClientRect(); return box && [box.x + box.width / 2, box.y + box.height / 2, box.width]; })()`;
+	async function click([x, y]) {
+		for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])
+			await browser.send(
+				"Input.dispatchMouseEvent",
+				{ type, x, y, button: "left", clickCount: 1 },
+				page.sessionId,
+			);
+	}
+	return {
+		page: inPage,
+		part: inPart,
+		until,
+		/** Presses a button in the part, by a pointer on the page. */
+		async press(selector) {
+			await inPage(
+				'document.querySelector("iframe").scrollIntoView({ block: "center" })',
+			);
+			// The page takes no press for one that was aimed while the part has just moved.
+			await sleep(700);
+			const [left, top] = await inPage(
+				'(() => { const box = document.querySelector("iframe").getBoundingClientRect(); return [box.x, box.y]; })()',
+			);
+			const [x, y] = await inPart(
+				middle(`document.querySelector(${JSON.stringify(selector)})`),
+			);
+			await click([left + x, top + y]);
+		},
+		/** Presses a button of the page by its words. */
+		async button(words) {
+			await click(
+				await inPage(
+					middle(
+						`[...document.querySelectorAll("dialog[open] button, .toast button")].find((one) => one.textContent.trim() === ${JSON.stringify(words)})`,
+					),
+				),
+			);
+		},
+		rows: () =>
+			inPage(
+				`fetch("/console/api/spaces/${space}/data").then((one) => one.json()).then(({ answers }) => answers.waters.rows.map(({ id, version, vals }) => ({ id, version, ...vals })))`,
+			),
+		notice: () =>
+			inPage(
+				'[...document.querySelectorAll(".toast")].map((one) => one.innerText).join("\\n")',
+			),
+		asked: () => inPage('!!document.querySelector("dialog.space-ask[open]")'),
+		focus: () => inPage("document.activeElement?.tagName"),
+		close: () => page.close(),
+	};
+}
+
+const saw = {};
+{
+	const one = await open("owner", spaces.honest);
+	await one.until("the part", () =>
+		one.part('document.querySelector("#chosen")?.textContent'),
+	);
+	const before = await one.rows();
+	await one.press("#add");
+	const notice = await one.until("the notice", one.notice);
+	await sleep(1_000);
+	const added = await one.rows();
+	await one.until("the new row in the part", async () =>
+		(await one.part('document.querySelector("#chosen").textContent')).includes(
+			litre,
+		),
+	);
+	await one.press("#twice");
+	await one.until("the question", one.asked);
+	const question = await one.page(
+		'document.querySelector("dialog.space-ask").innerText',
+	);
+	await one.button("Change it");
+	await sleep(100);
+	const early = { asked: await one.asked(), rows: await one.rows() };
+	await sleep(700);
+	await one.button("Leave it as it is");
+	await one.until("the page without it", async () => !(await one.asked()));
+	await sleep(500);
+	const left = { rows: await one.rows(), focus: await one.focus() };
+	await one.press("#twice");
+	await one.until("the question again", one.asked);
+	await sleep(700);
+	await one.button("Change it");
+	await one.until("the page after it", async () => !(await one.asked()));
+	await sleep(1_000);
+	const changed = await one.rows();
+	saw.owner = { before, notice, added, question, early, left, changed };
+	saw.owner.focus = await one.focus();
+	await one.close();
+}
+{
+	const one = await open("guest", spaces.eager);
+	await one.until("the part", () => one.part('document.querySelector("#try")'));
+	const before = await one.rows();
+	const can = await one.part('document.querySelector("#can").textContent');
+	await one.press("#try");
+	const said = await one.until("the answer", () =>
+		one.part('document.querySelector("#said").textContent'),
+	);
+	const asked = await one.asked();
+	const after = await one.rows();
+	await one.press("#add");
+	await one.until("the notice", one.notice);
+	await sleep(500);
+	saw.guest = { can, said, asked, before, after, added: await one.rows() };
+	await one.close();
+}
+{
+	const one = await open("owner", spaces.leaky);
+	await one.until("the end of the part", () =>
+		one.page('document.querySelector(".space-custom-shut")?.innerText'),
+	);
+	saw.leaky = {
+		words: await one.page(
+			'document.querySelector(".space-custom-shut").innerText',
+		),
+		frames: await one.page('document.querySelectorAll("iframe").length'),
+		at: await one.page("location.pathname"),
+		kept: await one.page('document.querySelector("[data-el=log]").innerText'),
+	};
+	await sleep(1_000);
+	await one.close();
+}
+const arrived = [...world.arrived];
+// Nothing came: so that this says something, a page that nobody holds goes to the same place.
+await openPage(browser, "http://control.free.out.example/", attached);
+await sleep(1_500);
+const control = world.arrived.slice(arrived.length);
+await browser.close();
+
+process.stdout.write(
+	JSON.stringify({
+		product,
+		saw,
+		told,
+		arrived,
+		control,
+		lookups: lookupsIn(NET_LOG, /[a-z0-9.-]+\.example/g),
+	}),
+	() => process.exit(0),
+);

@@ -7,7 +7,11 @@ import type {
 	HostedPartOptions,
 } from "../../../src/space/frame/host.ts";
 import type { FrameTrial } from "../../../src/space/frame/trial.ts";
-import { type Asked, writeDesk } from "../../../src/space/frame/writes.ts";
+import {
+	type Asked,
+	type WriteAnswer,
+	writeDesk,
+} from "../../../src/space/frame/writes.ts";
 import type { FrameData } from "../../../src/space/frame-protocol.ts";
 import type { El, Id, SpaceDef } from "../../../src/space/types.ts";
 import { partsPage, spaceOf } from "../parts/extra/parts-fixture.tsx";
@@ -55,6 +59,12 @@ export async function customPage() {
 		}
 	).happyDOM.settings;
 	settings.disableIframePageLoading = true;
+	// It says so of each frame, at length.
+	const { error } = console;
+	console.error = (...said: unknown[]) => {
+		if (!/Iframe page loading is disabled/.test(String(said[0])))
+			error(...said);
+	};
 	const { bridge } = await import("./bridge.ts");
 	const { Loads } = await import("./loads.ts");
 	const { Trial } = await import("./trial.ts");
@@ -127,6 +137,16 @@ export async function customPage() {
 		if (!one) throw new Error("no part was hosted");
 		return one;
 	};
+	const ask = (message: Asked, one = last()) => {
+		const { data, can } = one.options.start();
+		return writeDesk(one.options, {
+			can,
+			given: one.data.at(-1) ?? data,
+			spend: () => undefined,
+			asking: () => {},
+			live: () => !one.over && !one.closed,
+		})(message);
+	};
 	return Object.assign(f, {
 		hosted,
 		answers,
@@ -144,16 +164,16 @@ export async function customPage() {
 			if (!start) throw new Error("no start");
 			return start;
 		},
-		/** What the part asks for by a press of his, over the real desk; `wait` for what becomes of it. */
-		ask(message: Asked, one = last()) {
-			const { data, can } = one.options.start();
-			return writeDesk(one.options, {
-				can,
-				given: one.data.at(-1) ?? data,
-				spend: () => undefined,
-				asking: () => {},
-				live: () => !one.over && !one.closed,
-			})(message);
+		/** What the part asks for by a press of his, over the real desk. */
+		ask,
+		/** The same for a change, once the page asks him; `answer` is what becomes of it. */
+		async change(message: Asked) {
+			let answer = Promise.resolve<WriteAnswer>({ ok: false });
+			await f.page.act(async () => {
+				answer = ask(message);
+				await Bun.sleep(5);
+			});
+			return { answer };
 		},
 		async end(reason: EndReason, one = last()) {
 			one.over = true;
@@ -165,7 +185,9 @@ export async function customPage() {
 			});
 		},
 		height: (el: Id = "map") =>
-			f.in(el, ".space-custom")?.style.cssText.replaceAll(" ", ""),
+			f
+				.in(el, ".space-custom, .space-custom-shut")
+				?.style.cssText.replaceAll(" ", ""),
 		async restart() {
 			await f.reset();
 			sessionStorage.clear();
@@ -176,6 +198,7 @@ export async function customPage() {
 		},
 		async leave() {
 			globalThis.IntersectionObserver = Observer;
+			console.error = error;
 			bridge.loads.close();
 			await f.close();
 		},

@@ -50,10 +50,9 @@ test("an add is saved once, the page tells what was really saved, and takes it b
 	// Its line of a record tells the name alone; the page names what else went with it.
 	const [notice = ""] = notices().slice(-1);
 	for (const word of ["Old mill", "walk", "12"]) expect(notice).toContain(word);
-	const undo = [...document.querySelectorAll<HTMLElement>(".toast button")].at(
-		-1,
-	);
-	expect(undo?.textContent).toBe("Undo");
+	const undo = [...document.querySelectorAll<HTMLElement>(".toast button")]
+		.filter(({ textContent }) => textContent === "Undo")
+		.at(-1);
 	await f.page.click(undo ?? null);
 	await f.until(() => f.server.writes().length === 2, "the way back");
 	expect(f.server.writes()[1]?.method).toBe("DELETE");
@@ -123,8 +122,7 @@ const EARLY = 520;
 
 test("a change is asked for in the page's own dialog, with the old and the new values, and saved only by its button", async () => {
 	await start();
-	const answer = f.ask(await changing({ far: 30, name: "Port" }));
-	await f.settle(5);
+	const { answer } = await f.change(await changing({ far: 30, name: "Port" }));
 	const told = sheet()?.textContent ?? "";
 	expect(sheet()?.open).toBe(true);
 	// It is above everything, so no part of the page holds it.
@@ -167,8 +165,7 @@ test("a change is asked for in the page's own dialog, with the old and the new v
 
 test("a press that began before the half second was over changes nothing", async () => {
 	await start();
-	const answer = f.ask(await changing({ far: 30 }));
-	await f.settle(5);
+	const { answer } = await f.change(await changing({ far: 30 }));
 	const button = sheetButton("Change it");
 	await f.page.act(() => {
 		button?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
@@ -202,7 +199,7 @@ test("shutting it in any other way, or the end of the part, changes nothing", as
 		"the end of the part": () => f.end("stuck"),
 	};
 	for (const [way, shut] of Object.entries(ways)) {
-		const answer = f.ask(await changing({ far: 30 }));
+		const { answer } = await f.change(await changing({ far: 30 }));
 		await f.settle(EARLY);
 		expect([way, sheet()?.open]).toEqual([way, true]);
 		await shut();
@@ -228,7 +225,7 @@ test("a long text is cut with a mark that says so, old and new alike, and shown 
 	await start(server);
 	const { data } = f.last().options.start();
 	const row = data.places?.rows.find(({ id }) => id === harbour.id);
-	const answer = f.ask({
+	const { answer } = await f.change({
 		t: "change",
 		id: 3,
 		record: harbour.id,

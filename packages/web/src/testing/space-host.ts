@@ -54,6 +54,8 @@ interface Options {
 	/** The team of a host that ran before, whose rows this one goes on with. */
 	team?: string;
 	plugins?: RoundtablePlugin[];
+	/** For a real browser: the page as it was built, where that browser finds it, and the socket behind it. */
+	browser?: { assetDir: string; origin: string; socket: string };
 	/** Signs people in by a session of the app instead, whose people come from this provider. */
 	oidc?: { auth: WebAuthOptions; provider: string };
 }
@@ -68,20 +70,23 @@ export async function spaceHost({
 	runTurn = async () => ({ ok: true, text: "Done." }),
 	team = crypto.randomUUID(),
 	plugins = [],
+	browser,
 	oidc,
 }: Options = {}) {
 	const provider = oidc?.provider ?? "space";
 	const dataDir = mkdtempSync(join(tmpdir(), "space-"));
-	const socket = join(dataDir, "app.sock");
-	const assetDir = join(dataDir, "assets");
-	mkdirSync(assetDir);
-	writeFileSync(join(assetDir, "index.html"), "<html>app</html>");
+	const socket = browser?.socket ?? join(dataDir, "app.sock");
+	const assetDir = browser?.assetDir ?? join(dataDir, "assets");
+	if (!browser) {
+		mkdirSync(assetDir);
+		writeFileSync(join(assetDir, "index.html"), "<html>app</html>");
+	}
 	const state = { gated: false, refused: false };
 	const turns: TurnRequest[] = [];
 	const web = webConsole({
 		dataDir,
 		assetDir,
-		origin: ORIGIN,
+		origin: browser?.origin ?? ORIGIN,
 		admission: "access",
 		panes: {
 			owner: ["rooms", "schedules", "profile"],
@@ -93,7 +98,12 @@ export async function spaceHost({
 			? { auth: oidc.auth }
 			: {
 					verifier(request: Request) {
-						const name = request.headers.get("x-actor");
+						// A browser sends the cookie with all it asks for, frames and sockets too.
+						const name =
+							request.headers.get("x-actor") ??
+							/(?:^|; )actor=(\w+)/.exec(
+								request.headers.get("cookie") ?? "",
+							)?.[1];
 						if (!name || state.refused) return refuse("no assertion");
 						return admitAs({ provider, subject: name, name });
 					},

@@ -6,6 +6,7 @@ import {
 	balconyCode,
 	balconyRecords,
 	balconyWith,
+	POTS,
 } from "../../scripts/fixture-balcony.ts";
 import { personOf, shareWith } from "../testing/shared-space.ts";
 import {
@@ -113,7 +114,7 @@ describeDb("the frame of a custom part over a real host", () => {
 			{
 				kind: "water",
 				at: "2026-12-01T08:00:00Z",
-				vals: { pot: "番茄", litres: 1, note: id },
+				vals: { pot: POTS[0], litres: 1, note: id },
 			},
 		]);
 		expect(JSON.stringify(await host.data(space))).toContain(id);

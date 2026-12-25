@@ -24,7 +24,9 @@ const start = async (def = mapped()) => {
 	return f.ready();
 };
 const keep = (text: string) => f.page.act(() => f.last().options.onKeep(text));
-const reload = async (def = mapped()) => {
+/** `stood`: the page stood still, and never got to say good-bye. */
+const reload = async (def = mapped(), stood = false) => {
+	if (!stood) window.dispatchEvent(new Event("pagehide"));
 	f.loaded();
 	await f.open(serverOf(def));
 	await f.show();
@@ -78,11 +80,12 @@ test("after a freeze the Space opens without its parts, each comes back by a pre
 		count: counted,
 	});
 	await start(both);
-	// Nothing was quiet for long, and the page never got to say good-bye.
-	await f.page.render(null);
-	sessionStorage.setItem(LOADS, JSON.stringify({ [uuid(1)]: ["map", "more"] }));
+	// Nothing was quiet for long.
+	expect(sessionStorage.getItem(LOADS)).toBe(
+		JSON.stringify({ [uuid(1)]: ["map", "more"] }),
+	);
 	const before = f.hosted.length;
-	await reload(both);
+	await reload(both, true);
 	await f.settle(20);
 	expect(f.hosted).toHaveLength(before);
 	expect(f.frame()).toBeNull();

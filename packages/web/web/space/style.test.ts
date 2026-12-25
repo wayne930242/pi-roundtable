@@ -3,7 +3,13 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
-const FILES = ["space", "space-parts", "space-builder", "space-share"];
+const FILES = [
+	"space",
+	"space-parts",
+	"space-builder",
+	"space-share",
+	"space-custom",
+];
 /** One thing each, to which a second file adds something of its own; every other name is one file's. */
 const ADDED_TO: Record<string, string> = {
 	"space-archived":

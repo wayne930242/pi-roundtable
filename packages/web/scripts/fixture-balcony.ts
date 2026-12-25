@@ -9,7 +9,8 @@ import type { SeedRecord } from "../src/testing/space-seed.ts";
  */
 
 export const balconyName = "陽台";
-const POTS = ["番茄", "羅勒", "薄荷", "辣椒"];
+export const POTS = ["番茄", "羅勒", "薄荷", "辣椒"] as const;
+export const LITRES = "公升";
 
 const html = `<div id="plan" role="group" aria-label="陽台上的四盆"></div>
 <p id="chosen"></p>
@@ -105,7 +106,7 @@ export const balconyWith = (code: FrameCode): SpaceDef => ({
 					type: "number",
 					min: 0,
 					max: 40,
-					unit: "公升",
+					unit: LITRES,
 				},
 				{ id: "note", name: "備註", type: "text", optional: true },
 			],
