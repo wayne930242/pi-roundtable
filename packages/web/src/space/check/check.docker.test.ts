@@ -12,6 +12,8 @@ import {
 } from "../../../scripts/fixture-balcony.ts";
 import { buildImage, WatchedChecker } from "../../testing/checked.ts";
 import { hashOfCode } from "../code.ts";
+import { health, healthHost } from "../example/health.ts";
+import { reading, readingHost } from "../fixtures/defs/every-part.ts";
 import type { FrameCode } from "../frame/document.ts";
 import { checkPage } from "./check-page.ts";
 import type { CheckReport, CheckStep } from "./types.ts";
@@ -56,6 +58,13 @@ const coloured: FrameCode = {
 const colours = ["--bg", "--text", "--accent"].map((name) => page.getPropertyValue(name));
 document.getElementById("told").textContent = new Set(colours).size + " colours";`,
 };
+
+/** Every ready part and press, without the custom part beside them. */
+const ready = structuredClone(reading);
+for (const page of ready.pages) {
+	delete page.els.wheel;
+	page.main = page.main.filter((id) => id !== "wheel");
+}
 
 describe.skipIf(!enabled)("the check of a page in a browser", () => {
 	const built = mkdtempSync(join(tmpdir(), "space-check-built-"));
@@ -139,6 +148,34 @@ describe.skipIf(!enabled)("the check of a page in a browser", () => {
 			"free/control",
 		);
 	}, 250_000);
+
+	test("every page of ready parts passes: else no plan with one would go live", async () => {
+		const wrong: string[] = [];
+		for (const [def, { sources }] of [
+			[health, healthHost],
+			[ready, readingHost],
+		] as const)
+			for (const { id: page } of def.pages) {
+				const { failures, loads, ms } = await checkPage(
+					{
+						space: {
+							id: crypto.randomUUID(),
+							name: "Mine",
+							cloth: "pine",
+							def,
+							page,
+							sources: sources ?? {},
+						},
+						parts: [],
+						codes: new Map(),
+					},
+					{ checker, built, signal: AbortSignal.timeout(200_000) },
+				);
+				console.log(`CHECK ready ${page} ${loads} loads ${ms} ms`);
+				wrong.push(...failures.map((one) => JSON.stringify(one)));
+			}
+		expect(wrong).toEqual([]);
+	}, 900_000);
 
 	test("a part has the colours of the page, also for someone who wants little motion", async () => {
 		// Which is what the check says of itself. The part writes no record, and a test asks for none.
