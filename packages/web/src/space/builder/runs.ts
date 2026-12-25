@@ -236,6 +236,7 @@ export class BuilderRuns {
 			sql: this.#sql,
 			completions,
 			model: options.builder?.model ?? this.#model(),
+			calls: 0,
 			presentation: app.presentation,
 			signal,
 			failed: (kind) => this.#noAnswer(kind, turn),
@@ -321,6 +322,12 @@ export class BuilderRuns {
 			scope: turn.scope,
 			completions,
 			model: builder?.model ?? this.#model(),
+			calls: 0,
+			picture: (result) =>
+				app.logger.info(
+					{ plan: turn.id, result },
+					"the Builder asked with a picture",
+				),
 			signal,
 			onQueue,
 			check,

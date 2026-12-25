@@ -91,6 +91,7 @@ export async function thought({
 				sql: { begin: async () => undefined } as unknown as SQL,
 				completions,
 				model: "test",
+				calls: 0,
 				presentation: undefined,
 				signal: new AbortController().signal,
 				failed() {},

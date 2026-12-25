@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import { type Completions, ConfigError } from "pi-roundtable";
+import { type CompletionRequest, ConfigError } from "pi-roundtable";
 import { askModel, type ModelHost } from "./ask-model.ts";
 import { BUILDER } from "./limits.ts";
 
@@ -10,7 +10,7 @@ const asked = { ...words, image };
 function fixture(...faults: Error[]) {
 	const stop = new AbortController();
 	const log: unknown[] = [];
-	const calls: Parameters<Completions["complete"]>[0][] = [];
+	const calls: CompletionRequest[] = [];
 	const host: ModelHost = {
 		model: "example/model",
 		signal: stop.signal,
@@ -18,7 +18,7 @@ function fixture(...faults: Error[]) {
 		failed: (kind) => log.push(kind),
 		picture: (result) => log.push(result),
 		completions: {
-			async complete(request: Parameters<Completions["complete"]>[0]) {
+			async complete(request: CompletionRequest) {
 				calls.push(request);
 				const fault = faults.shift();
 				if (fault) throw fault;
