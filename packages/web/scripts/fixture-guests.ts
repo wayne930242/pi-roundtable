@@ -69,17 +69,25 @@ export async function guestFixture(port: number): Promise<never> {
 	if (!html) throw new Error("No guest page");
 	const pages = new Map<number, ReturnType<typeof samples>>();
 	// The owner controls are served only by the fixture and never built into dist-guest.
-	let owner: Promise<Blob> | undefined;
+	let owner: Promise<{ main: Blob; style: Blob }> | undefined;
 	async function ownerScript() {
 		const result = await Bun.build({
-			entrypoints: [join(import.meta.dir, "../web/guest/owner-fixture.tsx")],
+			entrypoints: [
+				"guest/owner-fixture.tsx",
+				"app.css",
+				"styles/table.css",
+			].map((file) => join(import.meta.dir, "../web", file)),
 			target: "browser",
 			minify: true,
 			define: { "process.env.NODE_ENV": '"production"' },
 		});
 		const main = result.outputs.find((out) => out.path.endsWith(".js"));
 		if (!main) throw new Error("No owner fixture");
-		return main;
+		const style = new Blob(
+			result.outputs.filter((file) => file.path.endsWith(".css")),
+			{ type: "text/css" },
+		);
+		return { main, style };
 	}
 	const server = Bun.serve({
 		port,
@@ -93,16 +101,23 @@ export async function guestFixture(port: number): Promise<never> {
 					: URL.parse(request.headers.get("referer") ?? "")
 				)?.searchParams.get("state") ?? 58,
 			);
-			if (path === "/owner-fixture.js") {
+			if (path === "/owner-fixture.js" || path === "/owner-fixture.css") {
 				owner ??= ownerScript();
-				return new Response(await owner, {
+				const { main, style } = await owner;
+				if (path.endsWith(".css")) return new Response(style);
+				return new Response(main, {
 					headers: { "content-type": "text/javascript" },
 				});
 			}
 			if (path === "/") {
 				if (state >= 49 && state <= 57)
 					return new Response(
-						html.replace(/\/assets\/main-[^"']+\.js/, "/owner-fixture.js"),
+						html
+							.replace(/\/assets\/main-[^"']+\.js/, "/owner-fixture.js")
+							.replace(
+								"</head>",
+								'<link rel="stylesheet" href="/owner-fixture.css"></head>',
+							),
 						{ headers: { "content-type": "text/html;charset=utf-8" } },
 					);
 				const gate = gates[state - 58];
