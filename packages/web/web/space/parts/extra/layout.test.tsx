@@ -49,14 +49,16 @@ for (const empty of [true, false])
 		}
 	});
 
-test("of every part there is, only the custom one has no drawing of its own here", async () => {
+test("every part there is has a drawing of its own here", async () => {
 	// Names, not elements: a failure that prints an element prints the whole page and never ends.
 	const later = () => f.all(".space-later").map((one) => one.dataset.part);
 	await f.start(spaceServer([{ def: reading }]));
 	expect(later()).toEqual([]);
 	// The page of this name, and not the menu in the head of the Space.
 	await f.page.click(f.button("More", ".space-tabs"));
-	expect(later()).toEqual(["Custom"]);
+	expect(later()).toEqual([]);
+	await f.until(() => f.part("wheel")?.textContent, "the custom part");
+	expect(f.words("wheel")).toContain("Wheel of moods");
 });
 
 test("a stack, a grid and a section hold their children in the order they are given", async () => {
