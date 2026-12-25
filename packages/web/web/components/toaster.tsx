@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import type { RefusalCode } from "../../src/api-types.ts";
 import { store, useSelector } from "../lib/app-store.ts";
 import { translate as t } from "../lib/messages.ts";
-import { dismissToast, toast, useToasts } from "../lib/toast.ts";
+import { dismissToast, expandToast, toast, useToasts } from "../lib/toast.ts";
 import { Icon } from "./icons.tsx";
 
 /** What a refusal of the server says to the person. */
@@ -52,7 +52,18 @@ export function Toaster() {
 		<div className="toaster" role="status" aria-live="polite">
 			{toasts.map((one) => (
 				<div key={one.id} className="toast" data-tone={one.tone}>
-					<span>{one.text}</span>
+					<span>
+						{one.text}
+						{one.full && !one.expanded ? (
+							<button
+								className="secondary toast-action"
+								type="button"
+								onClick={() => expandToast(one.id)}
+							>
+								{t("Show all")}
+							</button>
+						) : null}
+					</span>
 					{one.action ? (
 						<button
 							type="button"

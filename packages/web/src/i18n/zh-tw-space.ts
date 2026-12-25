@@ -277,5 +277,6 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"Leave it as it is": "先不要改",
 	"Changed: {text}": "改好了：{text}",
 	"{count} more characters": "還有 {count} 個字",
+	"Remove invisible characters before saving.": "請先移除看不見的字元再儲存。",
 	empty: "空的",
 };

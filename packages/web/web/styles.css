@@ -1147,6 +1147,13 @@ button.yolo-action:hover:not(:disabled) {
 	animation: toast-in var(--dur-slow) var(--ease-spring) both;
 }
 
+.toast > span {
+	max-height: 45vh;
+	overflow: auto;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
 .toast[data-tone="danger"] {
 	border-color: var(--danger);
 }
