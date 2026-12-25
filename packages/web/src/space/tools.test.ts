@@ -135,8 +135,10 @@ describeDb("what knights do in the Spaces of their owner", () => {
 		for (const words of [space, "Morning log", old, "bp", "all_bp", "sys"])
 			expect(text).toContain(words);
 		expect(text).toContain('"archived":true');
+		// The ids are random, and one can hold the digits of the record's value.
+		const rest = text.replaceAll(space, "").replaceAll(old, "");
 		for (const words of [his, "Somebody's", WORD, "171"])
-			expect(text).not.toContain(words);
+			expect(rest).not.toContain(words);
 	});
 
 	test("a kind, a query and a watch's numbers are read, the newest hundred at most", async () => {
