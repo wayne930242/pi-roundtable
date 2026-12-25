@@ -272,4 +272,21 @@ describeDb("the owner's guest list", () => {
 		await end(renewed.id);
 		expect((await list(id)).guests?.count).toBe(0);
 	});
+
+	test("two simultaneous invitations cannot exceed the team cap, including lapsed ones", async () => {
+		const id = await seed("Last place");
+		const other = await seed("Another book");
+		const { sql, team } = host;
+		await sql`INSERT INTO web_space_guests(team_id,id,address,canonical,invited_by,lapses_at)
+			SELECT ${team},'guest:'||gen_random_uuid()::text,'user'||i||'@example.test','user'||i||'@example.test',${OWNER},now()
+			FROM generate_series(1,19) i`;
+		const replies = await Promise.all([
+			ask(id, "one@example.test"),
+			ask(other, "two@example.test"),
+		]);
+		expect(replies.map((r) => r.status).sort()).toEqual([200, 409]);
+		const refused = replies.find((r) => r.status !== 200);
+		expect(await refused?.json()).toMatchObject({ code: "full" });
+		expect((await list(id)).guests?.count).toBe(20);
+	});
 });

@@ -43,6 +43,9 @@ test("the guest entry needs a separate host, listener, key and Google client set
 	for (const change of [
 		{ hostname: "app.example.test" },
 		{ hostname: "guest.example.test/path" },
+		{ hostname: "app.example.test." },
+		{ hostname: "app.example.test:8443" },
+		{ hostname: "guest..example.test" },
 		{ listener: "public" },
 		{ keyFile: "session.key" },
 		{ clientId: "" },
