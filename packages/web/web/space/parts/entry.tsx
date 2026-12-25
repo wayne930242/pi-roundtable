@@ -42,7 +42,8 @@ export function EntryPart({ el, title, kinds }: PartView<"Entry">) {
 	const doubt = words.doubt !== undefined && !words.sending;
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
-		if (kind && !archived) void record(space, words, kind.id);
+		if (space.preview) space.done(t("This is a preview. Nothing is recorded."));
+		else if (kind && !archived) void record(space, words, kind.id);
 	};
 	return (
 		<>

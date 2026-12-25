@@ -61,6 +61,8 @@ export class OpenSpace {
 	readonly store = new PageStore();
 	readonly ranges: Ranges;
 	readonly presses: Presses;
+	/** Its owner looks at it as someone else: nothing he does is kept. */
+	readonly preview: boolean = false;
 	view: SpaceView | undefined;
 	/** `waiting` until the first answer; `gone` when it is not there, or not for this person. */
 	state: "waiting" | "ready" | "failed" | "gone" = "waiting";

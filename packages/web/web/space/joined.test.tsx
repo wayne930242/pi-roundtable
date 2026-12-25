@@ -147,14 +147,13 @@ describeDb("a Space from one sentence to its presses", () => {
 		expect(schedule).toMatchObject({ title: "Morning look" });
 		expect(["waiting", "running"]).toContain(schedule?.asked ?? "");
 
-		// A person it is shared with: the server knows of no Space for them yet, and the page that
-		// shows one to somebody else has nothing of this to press.
+		// A person it is shared with opens it, and finds nothing of this to press or to ask for.
 		await host.share(id);
 		const before = [host.asked.length, host.turns().length];
 		for (const who of ["other", "member"]) {
 			const ask = async (path: string, body?: object) =>
 				(await host.request(path, body ? "POST" : "GET", body, who)).status;
-			expect(await ask(`/${id}`)).toBe(404);
+			expect(await ask(`/${id}`)).toBe(200);
 			for (const press of [
 				{ el: "nums" },
 				{ el: "ask_health" },

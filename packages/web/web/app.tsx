@@ -10,6 +10,7 @@ import { initLook } from "./lib/look.ts";
 import { loadBuiltInMessages, setPresentation } from "./lib/messages.ts";
 import { coordinatorHome, steadyWorkspace } from "./lib/primary-chat.ts";
 import { setRouting } from "./lib/router.ts";
+import { sharedHome } from "./lib/shared-spaces.ts";
 import { initSkins } from "./lib/skins.ts";
 
 export function App() {
@@ -29,8 +30,12 @@ export function App() {
 				// With a primary chat the list has its own URL, including when it is the first pane.
 				setRouting(
 					loaded.mountPath,
-					coordinatorHome(loaded) ? "" : loaded.panes[0],
-					steadyWorkspace(loaded),
+					coordinatorHome(loaded)
+						? ""
+						: sharedHome(loaded)
+							? "space"
+							: loaded.panes[0],
+					steadyWorkspace(loaded) || sharedHome(loaded),
 				);
 				setHomeMode(loaded.app?.home === "chats" ? "chats" : "rooms");
 				setPushSubscribe(loaded.push?.subscribe);

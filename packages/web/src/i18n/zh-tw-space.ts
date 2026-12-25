@@ -11,6 +11,9 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"Only you see it": "只有你看得到",
 	"You and {name} see it": "你和{name}看得到",
 	"You and {count} others see it": "你和另外 {count} 個人看得到",
+	"Shared by {name}. You can add an entry.": "{name}分享的，可以記一筆",
+	"Shared with you": "分享給你的",
+	"No Space is shared with you now.": "現在沒有空間分享給你",
 	"{count} left": "還有 {count} 件",
 	"Back to all Spaces": "回到所有空間",
 	Pages: "頁面",
@@ -23,6 +26,42 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"This Space is archived. It takes no entry.": "這個空間已經封存，不能再記。",
 	"What you were writing is still here": "你剛才寫的還在",
 	"Throw away": "丟掉",
+	// What an owner does with a Space as a whole
+	"Who sees it": "誰看得到",
+	"Only you see it now": "現在只有你看得到",
+	"You and {names} see it now": "現在你和{names}看得到",
+	"Choose who may see it, among those who sign in here.":
+		"要給誰看，選一個會登入這裡的人。",
+	"Nobody else can sign in here yet.": "現在還沒有別人能登入這裡。",
+	"They have to sign in to see it. Once you stop it, they see nothing of it.":
+		"他們要登入才看得到。停止以後馬上就看不到。",
+	"Sees it, and can add an entry": "看得到，也能記一筆",
+	"Someone else": "再加一個人",
+	"{name} sees every page and can add an entry, but cannot press any other button or change this Space. Pages you add later are seen too.":
+		"{name}看得到每一頁，也可以記一筆。不能按其他按鈕，也不能改這個空間。以後新加的頁面也看得到。",
+	"Share with {name}": "分享給{name}",
+	"Stop sharing with {name}": "停止分享給{name}",
+	"{name} sees it now": "{name}看得到了",
+	"{name} does not see it any more": "{name}看不到了",
+	"As {name} sees it": "{name}看到的樣子",
+	"Back to mine": "回到我的",
+	"This is a preview. Nothing is recorded.": "這是預覽，不會記下來",
+	"What the Space is called": "空間叫什麼",
+	"A name has at most {count} characters.": "名字最多 {count} 個字。",
+	"Save the name": "存成這個名字",
+	"It is called “{name}” now": "改名叫「{name}」了",
+	"Archived “{name}”": "已封存「{name}」",
+	"Archived “{name}”, and its schedules are paused":
+		"已封存「{name}」，排程也停了",
+	"Archived “{name}”. This still runs by itself: {titles}":
+		"已封存「{name}」。這裡停不了{titles}，它還會照時間跑",
+	"“{name}” is back": "「{name}」放回來了",
+	"“{name}” is back as it was": "「{name}」放回來了，跟原本一樣",
+	"“{name}” is back, and its schedules are still paused":
+		"「{name}」放回來了，排程還停著",
+	"Put “{name}” back": "把「{name}」放回來",
+	"All that is in them is kept. Their schedules are paused, and nobody else sees them.":
+		"內容都留著，排程停著，也沒有分享給誰。",
 	// Parts
 	"This part cannot be shown yet.": "這一塊還不能顯示。",
 	"This part could not be read.": "這一塊讀不到資料",

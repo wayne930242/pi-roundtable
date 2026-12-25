@@ -22,16 +22,23 @@ import {
 } from "./lib/primary-chat.ts";
 import { useRoomsSync } from "./lib/rooms-sync.ts";
 import { useRoute } from "./lib/router.ts";
+import { sharedHome, sharedOnly } from "./lib/shared-spaces.ts";
+import { SHELF } from "./lib/steady-pages.ts";
 import { openCards, tabTitle, useTabUnread } from "./lib/tab-count.ts";
 import { useWorkNavigation } from "./lib/work-return.ts";
 import { PageShell, type ShellProps } from "./page-shell.tsx";
+import type { SharedShell } from "./shared-shell.tsx";
 import type { SteadyShell } from "./steady-shell.tsx";
 
 // The task workspace's shell is a part of its own, read before the first draw where it is used: every other host does without it.
 let Steady: typeof SteadyShell | undefined;
+/** So is the one of a person whom a Space is shared with. */
+let Shared: typeof SharedShell | undefined;
 export async function loadShell(config: ConfigView): Promise<void> {
 	if (steadyWorkspace(config))
 		Steady = (await import("./steady-shell.tsx")).SteadyShell;
+	if (sharedOnly(config))
+		Shared = (await import("./shared-shell.tsx")).SharedShell;
 }
 
 /** The page once its config is in: what it knows of the visit, the shell that draws it, and what lies over every page. */
@@ -99,6 +106,13 @@ export function Console({ config }: { config: ConfigView }) {
 		!gated &&
 		!forbidden &&
 		(coordinator !== undefined || (!listed && !listing.failed));
+	const shared =
+		sharedOnly(config) &&
+		!gated &&
+		!forbidden &&
+		(sharedHome(config) || route.pane === SHELF);
+	// The person names this shell too: another login finds nothing of the one before.
+	const person = useSelector((state) => state.principal?.id);
 	const shell: ShellProps = {
 		config,
 		live,
@@ -113,7 +127,9 @@ export function Console({ config }: { config: ConfigView }) {
 	};
 	return (
 		<LiveContext.Provider value={live}>
-			{!steady ? (
+			{shared && Shared ? (
+				<Shared key={person} {...shell} />
+			) : !steady ? (
 				<PageShell {...shell} />
 			) : work && Steady ? (
 				// The person and their grant name the shell: another login drops every page it kept.

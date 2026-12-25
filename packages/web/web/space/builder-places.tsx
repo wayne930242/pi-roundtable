@@ -1,6 +1,5 @@
 import { type ReactNode, useState } from "react";
 import { Icon } from "../components/icons.tsx";
-import { openMenu } from "../lib/action-menu.ts";
 import { useMedia } from "../lib/media.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { useSpaces } from "../lib/space-live.ts";
@@ -9,7 +8,6 @@ import { TalkBox } from "./builder/box.tsx";
 import { Examples } from "./builder/examples.tsx";
 import { glide } from "./builder/glide.ts";
 import { ArchivedSheet } from "./sheets/archived.tsx";
-import { VersionsSheet } from "./sheets/versions.tsx";
 import { useFollow } from "./space-context.ts";
 
 // Where the Helper comes in. On a host without a Builder, and for a person who is no owner, each
@@ -43,7 +41,7 @@ const Working = () => (
 	</>
 );
 
-/** In the head of a Space: change something of it, and how it looked before. */
+/** In the head of a Space: change something of it. */
 export function AdjustPlace({ space }: { space: string }): ReactNode {
 	const book = useSpaces();
 	return book ? <Adjust book={book} id={space} /> : null;
@@ -51,57 +49,20 @@ export function AdjustPlace({ space }: { space: string }): ReactNode {
 function Adjust({ book, id }: { book: SpacesBook; id: string }) {
 	const { talks, talk, door } = useDoor(book, id);
 	const space = useFollow(book.space(id));
-	const [versions, setVersions] = useState(false);
 	const archived = space.view?.archivedAt != null;
 	// Words written before it was archived are still his to copy or throw away.
 	if (!talks.on || (archived && !talk.held)) return null;
 	return (
-		<>
-			<button {...door} className="secondary space-adjust">
-				{talk.working ? (
-					<Working />
-				) : (
-					<>
-						<Icon name="tool" size={18} />
-						{t("Adjust")}
-					</>
-				)}
-			</button>
-			{archived ? null : (
-				<button
-					type="button"
-					className="icon-button"
-					aria-label={t("More")}
-					aria-haspopup="menu"
-					onClick={(event) => {
-						const source = event.currentTarget;
-						const box = source.getBoundingClientRect();
-						openMenu({
-							title: space.view?.name ?? "",
-							items: [
-								{
-									id: "versions",
-									label: t("How it looked before"),
-									icon: "reset",
-									run: () => setVersions(true),
-								},
-							],
-							at: { x: box.right, y: box.bottom },
-							via: "key",
-							source,
-						});
-					}}
-				>
-					<Icon name="more" />
-				</button>
+		<button {...door} className="secondary space-adjust">
+			{talk.working ? (
+				<Working />
+			) : (
+				<>
+					<Icon name="tool" size={18} />
+					{t("Adjust")}
+				</>
 			)}
-			<VersionsSheet
-				book={book}
-				space={space}
-				open={versions}
-				onClose={() => setVersions(false)}
-			/>
-		</>
+		</button>
 	);
 }
 

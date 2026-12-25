@@ -17,8 +17,8 @@ export interface SpacePageHost {
 	/** The id of the Space. */
 	id: string;
 	owner: string;
-	/** Asks what the page asks, by the page's own path: `api/spaces…`. */
-	answer(path: string, init?: RequestInit): Promise<Response>;
+	/** Asks what the page asks, by the page's own path: `api/spaces…`; as the owner, or as `member`. */
+	answer(path: string, init?: RequestInit, who?: string): Promise<Response>;
 	stop(): Promise<void>;
 }
 
@@ -30,15 +30,17 @@ export async function spacePageHost(): Promise<SpacePageHost> {
 	const id = await seedSpace(host.sql, { ...whose, defs: [health] });
 	await seedRecords(host.sql, { ...whose, space: id }, sampleRecords(health));
 	await seedSources(host.sql, whose, healthHost.sources ?? {});
+	// Whoever signed in once can be shared with.
+	await host.config("member");
 	return {
 		id,
 		owner: OWNER,
-		answer: (path, init) =>
+		answer: (path, init, who = "owner") =>
 			host.request(
 				path.slice("api/spaces".length),
 				init?.method,
 				init?.body ? JSON.parse(String(init.body)) : undefined,
-				"owner",
+				who,
 				init?.headers as Record<string, string>,
 			),
 		stop: () => host.stop(),

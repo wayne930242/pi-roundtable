@@ -1,0 +1,153 @@
+/*
+ * Who sees a Space, its name, and the Space as someone else sees it. The page itself is dressed by
+ * `space.css`.
+ */
+
+.space-share ul {
+	margin: 10px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.space-share li {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 52px;
+}
+
+.space-share li > span:not(.space-initial),
+.space-person > span:not(.space-initial) {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	text-align: start;
+}
+
+.space-share small {
+	display: block;
+	color: var(--muted);
+	font-size: 0.8125rem;
+	line-height: 1.4;
+}
+
+.space-share h3 {
+	margin: 18px 0 0;
+	font-size: 1rem;
+}
+
+.space-share li .icon-button {
+	width: var(--touch);
+	height: var(--touch);
+	border: 0;
+	background: none;
+	color: var(--muted);
+}
+
+.space-share :is(li > .secondary, .space-allow button) {
+	min-height: var(--touch);
+}
+
+.space-person {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	width: 100%;
+	min-height: 52px;
+	padding: 4px 0;
+	border: 0;
+	background: none;
+	color: var(--text);
+	font-weight: 400;
+}
+
+.space-person[aria-pressed="true"] {
+	font-weight: 600;
+}
+
+.space-initial {
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: 34px;
+	height: 34px;
+	border: 1.5px solid var(--gold, var(--accent));
+	border-radius: 50%;
+	font-size: 0.8125rem;
+	font-weight: 600;
+}
+
+.space-allow {
+	margin-top: 12px;
+	padding: 14px 15px;
+	border-radius: 14px;
+	background: var(--surface-2);
+}
+
+.space-allow p {
+	margin: 0 0 12px;
+	line-height: 1.6;
+}
+
+.space-allow button {
+	width: 100%;
+}
+
+.space-rename {
+	display: grid;
+	gap: 14px;
+}
+
+.space-rename label {
+	display: grid;
+	gap: 6px;
+}
+
+.space-rename :is(input, button) {
+	min-height: var(--touch);
+}
+
+.space-seen {
+	margin-top: calc(12px + var(--safe-top));
+}
+
+/* The strip keeps clear of the screen's edge, so the head below it need not. */
+[data-steady] .space-seen + .space-head {
+	padding-top: 6px;
+}
+
+.space-seen > svg {
+	flex: none;
+	color: var(--space-fill);
+}
+
+.space-seen button {
+	min-height: var(--touch);
+}
+
+.space-put-away li {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 52px;
+}
+
+.space-put-away a {
+	flex: 1;
+	min-width: 0;
+}
+
+.space-put-away button {
+	flex: none;
+	min-height: var(--touch);
+}
+
+.space-theirs {
+	margin: 0;
+	padding: 6px 22px 8px;
+	font-size: 1.0625rem;
+}
+
+[data-steady="wide"] .space-theirs {
+	padding-inline: 30px;
+}

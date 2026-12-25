@@ -5,6 +5,7 @@ import type { IconName } from "../components/icons.tsx";
 import { PANE_ICONS, PANE_LABELS } from "../pages/more.tsx";
 import { translate as t } from "./messages.ts";
 import { GATE_ROUTES } from "./page-routes.ts";
+import { sharedOnly } from "./shared-spaces.ts";
 
 /** The pages this host offers a person, in the order the navigation lists them. */
 export function useNavItems(
@@ -37,7 +38,10 @@ export function useNavItems(
 					]
 				: []),
 		];
+		// Someone a Space is shared with has the place beside his own first page.
+		if (sharedOnly(config))
+			all.splice(1, 0, { pane: "space", label: t("Spaces"), icon: "space" });
 		// While a step is owed only the person's own pages are offered.
 		return gated ? all.filter((item) => GATE_ROUTES.has(item.pane)) : all;
-	}, [config.panes, config.pages, hasApp, gated]);
+	}, [config, hasApp, gated]);
 }

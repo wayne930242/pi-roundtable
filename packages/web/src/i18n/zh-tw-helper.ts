@@ -141,6 +141,4 @@ export const ZH_TW_HELPER: Readonly<Record<string, string>> = {
 	"That version does not open any more.": "那一版已經打不開了。",
 	"This list could not be read.": "讀不到這張清單。",
 	"Archived Spaces": "封存的空間",
-	"All that is in them is kept. Nothing more can be recorded.":
-		"內容都留著，不能再記新的。",
 };

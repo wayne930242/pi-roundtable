@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../components/icons.tsx";
 import { Failure } from "../components/states.tsx";
 import { panelId, Tabs, tabId } from "../components/tabs.tsx";
@@ -10,13 +10,16 @@ import { reducedMotion } from "../lib/motion.ts";
 import { useInView } from "../lib/pane.ts";
 import { hrefFor } from "../lib/router.ts";
 import { useSpaces } from "../lib/space-live.ts";
+import { bringBack } from "./acts.ts";
 import type { SpacesBook } from "./book.ts";
 import { WithHelper } from "./builder/panel.tsx";
 import { AdjustPlace } from "./builder-places.tsx";
-import { seenBy } from "./cover.tsx";
+import { seenBy, sharedBy } from "./cover.tsx";
 import { HeldStrip, LeftStrip } from "./left-strip.tsx";
 import type { OpenSpace } from "./open-space.ts";
+import { OwnerMenu } from "./owner-menu.tsx";
 import { PageBody } from "./page-body.tsx";
+import { AsSeen } from "./shared.tsx";
 import { OpenSpaceContext, useFollow } from "./space-context.ts";
 import { installSpaceStyle } from "./style.ts";
 
@@ -27,22 +30,37 @@ export function SpaceView({ id }: { id: string }) {
 	return (
 		<WithHelper key={id} at={id}>
 			<div className="space-room">
-				{book ? (
-					<Opened book={book} space={book.space(id)} />
-				) : (
-					<Head name="" />
-				)}
+				{book ? <Room book={book} space={book.space(id)} /> : <Head name="" />}
 			</div>
 		</WithHelper>
+	);
+}
+
+/** His Space, or for a while what someone he shares it with sees. */
+function Room({ book, space }: { book: SpacesBook; space: OpenSpace }) {
+	const [person, setPerson] = useState<string>();
+	if (person === undefined)
+		return <Opened book={book} space={space} onLook={setPerson} />;
+	return (
+		<AsSeen
+			book={book}
+			space={space}
+			person={person}
+			onBack={() => setPerson(undefined)}
+		>
+			{(seen) => <Opened book={book} space={seen} />}
+		</AsSeen>
 	);
 }
 
 function Head({
 	name,
 	space,
+	menu,
 }: {
 	name: string;
 	space?: OpenSpace | undefined;
+	menu?: ReactNode;
 }) {
 	const view = space?.view;
 	return (
@@ -62,16 +80,25 @@ function Head({
 							name={view.by || view.people.length ? "people" : "lock"}
 							size={14}
 						/>
-						<span>{seenBy(view)}</span>
+						<span>{view.by ? sharedBy(view, view.by) : seenBy(view)}</span>
 					</p>
 				) : null}
 			</div>
 			{space?.owner ? <AdjustPlace space={space.id} /> : null}
+			{menu}
 		</header>
 	);
 }
 
-function Opened({ book, space }: { book: SpacesBook; space: OpenSpace }) {
+function Opened({
+	book,
+	space,
+	onLook,
+}: {
+	book: SpacesBook;
+	space: OpenSpace;
+	onLook?(name: string): void;
+}) {
 	useFollow(space);
 	useInView(() => {
 		book.arrive(space.id);
@@ -118,15 +145,23 @@ function Opened({ book, space }: { book: SpacesBook; space: OpenSpace }) {
 		);
 	return (
 		<OpenSpaceContext.Provider value={space}>
-			<Head name={name} space={space} />
-			<Pages space={space} />
+			<Head
+				name={name}
+				space={space}
+				menu={
+					onLook && space.owner ? (
+						<OwnerMenu book={book} space={space} onLook={onLook} />
+					) : null
+				}
+			/>
+			<Pages book={book} space={space} />
 		</OpenSpaceContext.Provider>
 	);
 }
 
 const SHIFT = 28;
 
-function Pages({ space }: { space: OpenSpace }) {
+function Pages({ book, space }: { book: SpacesBook; space: OpenSpace }) {
 	const { page, view } = space;
 	const scroll = useRef<HTMLDivElement>(null);
 	const pages = view?.def.pages ?? [];
@@ -175,7 +210,7 @@ function Pages({ space }: { space: OpenSpace }) {
 				tabs={pages.map(({ id, name }) => ({ value: id, label: name }))}
 				onChange={(id) => space.turn(id)}
 			/>
-			<Notices space={space} />
+			<Notices book={book} space={space} />
 			<div
 				ref={scroll}
 				className="steady-body space-scroll"
@@ -189,7 +224,7 @@ function Pages({ space }: { space: OpenSpace }) {
 	);
 }
 
-function Notices({ space }: { space: OpenSpace }) {
+function Notices({ book, space }: { book: SpacesBook; space: OpenSpace }) {
 	const { timeZone } = useConfig();
 	const { view, away, readAt } = space;
 	return (
@@ -209,9 +244,18 @@ function Notices({ space }: { space: OpenSpace }) {
 				</p>
 			) : null}
 			{view?.archivedAt ? (
-				<p className="space-strip">
-					{t("This Space is archived. It takes no entry.")}
-				</p>
+				<div className="space-strip">
+					<p>{t("This Space is archived. It takes no entry.")}</p>
+					{space.owner ? (
+						<button
+							type="button"
+							className="secondary"
+							onClick={() => void bringBack(book, view)}
+						>
+							{t("Put it back")}
+						</button>
+					) : null}
+				</div>
 			) : null}
 			<LeftStrip space={space} />
 		</>

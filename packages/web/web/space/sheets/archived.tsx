@@ -3,6 +3,7 @@ import { Icon } from "../../components/icons.tsx";
 import { Sheet } from "../../components/sheet.tsx";
 import { translate as t } from "../../lib/messages.ts";
 import { hrefFor } from "../../lib/router.ts";
+import { bringBack } from "../acts.ts";
 import type { SpacesBook } from "../book.ts";
 import { useRead } from "./read.ts";
 import { Unread } from "./unread.tsx";
@@ -26,7 +27,9 @@ export function ArchivedSheet({
 	return (
 		<Sheet open={open} title={t("Archived Spaces")} onClose={onClose}>
 			<p className="space-small">
-				{t("All that is in them is kept. Nothing more can be recorded.")}
+				{t(
+					"All that is in them is kept. Their schedules are paused, and nobody else sees them.",
+				)}
 			</p>
 			{answer ? (
 				<ul className="space-put-away">
@@ -36,6 +39,17 @@ export function ArchivedSheet({
 								<span>{name}</span>
 								<Icon name="chevron" size={18} />
 							</a>
+							<button
+								type="button"
+								className="secondary"
+								aria-label={t("Put “{name}” back", { name })}
+								onClick={() => {
+									onClose();
+									void bringBack(book, { id, name });
+								}}
+							>
+								{t("Put it back")}
+							</button>
 						</li>
 					))}
 				</ul>

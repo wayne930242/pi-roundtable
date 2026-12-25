@@ -1,4 +1,5 @@
-import type { SpaceCard, SpaceCover } from "../../src/api-types.ts";
+import type { SpaceCard, SpaceCover, SpaceView } from "../../src/api-types.ts";
+import { partsOf } from "../../src/space/parts.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 
 const LINE = {
@@ -78,3 +79,11 @@ export function seenBy({
 		? t("You and {name} see it", { name: one })
 		: t("You and {count} others see it", { count: people.length });
 }
+
+/** Whose it is, and that he can add to it where a page has a form for that. */
+export const sharedBy = ({ def }: SpaceView, name: string): string =>
+	partsOf(def, "Entry").length || partsOf(def, "Custom").some(adds)
+		? t("Shared by {name}. You can add an entry.", { name })
+		: t("Shared by {name}", { name });
+const adds = ({ props }: { props: { adds?: readonly string[] } }): boolean =>
+	Boolean(props.adds?.length);
