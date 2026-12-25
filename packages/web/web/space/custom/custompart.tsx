@@ -94,7 +94,7 @@ export default function CustomPart(view: CustomView) {
 function Tried({ view, can }: { view: CustomView; can: Can }) {
 	const { trial } = bridge;
 	useSyncExternalStore(trial.subscribe, () => trial.revision);
-	useEffect(() => bridge.trial.start(), []);
+	useEffect(() => bridge.trial.start(view.space.guest), [view.space.guest]);
 	const { answer, tries, busy } = trial;
 	const { height } = view;
 	if (!answer)

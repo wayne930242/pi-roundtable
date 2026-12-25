@@ -179,7 +179,10 @@ describeDb("the separate guest listener", () => {
 				for (const method of rule.methods === "*"
 					? ["GET", "POST", "DELETE", "PUT", "PATCH"]
 					: rule.methods) {
-					const response = await call(path, method, { cookie });
+					const response = await call(path, method, {
+						cookie,
+						"x-space-guest": active.person,
+					});
 					const allowed =
 						SPACE_RULES.includes(rule) &&
 						rule.who === "V" &&
@@ -206,7 +209,12 @@ describeDb("the separate guest listener", () => {
 		const { person, cookie } = await session(space, "reader");
 		const other = await session(space, "second");
 		const ask = (path: string, method = "GET", body?: string) =>
-			call(`/api/spaces/${space}${path}`, method, { cookie }, body);
+			call(
+				`/api/spaces/${space}${path}`,
+				method,
+				{ cookie, "x-space-guest": person },
+				body,
+			);
 		const body = JSON.stringify(
 			entry({ pot: POTS[0], litres: 3, note: "Mint" }, "water"),
 		);
@@ -227,7 +235,7 @@ describeDb("the separate guest listener", () => {
 				await call(
 					`/api/spaces/${space}/records`,
 					"POST",
-					{ cookie: other.cookie },
+					{ cookie: other.cookie, "x-space-guest": other.person },
 					body,
 				)
 			).status,
@@ -262,7 +270,10 @@ describeDb("the separate guest listener", () => {
 		expect(await frame.text()).toBe(expected.body);
 		expect(Object.fromEntries(frame.headers)).toEqual(expected.headers);
 		const start = (await (
-			await call("/api/spaces/frame-test", "POST", { cookie })
+			await call("/api/spaces/frame-test", "POST", {
+				cookie,
+				"x-space-guest": person,
+			})
 		).json()) as TrialStart;
 		const trial = `/api/spaces/frame-test/${start.test}`;
 		const url = `${trial}/${start.rounds[0]?.control}`;
@@ -272,7 +283,9 @@ describeDb("the separate guest listener", () => {
 		).toBe(200);
 		expect((await call(`${url}/arrived`)).status).toBe(404);
 		expect(
-			await (await call(trial, "DELETE", { cookie })).json(),
+			await (
+				await call(trial, "DELETE", { cookie, "x-space-guest": person })
+			).json(),
 		).toMatchObject({
 			rounds: [{ control: true }, { control: false }, { control: false }],
 		});
@@ -325,7 +338,7 @@ describeDb("the separate guest listener", () => {
 				pending = call(
 					`/api/spaces/${id}/records`,
 					"POST",
-					{ cookie },
+					{ cookie, "x-space-guest": person },
 					JSON.stringify(act),
 				);
 				await until(
@@ -453,7 +466,10 @@ describeDb("the separate guest listener", () => {
 			expect(
 				(await call("/auth/logout", "POST", { cookie, origin: "null" })).status,
 			).toBe(404);
-			expect((await call("/auth/logout", "POST", { cookie })).status).toBe(200);
+			expect(
+				(await call("/auth/logout", "POST", { cookie, "x-space-guest": me.id }))
+					.status,
+			).toBe(200);
 			expect((await call("/api/me", "GET", { cookie })).status).toBe(401);
 			expect(
 				(await call("/api/me", "GET", { cookie: secondCookie })).status,
@@ -496,7 +512,10 @@ describeDb("the separate guest listener", () => {
 							(await call(path, method, { cookie: current, origin: "null" }))
 								.status,
 						).toBe(404);
-					const result = await call(path, method, { cookie: current });
+					const result = await call(path, method, {
+						cookie: current,
+						...(method !== "GET" && { "x-space-guest": me.id }),
+					});
 					expect([method, path, result.status]).toEqual([
 						method,
 						path,

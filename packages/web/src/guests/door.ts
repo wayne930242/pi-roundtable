@@ -149,9 +149,6 @@ export function guestListener({
 					expiresAt,
 					...presentation,
 				} satisfies GuestMe);
-			case "page":
-			case "asset":
-				return asset(path);
 			case "logout": {
 				await desk.logout(seat);
 				const response = json({ signedOut: true });
@@ -219,7 +216,16 @@ export function guestListener({
 		const seat = await limits.database.run(() => desk.session(hash, consume));
 		if (seat instanceof Response) return seat;
 		if ("code" in seat) return absent(seat);
+		// Static files need a session, but never occupy this reader's two work slots.
+		if (route.kind === "asset" || route.kind === "page") return asset(path);
 		const write = method !== "GET";
+		// Another tab may have changed the cookie since these words were typed. The
+		// page can only narrow the session's rights, never choose a different seat.
+		const named = headers.get("x-space-guest");
+		const read =
+			route.kind === "shelf" || route.kind === "view" || route.kind === "data";
+		if ((write || (read && named !== null)) && named !== seat.id)
+			return signedOut({ code: "signed_out" });
 		// Return admission to the caller: neither the guest queue nor a slow upload
 		// may hold a request or database slot. Only two admissions per guest.
 		return () =>

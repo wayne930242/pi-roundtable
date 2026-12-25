@@ -9,9 +9,11 @@ export class Trial {
 	answer: FrameTrial | undefined;
 	busy = false;
 	tries = 0;
-	constructor(private readonly ask: () => Promise<FrameTrial>) {}
+	#guest: string | undefined;
+	constructor(private readonly ask: (guest?: string) => Promise<FrameTrial>) {}
 
-	start(): void {
+	start(guest?: string): void {
+		this.#guest = guest;
 		if (!this.tries) void this.again();
 	}
 	async again(): Promise<void> {
@@ -19,7 +21,7 @@ export class Trial {
 		this.busy = true;
 		this.tries += 1;
 		this.#emit();
-		this.answer = await this.ask();
+		this.answer = await this.ask(this.#guest);
 		this.busy = false;
 		this.#emit();
 	}

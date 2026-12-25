@@ -68,6 +68,7 @@ function door(serve: GuestDesk["serve"] = async () => new Response()) {
 				host: options.hostname,
 				origin,
 				cookie: pending ?? `${GUEST_COOKIE}=${token}`,
+				...(body && { "x-space-guest": token === reader ? "one" : "two" }),
 				"cf-connecting-ip": "192.0.2.1",
 			},
 			body,
