@@ -123,13 +123,12 @@ export function watchPage(
 					said: "the part does not open",
 				}),
 			),
-			...[...document.querySelectorAll('[data-part="Custom"]')].flatMap(
-				(node): PageFault[] =>
-					node.querySelector(".space-custom-shut") && !ready.has(elOf(node))
-						? [{ check: "slow", said: "the browser held no frame" }]
-						: [],
-			),
 		],
+		shut: () =>
+			[...document.querySelectorAll('[data-part="Custom"]')].some(
+				(node) =>
+					node.querySelector(".space-custom-shut") && !ready.has(elOf(node)),
+			),
 		acts: () => server.acts,
 		refused: () => server.refused,
 		...controls,

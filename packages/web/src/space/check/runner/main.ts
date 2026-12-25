@@ -29,7 +29,11 @@ const VIEWS: View[] = WIDTHS.flatMap((width) =>
 );
 
 /** A stop between two pages: there is no time for another one. */
-class OutOfTime extends Error {}
+class OutOfTime extends Error {
+	constructor() {
+		super("the check was not through in its time");
+	}
+}
 
 async function checkAll(job: CheckJob, dir: string): Promise<CheckReport> {
 	const began = Date.now();
@@ -60,6 +64,8 @@ async function checkAll(job: CheckJob, dir: string): Promise<CheckReport> {
 					check: "slow",
 					said: `${late} did not stand after ${OPEN_MS / 1000} seconds`,
 				});
+			else if (await tab.ask("shut"))
+				throw new Error("the browser held no frame, so no part was tried");
 			else await work(tab);
 			if (await tab.stands()) await findings.take(tab);
 		});
@@ -108,15 +114,8 @@ async function checkAll(job: CheckJob, dir: string): Promise<CheckReport> {
 				await open(view, (tab) => pressControls(tab, findings));
 			}
 	} catch (error) {
-		if (!(error instanceof OutOfTime)) throw error;
-		// Not everything was tried, so this is no pass.
-		if (!findings.all.length)
-			findings.all.push({
-				check: "slow",
-				page: job.space.page,
-				...VIEWS[0],
-				said: `the check of the page was not through after ${Math.round(job.budgetMs / 1000)} seconds`,
-			} as (typeof findings.all)[number]);
+		// Not everything was tried, so without a failure this is no answer.
+		if (!(error instanceof OutOfTime) || !findings.all.length) throw error;
 	}
 	async function tryPart(tab: Tab, el: string, steps: CheckStep[]) {
 		await findings.during(tab, el, async () => {

@@ -20,6 +20,7 @@ import { type ConsolePresentation, message } from "./features.ts";
 import type { Gate } from "./gate.ts";
 import { json } from "./http.ts";
 import type { PageLook } from "./page-colors.ts";
+import { PAGE_HEADERS, SECURITY_HEADERS } from "./page-headers.ts";
 import {
 	defaultDescription,
 	type PageMeta,
@@ -30,6 +31,8 @@ import { hasMarkSvg, isPublicStatic, servePwa } from "./pwa.ts";
 import type { Visitor } from "./visitors.ts";
 import { viewerOf } from "./web-app.ts";
 import type { WebhookRoutes } from "./webhooks/mount.ts";
+
+export { PAGE_HEADERS };
 
 const encoder = new TextEncoder();
 /** Changes closer together than this reach the page as one event. */
@@ -44,21 +47,9 @@ const READ_METHODS = new Set(["GET", "HEAD"]);
 /** `sec-fetch-dest` of a request whose answer would stand inside another document. */
 const INSIDE = new Set(["iframe", "frame", "embed", "object"]);
 
-const SECURITY_HEADERS = {
-	"x-content-type-options": "nosniff",
-	"referrer-policy": "same-origin",
-};
 /** Where a frame of the test of frames arrives, and its number (`space/frame/trial.ts`). */
 const ARRIVED =
 	/^api\/spaces\/frame-test\/[0-9a-f-]{36}\/([0-9a-f-]{36})\/arrived$/;
-
-/** What the page itself is served with; its policy also decides where a frame on it may go. */
-export const PAGE_HEADERS = {
-	"content-type": "text/html;charset=utf-8",
-	"cache-control": "no-cache",
-	"content-security-policy":
-		"default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
-};
 
 export interface ConsoleServerOptions {
 	/** The path the console is served under, without a trailing slash: `/console`. */

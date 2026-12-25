@@ -126,6 +126,8 @@ export interface CheckPage {
 	waiting(): string;
 	/** Whatever went wrong so far, since the page was opened. */
 	faults(): PageFault[];
+	/** This browser was found to hold no frame, so no part was tried. */
+	shut(): boolean;
 	/** All that was recorded, in its order, and what was refused. */
 	acts(): CheckAct[];
 	refused(): string[];

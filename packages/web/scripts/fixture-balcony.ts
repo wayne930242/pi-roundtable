@@ -1,3 +1,4 @@
+import type { CheckStep } from "../src/space/check/types.ts";
 import { hashOfCode } from "../src/space/code.ts";
 import type { FrameCode } from "../src/space/frame/document.ts";
 import type { SpaceDef } from "../src/space/types.ts";
@@ -89,6 +90,22 @@ space.on("data", draw);
 draw();`;
 
 export const balconyCode: FrameCode = { html, css, js };
+
+/** What a test of that code does, as the Builder writes one. */
+export const balconySteps: CheckStep[] = [
+	{ press: { role: "button", name: "羅勒" } },
+	{ see: "羅勒：上次" },
+	{ type: "早上澆的", into: { role: "textbox", name: "備註" } },
+	{ press: { role: "button", name: "澆 1 公升" } },
+	{
+		recorded: {
+			kind: "water",
+			vals: { pot: "羅勒", litres: 1, note: "早上澆的" },
+		},
+	},
+	{ press: { role: "button", name: "其實是兩倍" } },
+	{ recorded: { kind: "water", vals: { litres: 2 } } },
+];
 
 /** The same Space with other code in its part. */
 export const balconyWith = (code: FrameCode): SpaceDef => ({

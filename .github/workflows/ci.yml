@@ -79,6 +79,7 @@ jobs:
           [[ "$(id -u)" != 0 ]]
           bun test src/space/frame/frame.docker.test.ts
           bun test src/space/custom-page.docker.test.ts
+          bun test src/space/check/check.docker.test.ts
       - name: Pack every workspace without requiring unpublished packages on npm
         run: bun scripts/preflight-release.ts "v$(node -p 'require("./package.json").version')" --local
       - name: Scan the built bundles too
