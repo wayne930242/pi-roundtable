@@ -40,6 +40,7 @@ export function ShareSheet({
 	const [sheet, setSheet] = useState<Awaited<
 		ReturnType<typeof invitations>
 	> | null>();
+	const [retried, setRetried] = useState(false);
 	const needed = open && !!answer?.guests && sheet === undefined;
 	useEffect(() => {
 		if (!needed) return;
@@ -121,8 +122,8 @@ export function ShareSheet({
 	const title = names.length
 		? t("You and {names} see it now", { names: listed(names) })
 		: t("Only you see it now");
-	if (answer?.guests)
-		return sheet ? (
+	if (answer?.guests && sheet)
+		return (
 			<sheet.Invitations
 				book={book}
 				space={space}
@@ -136,16 +137,12 @@ export function ShareSheet({
 				others={remaining}
 				again={again}
 			/>
-		) : (
-			<Sheet open={open} title={title} onClose={onClose}>
-				<Unread failed={sheet === null} again={() => setSheet(undefined)} />
-			</Sheet>
 		);
 	return (
 		<Sheet open={open} title={title} onClose={onClose}>
 			{answer ? (
 				<div className="space-sharing">
-					{answer.people.length ? (
+					{answer.guests ? null : answer.people.length ? (
 						<p className="space-small">
 							{grants.length
 								? t(
@@ -158,6 +155,34 @@ export function ShareSheet({
 					)}
 					{grants.length ? <ul>{principals}</ul> : null}
 					{remaining}
+					{answer.guests ? (
+						<>
+							<h3>{t("People already invited")}</h3>
+							<Unread
+								failed={sheet === null}
+								again={() => {
+									setRetried(true);
+									setSheet(undefined);
+								}}
+							/>
+							{sheet === null && retried ? (
+								<>
+									<p className="space-small">
+										{t(
+											"If the app was updated, reload the page. Copy any unsaved text first.",
+										)}
+									</p>
+									<button
+										type="button"
+										className="secondary"
+										onClick={() => location.reload()}
+									>
+										{t("Reload")}
+									</button>
+								</>
+							) : null}
+						</>
+					) : null}
 				</div>
 			) : (
 				<Unread failed={failed} again={again} />
