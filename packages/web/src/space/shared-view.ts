@@ -1,6 +1,7 @@
-import type { SpaceRecord, SpaceSchedule } from "./api-types.ts";
+import type { SpaceSchedule } from "./api-types.ts";
 import { isPart, OPENS, placed } from "./parts.ts";
 import { holds, keyOf, reachOf } from "./reach.ts";
+import { sharedEntry } from "./shared-entry.ts";
 import type {
 	El,
 	Field,
@@ -21,7 +22,7 @@ import type {
 export interface SharedView {
 	def: SpaceDef;
 	offers: ReadonlySet<Id>;
-	entry(record: SpaceRecord): SpaceRecord;
+	entry: ReturnType<typeof sharedEntry>;
 	/** Top-level parts reserved for the owner, by page. */
 	alone: ReadonlyMap<Id, readonly Id[]>;
 	/** An answer with what is drawn of it. */
@@ -67,10 +68,11 @@ function work(def: SpaceDef): SharedView {
 		if (isPart("Custom")(el))
 			for (const kind of el.props.adds ?? []) offers.add(kind);
 	}
+	const shown = def.kinds.flatMap((kind) => kindOf(kind, offers, kinds) ?? []);
 	return {
 		def: {
 			v: def.v,
-			kinds: def.kinds.flatMap((kind) => kindOf(kind, offers, kinds) ?? []),
+			kinds: shown,
 			queries: Object.fromEntries(
 				Object.entries(def.queries).flatMap(([id, query]) =>
 					drawn.has(id) ? [[id, queryOf(query)]] : [],
@@ -79,17 +81,7 @@ function work(def: SpaceDef): SharedView {
 			pages,
 		},
 		offers,
-		entry: ({ id, kind, at, when, version, vals, flag }) => ({
-			id,
-			kind,
-			at,
-			when,
-			version,
-			vals: offers.has(kind) ? vals : {},
-			value: null,
-			text: "",
-			...(flag && kinds.flags.has(kind) && { flag }),
-		}),
+		entry: sharedEntry(shown, offers, kinds.flags),
 		alone: new Map(
 			def.pages.map((page, at) => [page.id, aloneOn(page, pages[at])]),
 		),
@@ -409,7 +401,8 @@ function kindOf(
 	return {
 		id,
 		name: offered || named.kinds.has(id) ? name : "",
-		show: whole ? show : "",
+		// Checked definitions can name only live fields in show. An offered form has all of them.
+		show: whole || offered ? show : "",
 		// What a record is marked for stays on the server, which marks it.
 		...(flag &&
 			named.flags.has(id) && { flag: { label: flag.label, any: [] } }),

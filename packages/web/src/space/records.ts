@@ -83,7 +83,10 @@ export class RecordStore {
 			}
 			if (space.right === "shared") {
 				const { def } = await this.definitions.live(tx, space);
-				before.record = sharedView(def).entry(before.record);
+				before.record = sharedView(def).entry(
+					before.record,
+					this.telling.words,
+				);
 			}
 			await this.access.check(tx);
 			return { saved: before, again: true };
@@ -116,7 +119,7 @@ export class RecordStore {
 			WHERE team_id = ${this.access.team} AND id = ${space.id} RETURNING rev::text`;
 		const record = this.#told(space, kindOf(def, row.kind), row);
 		return {
-			record: shown?.entry(record) ?? record,
+			record: shown?.entry(record, this.telling.words) ?? record,
 			rev: revFor({ right: space.right, rev: Number(rev) }),
 		};
 	}

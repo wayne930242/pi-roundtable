@@ -303,7 +303,7 @@ export class OpenSpace {
 	}
 	async #askAgain(words: Words): Promise<void> {
 		const saved = await words.askAgain();
-		if (saved) this.added(saved, t("It was saved, and only once."));
+		if (saved) this.added(saved, true);
 	}
 	/** All words of this Space: those typed since the page loaded, and those the device kept. */
 	#kept() {
@@ -373,7 +373,11 @@ export class OpenSpace {
 	}
 
 	/** Tells of a new record, with the way back for the one who may take it. */
-	added(record: SpaceRecord, said: string): void {
+	added(record: SpaceRecord, again: boolean): void {
+		const once = t("It was saved, and only once.");
+		const said = again
+			? [once, !this.owner && record.text].filter(Boolean).join(" ")
+			: t("Recorded {text}", { text: record.text });
 		this.#say(
 			said,
 			this.owner
