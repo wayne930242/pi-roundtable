@@ -207,7 +207,9 @@ test("a filter the owner alone can set is named for the part, not disclosed to r
 	page.side = [];
 	expect(sharedView(def).def.pages[0]?.els.table?.props.where).toBeUndefined();
 	const said = readTexts("Log", { el: table, def }, undefined, {}, (s) => s);
-	expect(said.join()).toContain("多少水");
+	const field = def.kinds[0]?.fields.find(({ id }) => id === "litres");
+	if (!field) throw new Error("no litres");
+	expect(said.join()).toContain(field.name);
 });
 
 test("when only the filter changes, name the fields involved", () => {
