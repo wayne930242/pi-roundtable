@@ -161,6 +161,15 @@ test("no new disclosure for fewer rows or another name for the same reading", as
 	}
 });
 
+test("a last value already sent for every row is not more", async () => {
+	const live = before(),
+		next = before();
+	added(live, { from: "diary", pick: "rows", limit: 8 });
+	added(next, { from: "diary", pick: "last" });
+	const plan = await draw(live, next);
+	expect(lines(plan)).toEqual(lines(plan, []));
+});
+
 test("one sentence names the source, series, measure and the kind behind an onDays condition", async () => {
 	const live = before(),
 		next = before();
