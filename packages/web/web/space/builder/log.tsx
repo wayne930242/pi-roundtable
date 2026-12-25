@@ -3,8 +3,8 @@ import type { TalkTurn } from "../../../src/api-types.ts";
 import { Icon } from "../../components/icons.tsx";
 import { Failure } from "../../components/states.tsx";
 import { translate as t } from "../../lib/messages.ts";
-import { reducedMotion } from "../../lib/motion.ts";
 import type { SpacesBook } from "../book.ts";
+import { useEnd } from "./end.ts";
 import { Examples } from "./examples.tsx";
 import { PlanView } from "./plan.tsx";
 import type { Talk } from "./talk.ts";
@@ -15,22 +15,11 @@ interface LogProps {
 	onWords(): void;
 }
 
-/** What was said and what came of it. It moves for what he does himself, and never for what arrives. */
+/** What was said and what came of it. It stands at its end, where the newest is, unless he reads further up. */
 export function TalkLog({ book, talk, onWords }: LogProps) {
-	const scroll = useRef<HTMLDivElement>(null);
 	const { turns, state, acted } = talk;
 	const ready = state === "ready" || turns.length > 0;
-	const seen = useRef({ ready: false, acted });
-	useLayoutEffect(() => {
-		const box = scroll.current;
-		const was = seen.current;
-		seen.current = { ready, acted };
-		if (!box || !ready || (was.ready && was.acted === acted)) return;
-		box.scrollTo?.({
-			top: box.scrollHeight,
-			behavior: was.ready && !reducedMotion() ? "smooth" : "instant",
-		});
-	}, [ready, acted]);
+	const { scroll, inside, own } = useEnd(ready, acted);
 	// What is read before the first row pushes the others down; they stay where he sees them.
 	const below = useRef<number>(undefined);
 	const first = turns[0]?.id;
@@ -49,62 +38,69 @@ export function TalkLog({ book, talk, onWords }: LogProps) {
 	// The button he presses here goes once it has done its work, and the keyboard stays in the log.
 	const stay = () => scroll.current?.focus({ preventScroll: true });
 	return (
-		<div ref={scroll} tabIndex={-1} className="steady-body space-log">
-			{talk.earlier ? (
-				<button
-					type="button"
-					className="secondary"
-					onClick={() => {
-						stay();
-						void readEarlier();
-					}}
-				>
-					{t("What was said before")}
-				</button>
-			) : null}
-			{turns.length ? (
-				<ol className="space-turns">
-					{turns.map((turn) => (
-						<li key={turn.id} data-kind={turn.kind}>
-							<Turn book={book} talk={talk} turn={turn} onWords={onWords} />
-						</li>
-					))}
-				</ol>
-			) : state === "ready" ? (
-				<div className="space-turns">
-					<div>
-						<p className="space-will">
-							{talk.space === null
-								? t("Say what you would like.")
-								: t("Say what should be different.")}
-						</p>
-						<p className="space-small">
-							{t("I draw it for you first, and build it once you say yes.")}
-						</p>
-					</div>
-					{talk.space === null ? (
-						<Examples talk={talk} onWords={onWords} />
-					) : null}
-				</div>
-			) : state === "waiting" ? (
-				<div className="space-turns" aria-busy="true">
-					<span className="space-bone" />
-				</div>
-			) : (
-				<div className="space-turns">
-					<Failure message={t("What was said here could not be read.")} />
+		<div
+			ref={scroll}
+			tabIndex={-1}
+			className="steady-body space-log"
+			onClickCapture={own}
+		>
+			<div ref={inside}>
+				{talk.earlier ? (
 					<button
 						type="button"
 						className="secondary"
 						onClick={() => {
 							stay();
-							void talk.load();
+							void readEarlier();
 						}}
 					>
-						{t("Try again")}
+						{t("What was said before")}
 					</button>
-				</div>
-			)}
+				) : null}
+				{turns.length ? (
+					<ol className="space-turns">
+						{turns.map((turn) => (
+							<li key={turn.id} data-kind={turn.kind}>
+								<Turn book={book} talk={talk} turn={turn} onWords={onWords} />
+							</li>
+						))}
+					</ol>
+				) : state === "ready" ? (
+					<div className="space-turns">
+						<div>
+							<p className="space-will">
+								{talk.space === null
+									? t("Say what you would like.")
+									: t("Say what should be different.")}
+							</p>
+							<p className="space-small">
+								{t("I draw it for you first, and build it once you say yes.")}
+							</p>
+						</div>
+						{talk.space === null ? (
+							<Examples talk={talk} onWords={onWords} />
+						) : null}
+					</div>
+				) : state === "waiting" ? (
+					<div className="space-turns" aria-busy="true">
+						<span className="space-bone" />
+					</div>
+				) : (
+					<div className="space-turns">
+						<Failure message={t("What was said here could not be read.")} />
+						<button
+							type="button"
+							className="secondary"
+							onClick={() => {
+								stay();
+								void talk.load();
+							}}
+						>
+							{t("Try again")}
+						</button>
+					</div>
+				)}
+			</div>
 		</div>
 	);
 }
