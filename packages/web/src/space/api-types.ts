@@ -90,7 +90,8 @@ export interface SpaceView {
 	older?: true;
 	/**
 	 * Goes up with every change of the Space or its records; an answer with a lower one is old. It
-	 * stays 0 for someone it is shared with, who is not told that something changed he does not see.
+	 * stays 0 for someone it is shared with. His pages are told to read again whenever something of
+	 * the Space changes, also what he does not see; what that was he is not told.
 	 */
 	rev: number;
 	def: SpaceDef;
