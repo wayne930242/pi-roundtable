@@ -5,6 +5,7 @@ import { whenOf } from "../../src/space/clock.ts";
 import { checkDef } from "../../src/space/definition.ts";
 import { health, healthHost } from "../../src/space/example/health.ts";
 import type { El, Page, SpaceDef } from "../../src/space/types.ts";
+import { loadBuiltInMessages } from "../lib/messages.ts";
 import { type SpaceServer, spaceServer, uuid } from "./space-fixture.ts";
 import { type SpacePageFixture, spacePage } from "./space-page-fixture.tsx";
 
@@ -95,6 +96,38 @@ test("a number worked out from many days, or from none, names no day", async () 
 	await f.show();
 	expect(part("nums")?.textContent).toContain("—");
 	expect(f.find(".space-when")).toBeNull();
+});
+
+test("partial ranges say so until the next update, with or without a refresh control", async () => {
+	const note = "older days are still coming";
+	for (const els of [
+		{ chart },
+		{ chart, nums: numbers("watch") },
+		{
+			chart,
+			ask: {
+				type: "Button",
+				props: { about: "Numbers", label: "Ask" },
+				on: { press: { do: "refresh", source: "watch" } },
+			},
+		},
+	] satisfies Record<string, El>[]) {
+		await open(pageOf(els));
+		await watch({ filling: true });
+		expect(f.page.container.querySelectorAll(".space-copy")).toHaveLength(1);
+		expect(f.text()).toContain(note);
+		await watch({});
+		expect(f.text()).not.toContain(note);
+		await f.reset();
+	}
+	try {
+		await loadBuiltInMessages("zh-TW");
+		await open(pageOf({ chart }));
+		await watch({ filling: true });
+		expect(f.text()).toContain("較早的數字還在補");
+	} finally {
+		await loadBuiltInMessages(undefined);
+	}
 });
 
 test("numbers of a source that cannot be reached say so in their place, once on a page", async () => {
