@@ -3,6 +3,7 @@ export const entryWords = {
 	book: (owner: string) => `${owner}的空間`,
 	sign: (owner: string) => `${owner}分享了東西給你`,
 	invited: "用收到邀請的 Google 帳號登入，就看得到。",
+	restart: "這次登入已失效，請重新登入。",
 	login: "使用 Google 帳號登入",
 	hint: "按了沒有反應的話，用 Safari 或 Chrome 打開",
 	browser: "請換到瀏覽器打開",

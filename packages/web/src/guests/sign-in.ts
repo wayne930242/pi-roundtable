@@ -136,17 +136,19 @@ export class GuestSignIn {
 		return pending;
 	}
 	async callback(request: Request) {
-		const response = await this.#complete(request);
+		const params = new URL(request.url).searchParams;
+		const pending = this.#pending(request, params);
+		const { ownerName, hostname } = this.options;
+		// A newer tab may still need the cookie it put here.
+		if (!pending) return guestPage("restart", ownerName, "", hostname);
+		const response = await this.#complete(request, params, pending);
 		response.headers.append("set-cookie", cookie(PENDING, "", 0));
 		return response;
 	}
-	async #complete(request: Request) {
+	async #complete(request: Request, params: URLSearchParams, pending: Pending) {
 		const { ownerName, hostname, clientId, clientSecret } = this.options;
-		const params = new URL(request.url).searchParams;
-		const pending = this.#pending(request, params);
 		const code = params.get("code");
 		if (
-			!pending ||
 			params.has("error") ||
 			!code ||
 			code.length > 4096 ||

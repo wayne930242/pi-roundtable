@@ -3,7 +3,7 @@ import { escapeHtml } from "../http.ts";
 import { entryWords as w } from "../i18n/zh-tw-guests.ts";
 import { PAGE_HEADERS } from "../page-headers.ts";
 
-export type EntryState = "sign" | "app" | "refused" | "away";
+export type EntryState = "sign" | "restart" | "app" | "refused" | "away";
 export const inApp = (ua: string) =>
 	/(?:\bLine\/|FBAN\/|FBAV\/|Instagram\b|MicroMessenger\/|; wv\)|GSA\/|TikTok\/)/i.test(
 		ua,
@@ -30,8 +30,10 @@ export function guestPage(
 ): Response {
 	const owner = escapeHtml(ownerName);
 	const host = escapeHtml(hostname);
+	const sign = `<h1>${w.sign(owner)}</h1>${state === "restart" ? `<p>${w.restart}</p>` : ""}<p>${w.invited}</p>${button(w.login)}<p class="foot">${w.hint} <b>${host}</b></p>`;
 	const pages = {
-		sign: `<h1>${w.sign(owner)}</h1><p>${w.invited}</p>${button(w.login)}<p class="foot">${w.hint} <b>${host}</b></p>`,
+		sign,
+		restart: sign,
 		app: `<h1>${w.browser}</h1><p>${w.switch}</p><p class="site">${w.paste}<b>${host}</b></p><a class="quiet" href="/login">${w.here}</a>`,
 		refused: `<h1>${w.refused}</h1><p class="account">${escapeHtml(address)}</p><p>${w.retry(owner)}</p>${button(w.another)}`,
 		away: `<h1>${w.away}</h1><p>${w.later}</p><a href="/login">${w.again}</a>`,
@@ -39,7 +41,12 @@ export function guestPage(
 	return new Response(
 		`<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${w.book(owner)}</title><link rel="icon" href="/icons/192.png"><style>${STYLE}</style></head><body><main><span class="book" aria-hidden="true"><b>${w.book(owner)}</b><svg viewBox="0 0 120 80" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M24 74V34L60 12l36 22v40ZM24 43h72M60 43v31"/></svg></span><section>${pages[state]}</section></main></body></html>`,
 		{
-			status: state === "refused" ? 403 : state === "away" ? 503 : 200,
+			status:
+				state === "refused" || state === "restart"
+					? 403
+					: state === "away"
+						? 503
+						: 200,
 			headers: {
 				"content-type": PAGE_HEADERS["content-type"],
 				"content-security-policy": `${PAGE_HEADERS["content-security-policy"]}; script-src 'none'; style-src 'sha256-${hash}'`,
