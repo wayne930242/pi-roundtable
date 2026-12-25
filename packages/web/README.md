@@ -502,9 +502,18 @@ With it, a refresh asks for today and the previous two days first, then fills ga
 Each call gets one inclusive range, `from` through `to`, and has 20 seconds to answer.
 The host looks back 14 days or as far as the longest query that uses the source in the owner's live Spaces, whichever is longer.
 That includes `onDays` conditions and a longer range the owner selects on a chart.
+Without an explicit range, `last` needs 14 days and a query for the newest `n` rows needs at least `n` days, up to 366.
+Other queries without a range need 366 days.
 
 The page shows each batch as it arrives and tells the owner when older days are still missing.
-If a read fails, the host keeps the earlier batches and stops until the next refresh.
+The timestamp is for the newest three days, not the last batch.
+A press during a batch refreshes the newest days as soon as that call ends.
+Numbers from the three days still open to corrections are checked again once those days fall outside that window.
+The host asks again about empty days daily, or weekly for batched days more than seven days old.
+
+If a batch fails, the host keeps the earlier batches and tries half the failed range at the next refresh.
+If a day fails twice on its own, each time after a successful refresh of the newest days, the page marks it unavailable.
+The host continues with older days and retries that day a week later.
 After a restart, opening the Space resumes the work.
 
 ## Guests in shared Spaces
