@@ -1,74 +1,28 @@
 import { describe, expect, test } from "bun:test";
 import {
 	baseOf,
+	type Change,
+	changed,
+	elOf,
+	hello,
+	hereOf,
+	named,
+	pageOf,
+	plan,
 	planOf,
+	press,
+	take,
+	text,
 	thought,
 	wholeAnswer,
 	world,
 } from "../../testing/builder-told.ts";
 import { health } from "../example/health.ts";
 import { reading } from "../fixtures/defs/every-part.ts";
-import type { El, Id, Page, Press, SpaceDef } from "../types.ts";
+import type { El, Id, Press, SpaceDef } from "../types.ts";
 
 /** What is told of a plan before the press, beside its drawing. The words are the server's own. */
 
-type Change = (def: SpaceDef) => void;
-const changed = (def: SpaceDef, ...changes: Change[]): SpaceDef => {
-	const next = structuredClone(def);
-	for (const change of changes) change(next);
-	return next;
-};
-const pageOf = (def: SpaceDef, id: Id): Page => {
-	const page = def.pages.find((page) => page.id === id);
-	if (!page) throw new Error(`no page ${id}`);
-	return page;
-};
-const elOf = (def: SpaceDef, id: Id): El => {
-	const el = def.pages.flatMap(({ els }) => els[id] ?? [])[0];
-	if (!el) throw new Error(`no element ${id}`);
-	return el;
-};
-const text = (words: string): El => ({ type: "Text", props: { text: words } });
-/** The one thing he asked for. */
-const hello =
-	(page: Id, first = false): Change =>
-	(def) => {
-		const { main, els } = pageOf(def, page);
-		els.hello = text("Sit down first.");
-		if (first) main.unshift("hello");
-		else main.push("hello");
-	};
-const take =
-	(page: Id, ...ids: Id[]): Change =>
-	(def) => {
-		const on = pageOf(def, page);
-		for (const id of ids) delete on.els[id];
-		on.main = on.main.filter((id) => !ids.includes(id));
-		on.side = on.side.filter((id) => !ids.includes(id));
-	};
-const press =
-	(id: Id, press: Press): Change =>
-	(def) => {
-		elOf(def, id).on = { press };
-	};
-
-/** The plan that comes of these changes to a live Space. */
-const plan = (
-	live: SpaceDef,
-	show: Id,
-	changes: Change[],
-	more: { name?: string; cloth?: string } = {},
-) =>
-	planOf(
-		wholeAnswer(changed(live, ...changes), show, { base: live, ...more }),
-		baseOf(live),
-	);
-const hereOf = async (...asked: Parameters<typeof plan>) =>
-	(await plan(...asked)).also.here;
-const named = (id: Id, def = health) => {
-	const { title, label } = elOf(def, id).props;
-	return `“${title ?? label}”`;
-};
 const pageName = (id: Id) => `“${pageOf(health, id).name}”`;
 
 describe("a request that is answered with what was asked", () => {
@@ -81,7 +35,7 @@ describe("a request that is answered with what was asked", () => {
 					elOf(def, "sleep_week").props.goal = 480;
 				},
 			],
-			[],
+			[`The goal of ${named("sleep_week")} will be 8 h`],
 		],
 		"a longer chart": [
 			"today",
@@ -224,7 +178,7 @@ describe("what would go live beside it", () => {
 		]);
 	});
 
-	test("what a new or changed button does is told, cut where it is long", async () => {
+	test("what a new or changed button does is told", async () => {
 		const task: Press = {
 			do: "task",
 			agent: "librarian",
@@ -237,15 +191,9 @@ describe("what would go live beside it", () => {
 			props: { about: "x", label: "Go" },
 			on: { press },
 		});
-		const [told = "", ...rest] = await hereOf(health, "today", [
-			press("ask_health", task),
+		expect(await hereOf(health, "today", [press("ask_health", task)])).toEqual([
+			`Pressing ${named("ask_health")} starts a task for Librarian: ${task.text.replace("\n", " ").trim()}`,
 		]);
-		expect(rest).toEqual([]);
-		expect(told).toStartWith(
-			`Pressing ${named("ask_health")} starts a task for Librarian: Look at all`,
-		);
-		expect([...(told.split(": ")[1] ?? "")]).toHaveLength(121);
-		expect(told).toEndWith("…");
 		for (const [act, said] of [
 			[{ do: "ask", text: "Why?" }, "Pressing “Go” asks Guide: Why?"],
 			[
@@ -284,8 +232,8 @@ describe("what would go live beside it", () => {
 			page.main.push("go", "plan");
 		};
 		const acts = [
-			"Pressing “Go” asks Guide: Sell it all.",
-			`On ${pageName("log")} the schedule “Every week” can be paused or run`,
+			`On ${pageName("log")}: Pressing “Go” asks Guide: Sell it all.`,
+			`On ${pageName("log")}: The schedule “Every week” can be paused or run`,
 		];
 		const beside = await plan(health, "today", [
 			go,
@@ -304,7 +252,7 @@ describe("what would go live beside it", () => {
 			here: acts,
 		});
 		const fresh = await planOf(wholeAnswer(changed(health, go), "today"));
-		expect(fresh.also.here).toHaveLength(5);
+		expect(fresh.also.here).toHaveLength(6);
 		expect(fresh.also.here.slice(-2)).toEqual(acts);
 		expect(fresh.also.here[0]).toStartWith(
 			`Pressing ${named("ask_health")} starts a task for Nurse: `,
@@ -337,9 +285,8 @@ describe("what would go live beside it", () => {
 				},
 			]),
 		).toEqual([
-			`${named("entry")} does not record what it does now, but: ${health.kinds
-				.map(({ name }) => `“${name}”`)
-				.join(", ")}`,
+			`${named("entry")} records this too: “${bp.name}”`,
+			`${named("entry")} does not record any more: “${bp.name}”`,
 			`A new kind of record: “${bp.name}”`,
 		]);
 	});

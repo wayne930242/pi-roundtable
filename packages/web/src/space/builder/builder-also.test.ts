@@ -66,10 +66,11 @@ describeDb("a plan that changes more than its drawing shows", () => {
 				pages: [],
 				added: ["trend", "bp", "log"].map(nameOf),
 				kinds: [],
-				// On whichever page they stand: what a press would send or start.
+				// On whichever page they stand: what a press would send or start, and what a form records.
 				here: [
 					expect.stringMatching(/^Pressing “.+” starts a task for .+: ./),
-					expect.stringMatching(/^Pressing “.+” asks .+: ./),
+					expect.stringMatching(/^On “.+”: Pressing “.+” asks .+: ./),
+					expect.stringMatching(/^On “.+”: “.+” records: “.+”$/),
 				],
 			},
 			drawing: { page: nameOf("today") },
@@ -143,7 +144,7 @@ describeDb("a plan that changes more than its drawing shows", () => {
 			pages: [trend.name],
 			added: ["Weight"],
 			kinds: [],
-			here,
+			here: [...here, `The page “${trend.name}” will be called “Lines”`],
 		} as never);
 	});
 
