@@ -77,6 +77,37 @@ describeDb("guests named before a press", () => {
 		expect(plan.also.here.join()).not.toContain("ended@example.test");
 	});
 
+	test("inviting and ending refresh the open drawing for its owner alone before a press", async () => {
+		const space = await seed();
+		const plan = await host.drawn("Weight", onePageMore(), space);
+		const owner = await host.page();
+		const member = await host.page("member");
+		const update = async () => {
+			const next = (page: typeof owner) =>
+				page.take(
+					(frame) => frame.type === "spaces" && frame.ids.includes(space),
+				);
+			const frame = await next(owner);
+			expect(await next(member)).toEqual({ type: "spaces", ids: [space] });
+			return frame;
+		};
+		const address = "waiting@example.test";
+		const id = await invite(space, address);
+		const invited = await update();
+		expect((await host.settled(plan.id, "open")).also.here.join()).toContain(
+			address,
+		);
+		await host.ok(
+			host.request(`/guests/${id}`, "DELETE", { requestId: uuid() }),
+		);
+		const ended = await update();
+		expect(
+			(await host.settled(plan.id, "open")).also.here.join(),
+		).not.toContain(address);
+		for (const frame of [invited, ended])
+			expect(frame).toMatchObject({ ids: [space], talk: [space] });
+	});
+
 	test("a new guest share invalidates a press; ending it needs no further confirmation", async () => {
 		const space = await seed();
 		const plan = await host.drawn("Weight", onePageMore(), space);

@@ -69,8 +69,23 @@ for (const locale of ["en", "zh-TW"]) {
 			lines(diary(["title", {}], ["note", {}]), diary(["title", {}])),
 		).toEqual([allNotes]);
 	});
+	const stricter: Partial<Query> = { all: [{ f: "mood", op: "gt", v: 4 }] };
+	test(`${locale}: identical lines appear once but both filters count toward confirmation`, () => {
+		const compare = comparedWith(diary(), world, say, locale);
+		const marks = (next: SpaceDef) => {
+			const facts: unknown[] = [];
+			compare(next, (fact) => facts.push(fact));
+			return facts;
+		};
+		const first = diary(["note", good]);
+		const second = diary(["note", stricter]);
+		const both = diary(["note", good], ["note", stricter]);
+		expect(marks(first)).not.toEqual(marks(second));
+		expect(marks(both)).toEqual([...marks(first), ...marks(second)]);
+		expect(lines(first)).toHaveLength(1);
+		expect(lines(both)).toEqual(lines(first));
+	});
 	test(`${locale}: days, filters and row caps separate readings independently`, () => {
-		const stricter: Partial<Query> = { all: [{ f: "mood", op: "gt", v: 4 }] };
 		for (const [first, other] of [
 			[{}, { days: 7 }],
 			[{}, good],
