@@ -55,7 +55,7 @@ export const diaryOf = (schedule: string): SpaceDef => ({
 		{
 			id: "today",
 			name: "Today",
-			main: ["nums", "far", "mine", "tabs", "ask_box"],
+			main: ["nums", "far", "mine", "mine_steps", "tabs", "ask_box"],
 			side: ["entry", "ask", "again", "plan"],
 			els: {
 				nums: {
@@ -74,6 +74,12 @@ export const diaryOf = (schedule: string): SpaceDef => ({
 						// biome-ignore lint/suspicious/noTemplateCurlyInString: filled in when the page is drawn
 						text: { $template: "${/data/zz_hidden_mine/text}" },
 					},
+					visible: { $state: "/me/owner", eq: true },
+				},
+				// Its owner alone can ask for so many days of what the other one sees too.
+				mine_steps: {
+					type: "Chart",
+					props: { form: "bars", query: "steps", ranges: [7, 90] },
 					visible: { $state: "/me/owner", eq: true },
 				},
 				tabs: {

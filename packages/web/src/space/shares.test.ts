@@ -12,6 +12,7 @@ import {
 	spaceHost,
 	watch,
 } from "../testing/space-host.ts";
+import { WEB_APP } from "../web-app.ts";
 import type { RecordSaved, SpaceData, SpaceView } from "./api-types.ts";
 
 /** Below `api/spaces`, what each row lets in: `V` with a share, `O` his own Spaces alone. */
@@ -276,6 +277,21 @@ describeDb("a person a Space is shared with", () => {
 		expect((await host.config("former"))?.spaces).toBeUndefined();
 	});
 
+	test("has no place there before he has done what the host asks of everyone first", async () => {
+		const { onboarding } = host.services.get(WEB_APP);
+		const owes = (gated: boolean) => {
+			host.state.gated = gated;
+			onboarding.changed(people.member);
+		};
+		owes(true);
+		try {
+			expect((await host.config("member"))?.spaces).toBeUndefined();
+		} finally {
+			owes(false);
+		}
+		expect((await host.config("member"))?.spaces).toBe(true);
+	});
+
 	test("sees on the shelf what it is called, how it looks and whose it is", async () => {
 		expect(await host.shelf("", "member")).toEqual({
 			spaces: [
@@ -427,6 +443,18 @@ describeDb("a person a Space is shared with", () => {
 		expect(Object.keys(month.answers)).toEqual(["steps"]);
 	});
 
+	test("has no more days of a query than a chart he sees offers", async () => {
+		const longer = "?q=steps&days=90";
+		expect(Object.keys((await host.data(space, longer)).answers)).toEqual([
+			"steps",
+		]);
+		expect(
+			await host.refused(
+				host.request(`/${space}/data${longer}`, "GET", undefined, "member"),
+			),
+		).toMatchObject({ status: 409, code: "changed" });
+	});
+
 	test("adds an entry of a kind that a form offers him, under his own name", async () => {
 		const { record } = await host.ok<RecordSaved>(
 			host.request(
@@ -460,6 +488,29 @@ describeDb("a person a Space is shared with", () => {
 			);
 		expect(kept[0]).toEqual(kept[1] as (typeof kept)[0]);
 		expect(kept[0]).toMatchObject({ status: 409, code: "changed" });
+	});
+
+	test("hears no number go up when something changes that he does not see", async () => {
+		const [before, shown] = [await view(), await data()];
+		await host.ok(
+			host.request(
+				`/${space}/records`,
+				"POST",
+				entry({ what: "zz_hidden" }, "worry"),
+			),
+		);
+		expect((await host.view(space)).rev).toBeGreaterThan(0);
+		expect(await view()).toEqual(before);
+		expect(await data()).toEqual(shown);
+		const saved = await host.ok<RecordSaved>(
+			host.request(
+				`/${space}/records`,
+				"POST",
+				entry({ km: 4 }, "walk"),
+				"member",
+			),
+		);
+		expect(saved.rev).toBe(before.rev);
 	});
 
 	test("the owner sees beforehand the very answer that the other one gets", async () => {
