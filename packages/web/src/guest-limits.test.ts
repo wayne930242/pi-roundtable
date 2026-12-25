@@ -141,6 +141,29 @@ test("request and database slots are bounded, pass along a vacancy, and time out
 	await first;
 });
 
+test("a wait behind two slots times out with a retry hint and never runs later", async () => {
+	const limits = new GuestLimits();
+	const hold = Promise.withResolvers<Response>();
+	const pair = [false, true].map((write) =>
+		limits.guest("held", write, () => hold.promise),
+	);
+	const start = performance.now();
+	let ran = false;
+	try {
+		const timeout = await limits.guest("held", false, async () => {
+			ran = true;
+			return new Response();
+		});
+		expect(performance.now() - start).toBeGreaterThanOrEqual(4900);
+		expect(timeout.status).toBe(429);
+		expect(timeout.headers.get("retry-after")).toMatch(/^\d+$/);
+	} finally {
+		hold.resolve(new Response());
+		await Promise.all(pair);
+	}
+	expect(ran).toBeFalse();
+}, 8000);
+
 test("a reader has two slots and separate read/write minutes; code exchanges have global and per-IP bounds", async () => {
 	const limits = new GuestLimits();
 	const ok = async () => new Response();
@@ -149,14 +172,22 @@ test("a reader has two slots and separate read/write minutes; code exchanges hav
 		limits.guest("one", false, () => hold.promise),
 		limits.guest("one", true, () => hold.promise),
 	];
-	expect((await limits.guest("one", false, ok)).status).toBe(429);
+	const waiting = Array.from({ length: 8 }, () =>
+		limits.guest("one", false, ok),
+	);
+	const beyond = await limits.guest("one", false, ok);
 	hold.resolve(new Response());
 	await Promise.all(pair);
+	expect(beyond.status).toBe(429);
+	expect(beyond.headers.get("retry-after")).toMatch(/^\d+$/);
+	expect((await Promise.all(waiting)).map((r) => r.status)).toEqual(
+		Array(8).fill(200),
+	);
 	for (const [write, max] of [
 		[true, 20],
 		[false, 60],
 	] as const) {
-		for (let i = 1; i < max; i++)
+		for (let i = write ? 1 : 9; i < max; i++)
 			expect((await limits.guest("one", write, ok)).status).toBe(200);
 		expect((await limits.guest("one", write, ok)).status).toBe(429);
 	}
