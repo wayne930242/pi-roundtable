@@ -41,7 +41,7 @@ async function checkAll(job: CheckJob, dir: string): Promise<CheckReport> {
 	const measure = readFileSync(join(dir, "measure.js"), "utf8");
 	const chromium = new Chromium();
 	await chromium.start(job.args ?? []);
-	const findings = new Findings(job.space.page);
+	const findings = new Findings(job.space.page, job.beside);
 	let loads = 0;
 
 	async function open(
@@ -74,7 +74,7 @@ async function checkAll(job: CheckJob, dir: string): Promise<CheckReport> {
 	const partOn = async (tab: Tab, el: string): Promise<Part | undefined> => {
 		const part = await Part.of(tab, el, measure);
 		// Its end, or that no frame holds, is among what the page noted.
-		if (!part && !(await tab.ask("faults")).length)
+		if (!part && !(await tab.ask("faults")).some(({ part }) => part === el))
 			await findings.add(tab, {
 				check: "opens",
 				part: el,

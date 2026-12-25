@@ -70,6 +70,15 @@ export async function checkPage(
 	throw new CheckerBroken(again.broken);
 }
 
+const besides = (
+	{ def, page }: CheckSpace,
+	parts: CheckJob["parts"],
+): CheckJob["beside"] =>
+	Object.entries(def.pages.find(({ id }) => id === page)?.els ?? {}).flatMap(
+		([id, { type }]) =>
+			type === "Custom" && !parts.some(({ el }) => el === id) ? id : [],
+	);
+
 type Attempt =
 	| Exclude<CheckAnswer, { broken: string }>
 	| { broken: string; late?: boolean };
@@ -81,6 +90,7 @@ async function attempt(
 	const job: CheckJob = {
 		space,
 		parts,
+		beside: besides(space, parts),
 		frames: Object.fromEntries(
 			[...codes].map(([hash, code]) => [hash, frameDocument(code)]),
 		),

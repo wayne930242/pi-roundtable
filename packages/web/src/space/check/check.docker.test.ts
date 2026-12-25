@@ -178,6 +178,40 @@ describe.skipIf(!enabled)("the check of a page in a browser", () => {
 		expect(wrong).toEqual([]);
 	}, 900_000);
 
+	test("a live part beside it that does not open cuts nothing of its check short", async () => {
+		const def = balconyWith(wrong);
+		const [page] = def.pages;
+		const plan = page?.els.plan;
+		if (!page || !plan) throw new Error("the balcony has a part");
+		page.main.unshift("old");
+		// Its code is nowhere, so the page has an end for it.
+		page.els.old = {
+			type: "Custom",
+			props: { ...plan.props, title: "Old", code: "b".repeat(64) },
+		} as typeof plan;
+		const report = await checkPage(
+			{
+				space: {
+					id: crypto.randomUUID(),
+					name: "Balcony",
+					cloth: "pine",
+					def,
+					page: "pots",
+					sources: {},
+				},
+				parts: [{ el: "plan", steps: balconySteps }],
+				codes: new Map([[hashOfCode(wrong), wrong]]),
+			},
+			{ checker, built, signal: AbortSignal.timeout(200_000) },
+		);
+		const { picture: _, ...told } = report;
+		console.log(`CHECK beside ${JSON.stringify(told)}`);
+		expect(report.failures.map(({ check, part }) => [check, part])).toEqual([
+			["step", "plan"],
+		]);
+		expect(report.loads).toBe(12);
+	}, 250_000);
+
 	test("a part has the colours of the page, also for someone who wants little motion", async () => {
 		// Which is what the check says of itself. The part writes no record, and a test asks for none.
 		const report = await check("coloured", coloured, [{ see: "3 colours" }]);

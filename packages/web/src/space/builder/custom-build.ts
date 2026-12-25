@@ -244,14 +244,11 @@ export class CustomBuild {
 			[...this.#written].map(([el, { hash }]) => ({ el, hash })),
 		);
 		const codes = new Map<string, FrameCode>();
-		/** Live parts beside them, which stay as they are: the plan has no share in what they do. */
-		const others = new Set<Id>();
 		for (const { el, props } of customIn(def).filter(
 			(one) => one.page === page,
 		)) {
 			const written = this.#written.get(el) ?? (await this.#kept(props.code));
 			if (written) codes.set(props.code, written.code);
-			if (!parts.some((part) => part.el === el)) others.add(el);
 		}
 		try {
 			const report = await checkPage(
@@ -274,10 +271,7 @@ export class CustomBuild {
 				},
 				{ checker: check.browser, built: check.built, signal },
 			);
-			const failures = report.failures.filter(
-				({ part }) => part === undefined || !others.has(part),
-			);
-			const { loads, ms } = report;
+			const { failures, loads, ms } = report;
 			host.told(page, {
 				loads,
 				ms,
@@ -285,7 +279,7 @@ export class CustomBuild {
 					failed: [...new Set(failures.map(({ check }) => check))],
 				}),
 			});
-			return { ...report, failures };
+			return report;
 		} catch (error) {
 			if (!(error instanceof CheckerBroken)) throw error;
 			host.told(page, { broken: true });
