@@ -81,6 +81,6 @@ test("of many pages five are named, and how many more there are", async () => {
 		"These pages change too: One, Two, Three, Four, Five and 2 more",
 	);
 	expect(f.said()).toContain(
-		"These pages come with it: One, Two, Three, Four, and Five",
+		"These pages come with it: One, Two, Three, Four and Five",
 	);
 });

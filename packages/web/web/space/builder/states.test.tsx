@@ -221,8 +221,8 @@ test("a build he stops says that nothing changed, and goes on after all", async 
 	expect(f.said()).toContain("Stopped. Nothing was put up.");
 	expect(f.said()).toContain("Health is as it was, and every record is there.");
 	expect(buttons()).toEqual(["Build it after all", "Change something"]);
-	// The button he pressed is gone, so the keyboard goes on where its place was.
-	expect(document.activeElement?.textContent).toBe("Build it after all");
+	// The button he pressed is gone, and the next one is not under the same key.
+	expect(document.activeElement?.className).toBe("space-answer");
 	await f.press("Build it after all");
 	await f.settle(5);
 	expect(b.plan().state).toBe("building");
