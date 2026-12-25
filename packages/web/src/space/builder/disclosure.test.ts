@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { balcony } from "../../../scripts/fixture-balcony.ts";
 import { baseOf, planOf, wholeAnswer } from "../../testing/builder-told.ts";
 import { holds, rowOf, rowsAnswer } from "../answers.ts";
+import { healthHost } from "../example/health.ts";
 import { sharedView } from "../shared-view.ts";
 import type { Query, SpaceDef } from "../types.ts";
 import { type Planned, toldTurn } from "./plan.ts";
@@ -158,6 +159,45 @@ test("no new disclosure for fewer rows or another name for the same reading", as
 		const plan = await draw(live, next);
 		expect(lines(plan)).toEqual(lines(plan, []));
 	}
+});
+
+test("one sentence names the source, series, measure and the kind behind an onDays condition", async () => {
+	const live = before(),
+		next = before();
+	added(next, {
+		from: "source:watch.sleep",
+		pick: "avg",
+		of: "value",
+		onDays: { from: "diary", all: [{ f: "score", op: "gt", v: 3 }] },
+	});
+	const source = healthHost.sources!.watch!;
+	const plan = await draw(live, next);
+	for (const line of [lines(plan)[0], lines(plan, []).join()]) {
+		for (const word of [
+			source.name,
+			source.series.sleep!.name,
+			"average",
+			"Diary",
+			"Score",
+		])
+			expect(line).toContain(word);
+	}
+});
+
+test("a longer range offered by a chart widens the same query for a custom part", async () => {
+	const live = before();
+	added(live, { from: "diary", pick: "rows", of: "score", days: 7 });
+	const page = live.pages[0]!;
+	page.els.chart = {
+		type: "Chart",
+		props: { form: "line", query: "extra", ranges: [7, 14] },
+	};
+	page.side.push("chart");
+	const next = structuredClone(live);
+	next.pages[0]!.els.chart!.props.ranges = [7, 14, 90];
+	const first = lines(await draw(live, next))[0];
+	for (const word of ["Ann", "Diary", "90", "Words"])
+		expect(first).toContain(word);
 });
 
 test("seed 699: every newly sent record or value has its kind in the first sentence", async () => {
