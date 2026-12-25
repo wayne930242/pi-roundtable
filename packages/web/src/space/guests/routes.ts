@@ -89,7 +89,7 @@ export async function guestRoute(
 		const action = requestId((await read(request, "requestId")).requestId);
 		await access.recheck();
 		for (const { space, owner } of await store.end(other, action))
-			sync.changed([owner], space);
+			sync.talked(owner, space, space);
 		return json({ ended: true });
 	}
 	if (request.method !== "POST" || !isUuid(id) || other !== "guests")
@@ -98,7 +98,7 @@ export async function guestRoute(
 	const body = await read(request, "requestId", "address");
 	await access.recheck();
 	const made = await store.invite(id, body.address, requestId(body.requestId));
-	for (const { space, owner } of made.changed) sync.changed([owner], space);
+	for (const { space, owner } of made.changed) sync.talked(owner, space, space);
 	const list = await guestList(host.database, access, config, id);
 	const person = list.people.find((one) => one.id === made.id);
 	if (!person) throw new SpaceError("gone");
