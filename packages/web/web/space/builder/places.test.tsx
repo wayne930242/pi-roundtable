@@ -22,10 +22,18 @@ const without = () => {
 	return b;
 };
 
+const menu = async () => {
+	await f.page.click(f.find('.space-head [aria-label="More"]'));
+	return [...document.querySelectorAll('[role="menuitem"]')].map(
+		(one) => one.textContent,
+	);
+};
+
 test("on a host without a Builder every place is empty, and it is asked about once", async () => {
 	await f.start({ over: without() });
 	expect(door()).toBeNull();
-	expect(f.find('.space-head [aria-label="More"]')).toBeNull();
+	// Its owner's own menu is there all the same, with nothing of the Builder in it.
+	expect(await menu()).toEqual(["Who sees it", "Rename", "Archive"]);
 	await f.start({ over: b, at: null });
 	expect(f.find(".space-new")).toBeNull();
 	b = builderServer([]);
@@ -173,7 +181,7 @@ test("a talk that cannot be read says so, and is read again on his press", async
 	await f.wait("A page for my walks");
 });
 
-test("archived Spaces are listed and open, with nothing that puts one back yet", async () => {
+test("archived Spaces are listed and open, each with the way to put it back", async () => {
 	b = builderServer([
 		{ name: "Health" },
 		{ name: "Old one", more: { archivedAt: "2026-01-31T00:00:00Z" } },
@@ -184,6 +192,7 @@ test("archived Spaces are listed and open, with nothing that puts one back yet",
 	const links = [...(f.find(".space-put-away")?.querySelectorAll("a") ?? [])];
 	expect(links.map((one) => one.textContent)).toEqual(["Old one"]);
 	expect(links[0]?.getAttribute("href")).toBe(`#/space/${uuid(2)}`);
+	expect(f.button("Put “Old one” back").textContent).toBe("Put it back");
 });
 
 test("a frame says which talk to read; only while the socket is away is one at work asked after", async () => {
