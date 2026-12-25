@@ -26,19 +26,15 @@ class SeenServer extends PocketServer {
 	}
 }
 
-/** Nothing that is typed while looking stays anywhere. */
-class NoDevice extends Device {
-	override get(): unknown {
-		return undefined;
-	}
-	override put(): void {}
-	override gone(): boolean {
-		return false;
-	}
-	override names(): string[] {
-		return [];
-	}
-}
+/** In the place of the device: nothing is found there, and nothing that is typed while looking stays. */
+const NOWHERE: Storage = {
+	length: 0,
+	key: () => null,
+	getItem: () => null,
+	setItem() {},
+	removeItem() {},
+	clear() {},
+};
 
 /** A Space as the server draws it for someone else. It is of the sheet it was opened from, and not of the book. */
 class SeenSpace extends OpenSpace {
@@ -50,7 +46,7 @@ class SeenSpace extends OpenSpace {
 	) {
 		super(id, {
 			server: new SeenServer(owner, id),
-			device: new NoDevice(owner),
+			device: new Device(owner, NOWHERE),
 			ended: over.signal,
 		});
 	}
