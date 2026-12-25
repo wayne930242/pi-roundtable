@@ -791,10 +791,6 @@ button.space-danger {
 	padding-block: 10px;
 }
 
-.space-table td[data-column]:has(> button) {
-	padding-block: 0;
-}
-
 .space-table [data-column="when"] {
 	width: 7.4em;
 	color: var(--muted);
@@ -837,7 +833,7 @@ button.space-danger {
 	min-width: var(--touch);
 	min-height: var(--touch);
 	justify-content: flex-start;
-	margin-left: -6px;
+	margin: -10px 0 -10px -6px;
 	padding: 10px 6px;
 	border: 0;
 	border-radius: 8px;
