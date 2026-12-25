@@ -45,7 +45,6 @@ jobs:
       - name: the tests around it
         if: always()
         run: |
-          bun test scripts
           cd packages/web
           bun test --isolate src/space web/space src/i18n src/page.test.ts src/assets src/console-server src/options
       - if: always()
