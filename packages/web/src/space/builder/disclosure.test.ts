@@ -295,8 +295,14 @@ test("seed 699: every newly sent record or value has its kind in the first sente
 		return (seed >>> 8) % n;
 	};
 	const rounds = Number(process.env.SPACE_DISCLOSURE_ROUNDS ?? 60);
-	let wider = 0;
+	let wider = 0,
+		extra = 0,
+		missed = 0;
 	for (let round = 0; round < rounds; round++) {
+		const future = random(3);
+		const pick = (
+			["rows", "rows", "avg", "sum", "count", "max", "min", "last"] as const
+		)[random(8)]!;
 		const records = Array.from({ length: 8 }, (_, i) => ({
 			id: `r${round}_${i}`,
 			version: 1,
@@ -311,23 +317,37 @@ test("seed 699: every newly sent record or value has its kind in the first sente
 		const make = () => {
 			const def = before(),
 				page = def.pages[0]!;
+			def.queries.entries!.from = "water";
 			def.queries.private_rows = {
 				from: "diary",
-				pick: "rows",
-				limit: 1 + random(8),
+				pick,
+				...(pick === "rows"
+					? { limit: 1 + random(8), order: random(2) ? "old" : "new" }
+					: pick !== "count" && { of: "score" }),
 				...(random(2) && { days: 1 + random(7) }),
 				...(random(2) && {
 					all: [{ f: "score", op: "gte" as const, v: random(18) }],
 				}),
 			};
-			page.els.notes = {
-				type: "Table",
-				props: {
-					queries: ["private_rows"],
-					columns: ["when", ["words", "mood", "score", "text"][random(4)]],
-				},
-				...(random(4) === 0 && { visible: { $state: "/me/owner", eq: true } }),
-			};
+			page.els.notes =
+				pick !== "rows"
+					? {
+							type: "Numbers",
+							props: { lead: "private_rows", rest: ["entries"] },
+						}
+					: {
+							type: "Table",
+							props: {
+								queries: ["private_rows"],
+								columns: [
+									"when",
+									["words", "mood", "score", "text"][random(4)],
+								],
+							},
+							...(random(4) === 0 && {
+								visible: { $state: "/me/owner", eq: true },
+							}),
+						};
 			page.side.push("notes");
 			if (random(3) === 0)
 				page.els.plan!.props.reads = ["waters", "entries", "private_rows"];
@@ -339,10 +359,38 @@ test("seed 699: every newly sent record or value has its kind in the first sente
 			const rows = records
 				.filter(
 					(r, i) =>
-						i < (q.days ?? 8) && (q.all ?? []).every((c) => holds(c, r.vals)),
+						(!q.days || (i >= future && i < q.days + future)) &&
+						(q.all ?? []).every((c) => holds(c, r.vals)),
 				)
 				.slice(0, q.limit)
 				.map((r) => rowOf(def.kinds[1]!, q, r));
+			if (q.pick !== "rows") {
+				const numbers = rows.map((r) => r.value!);
+				const sum = numbers.reduce((a, b) => a + b, 0);
+				const value =
+					q.pick === "count"
+						? rows.length
+						: q.pick === "sum"
+							? sum
+							: !rows.length
+								? null
+								: q.pick === "last"
+									? numbers[0]!
+									: q.pick === "avg"
+										? sum / rows.length
+										: q.pick === "min"
+											? Math.min(...numbers)
+											: Math.max(...numbers);
+				const got = view.tell("private_rows", {
+					name: "",
+					value,
+					text: String(value),
+					at: rows[0]?.at ?? null,
+					when: rows[0]?.when ?? "",
+					rows: [],
+				});
+				return [`${pick}:${got.value}:${got.at}`];
+			}
 			return view
 				.tell("private_rows", rowsAnswer({ name: "" }, q, rows))
 				.rows.flatMap((row) => [
@@ -356,13 +404,18 @@ test("seed 699: every newly sent record or value has its kind in the first sente
 		};
 		const live = make(),
 			next = make();
+		next.pages[0]!.els.hello = { type: "Text", props: { text: "Hi" } };
+		next.pages[0]!.main.push("hello");
 		const old = new Set(values(live));
-		if (!values(next).some((value) => !old.has(value))) continue;
-		wider++;
+		const changed = values(next).some((value) => !old.has(value));
 		const first = lines(await draw(live, next))[0] ?? "";
-		expect({ round, first }).toMatchObject({
-			first: expect.stringMatching(/Ann.*Diary/),
-		});
+		const says = /Ann.*Diary/.test(first);
+		if (changed) {
+			wider++;
+			if (!says) missed++;
+		} else if (says) extra++;
 	}
+	if (rounds > 60) console.log({ rounds, wider, missed, extra });
+	expect(missed).toBe(0);
 	expect(wider).toBeGreaterThan(0);
 });

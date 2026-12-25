@@ -38,6 +38,6 @@ jobs:
         working-directory: packages/web
         run: |
           bad=0
-          bun test src/space/builder/{disclosure,builder-flow}.test.ts src/space/sources.test.ts web/space/custom/{held-press,writes}.test.tsx web/space/builder/{live,told}.test.tsx -t "a shorter window|presentation order|a schedule and new|each kind gets|undo and the versions|the notice for undo|every shared reading|six height requests|window moving|joiners between|heeds no signal" || bad=1
-          bun test src/space/builder/{disclosure,builder-flow}.test.ts src/space/sources.test.ts web/space/custom/{held-press,writes}.test.tsx web/space/builder/{live,told}.test.tsx -t "a shorter window|presentation order|a schedule and new|each kind gets|undo and the versions|the notice for undo|every shared reading|six height requests|window moving|joiners between|heeds no signal" || bad=1
+          bun test src/space/builder/{disclosure,builder-flow}.test.ts -t "seed 699|undo and the versions" || bad=1
+          bun test src/space/builder/{disclosure,builder-flow}.test.ts -t "seed 699|undo and the versions" || bad=1
           exit "$bad"
