@@ -259,7 +259,7 @@ export function readings(
 		const detail = parts.filter(Boolean).join(" · ");
 		if (detail) group.details.add(detail);
 	}
-	return lines.map((group) => {
+	const rendered = lines.map((group) => {
 		const { from } = group.query;
 		const record = name(from);
 		const labels = fields(
@@ -272,6 +272,7 @@ export function readings(
 			: record;
 		return [heading, ...group.details].join(" · ");
 	});
+	return [...new Set(rendered)];
 }
 
 export interface Disclosure {
