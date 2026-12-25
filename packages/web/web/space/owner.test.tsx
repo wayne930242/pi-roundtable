@@ -122,7 +122,7 @@ describeDb("a Space as a whole, on the page", () => {
 		expect(sheet()).not.toContain("Pages you add later are seen too.");
 		await press(name);
 		expect(sheet()).toContain(
-			`${name} sees every page and can add an entry, but cannot press any other button or change this Space. Pages you add later are seen too.`,
+			`${name} sees every page and can add an entry, but cannot ask a knight, or change a schedule or this Space. Pages you add later are seen too.`,
 		);
 		expect(sent).toEqual([]);
 		await press(`Share with ${name}`);
