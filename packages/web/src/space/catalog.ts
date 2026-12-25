@@ -175,18 +175,20 @@ export const PARTS: { readonly [T in PartType]: Part<PartProps[T]> } = {
 			"Your own HTML, CSS and plain JavaScript in an isolated box, for what no other part shows.",
 		props: {
 			title: name,
-			code: { is: "hash" },
+			code: { is: "hash", about: "Never yours to write: leave it out." },
 			height: {
 				is: "number",
 				min: LIMITS.custom.height.min,
 				max: LIMITS.custom.height.max,
 				whole: true,
+				about: "Its height on a phone, in pixels.",
 			},
 			reads: {
 				is: "list",
 				of: { is: "query" },
 				min: 0,
 				max: LIMITS.custom.reads,
+				about: "All that it is given to show.",
 			},
 			adds: {
 				is: "list",

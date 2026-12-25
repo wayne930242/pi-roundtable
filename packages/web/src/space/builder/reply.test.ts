@@ -4,9 +4,11 @@ import { PARTS, PRESSES } from "../catalog.ts";
 import { checkDef } from "../definition.ts";
 import { health, healthHost } from "../example/health.ts";
 import { reading } from "../fixtures/defs/every-part.ts";
+import { REFUSED_TAGS } from "../frame/markup.ts";
 import { LIMITS } from "../limits.ts";
 import type { SpaceDef } from "../types.ts";
-import { EXAMPLE, INSTRUCTIONS } from "./instructions.ts";
+import { CODE_INSTRUCTIONS } from "./code-prompt.ts";
+import { EXAMPLE, instructionsFor } from "./instructions.ts";
 import { messageOf } from "./prompt.ts";
 import { type Read, readReply } from "./reply.ts";
 
@@ -24,11 +26,13 @@ const wrongOf = (answer: unknown, base: SpaceDef | null = health) => {
 	return read.is === "wrong" ? read.wrong.join("\n") : "";
 };
 
+const INSTRUCTIONS = instructionsFor(false);
+const WITH_CUSTOM = instructionsFor(true);
+
 describe("the instructions", () => {
 	test("tell of every part, press, prop and limit of the catalog", () => {
 		for (const [type, { about, props }] of Object.entries(PARTS)) {
-			if (type === "Custom") continue;
-			const [, part = ""] = INSTRUCTIONS.split(`\n- ${type}`);
+			const [, part = ""] = WITH_CUSTOM.split(`\n- ${type}`);
 			expect(part.split("\n- ")[0]).toContain(about);
 			for (const key of Object.keys(props))
 				expect({
@@ -61,7 +65,27 @@ describe("the instructions", () => {
 	});
 
 	test("do not tell of a part this host cannot test", () => {
-		expect(INSTRUCTIONS).not.toMatch(/Custom|sha256|JavaScript|HTML/);
+		expect(INSTRUCTIONS).not.toMatch(/Custom|custom|sha256|JavaScript|HTML/);
+	});
+	test("tell a host that can test it when such a part is right, and how to ask for one", () => {
+		expect(WITH_CUSTOM).toMatch(/only for what no ready part/);
+		for (const key of ["custom?:", "does", "outline"])
+			expect(WITH_CUSTOM).toContain(key);
+		// But for that the two are the same.
+		const lines = new Set(WITH_CUSTOM.split("\n"));
+		const lost = INSTRUCTIONS.split("\n").filter((line) => !lines.has(line));
+		expect(lost).toEqual([]);
+	});
+	test("tell whoever writes the code what a part may use", () => {
+		for (const word of [
+			...REFUSED_TAGS,
+			"space.data",
+			"space.add(",
+			"space.change(",
+			"space.keep(",
+			"recorded",
+		])
+			expect(CODE_INSTRUCTIONS).toContain(word);
 	});
 
 	test("their example is an answer that goes through", () => {

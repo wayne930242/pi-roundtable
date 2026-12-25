@@ -1,7 +1,7 @@
 import { answerHead } from "../answers.ts";
 import type { Cloth, PlanState } from "../api-types.ts";
-import type { SpaceDef } from "../types.ts";
-import { objectOf } from "./reply.ts";
+import type { Id, SpaceDef } from "../types.ts";
+import { type Brief, objectOf } from "./reply.ts";
 import type { World } from "./world.ts";
 
 /** A row of the talk as the model reads it. */
@@ -16,7 +16,7 @@ export interface Asked {
 	/** The Space as it is live; none for a new one. */
 	space?: { name: string; cloth: Cloth; def: SpaceDef };
 	/** The plan that he is looking at. */
-	drawn?: { will: string; def: SpaceDef };
+	drawn?: { will: string; def: SpaceDef; custom?: Record<Id, Brief> };
 	world: World;
 }
 /** What was wrong with the last answer to the same request. */
@@ -51,7 +51,13 @@ export function messageOf(
 				]),
 			),
 		}),
-		...(drawn && { drawn: { will: drawn.will, definition: drawn.def } }),
+		...(drawn && {
+			drawn: {
+				will: drawn.will,
+				definition: drawn.def,
+				...(drawn.custom && { custom: drawn.custom }),
+			},
+		}),
 		knights: world.knights,
 		schedules: world.schedules,
 		sources: world.sources,
