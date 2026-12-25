@@ -81,6 +81,9 @@ describe.skipIf(!enabled)("the check of a page in a browser", () => {
 		console.log(
 			`CHECK ${name} ${JSON.stringify({ ...told, picture: picture?.length })}`,
 		);
+		// To be looked at by whoever changes the check.
+		if (picture && process.env.SPACE_CHECK_PICTURES)
+			console.log(`PICTURE ${name} ${picture}`);
 		return report;
 	}
 	const checksOf = ({ failures }: CheckReport) => [
