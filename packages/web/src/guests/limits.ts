@@ -1,6 +1,10 @@
 export const MAX_BODY = 64 * 1024;
 export const busy = () => new Response(null, { status: 503 });
-const exceeded = () => new Response(null, { status: 429 });
+const exceeded = (seconds = 1) =>
+	new Response(null, {
+		status: 429,
+		headers: { "retry-after": String(seconds) },
+	});
 
 /** A bounded FIFO. The slot is handed straight to its next waiter. */
 export class Slots {
@@ -10,11 +14,13 @@ export class Slots {
 		private readonly max: number,
 		private readonly waiting = 32,
 		private readonly waitMs = 5000,
+		private readonly refuse = busy,
 	) {}
-	async run<T>(work: () => Promise<T>): Promise<T | Response> {
-		if (this.#active < this.max) this.#active++;
+	async run<T>(work: (waited: boolean) => Promise<T>): Promise<T | Response> {
+		const waited = this.#active >= this.max;
+		if (!waited) this.#active++;
 		else {
-			if (this.#waiting.size >= this.waiting) return busy();
+			if (this.#waiting.size >= this.waiting) return this.refuse();
 			const admitted = await new Promise<boolean>((resolve) => {
 				const done = (ok: boolean) => {
 					clearTimeout(timer);
@@ -24,10 +30,10 @@ export class Slots {
 				const timer = setTimeout(() => done(false), this.waitMs);
 				this.#waiting.add(done);
 			});
-			if (!admitted) return busy();
+			if (!admitted) return this.refuse();
 		}
 		try {
-			return await work();
+			return await work(waited);
 		} finally {
 			const next = this.#waiting.values().next().value;
 			if (next) next(true);
@@ -54,7 +60,7 @@ export function remember<T>(map: Map<string, T>, key: string, value: T) {
 }
 
 interface Reading {
-	active: number;
+	slots: Slots;
 	reads: number[];
 	writes: number[];
 }
@@ -74,20 +80,21 @@ export class GuestLimits {
 			return work();
 		});
 	}
-	async guest(id: string, write: boolean, work: () => Promise<Response>) {
-		const use = this.#people.get(id) ?? { active: 0, reads: [], writes: [] };
-		if (!this.#people.has(id)) remember(this.#people, id, use);
-		if (
-			use.active >= 2 ||
-			!(write ? take(use.writes, 20) : take(use.reads, 60))
-		)
-			return exceeded();
-		use.active++;
-		try {
-			return await work();
-		} finally {
-			use.active--;
+	guest(
+		id: string,
+		write: boolean,
+		work: (waited: boolean) => Promise<Response>,
+	) {
+		let use = this.#people.get(id);
+		if (!use) {
+			use = { slots: new Slots(2, 8, 5000, exceeded), reads: [], writes: [] };
+			remember(this.#people, id, use);
 		}
+		const times = write ? use.writes : use.reads;
+		return use.slots.run(async (waited) => {
+			if (!take(times, write ? 20 : 60)) return exceeded(60);
+			return work(waited);
+		});
 	}
 }
 

@@ -223,16 +223,19 @@ export function guestListener({
 		// Return admission to the caller: neither the guest queue nor a slow upload
 		// may hold a request or database slot. Only two admissions per guest.
 		return () =>
-			limits.guest(seat.id, write, async () => {
+			limits.guest(seat.id, write, async (queued) => {
 				const body =
 					write && request.body
 						? await limits.bodies.run(() => buffered(request))
 						: request;
 				if (body instanceof Response) return body;
-				return limits.requests.run(() =>
-					limits.database.run(async () => {
-						// Sign-out or revocation may have happened while the body arrived.
-						const current = write ? await desk.session(hash, consume) : seat;
+				return limits.requests.run((waited) =>
+					limits.database.run(async (dbWait) => {
+						// A sign-out or revocation can overtake an upload or queued read.
+						const current =
+							write || queued || waited || dbWait
+								? await desk.session(hash, consume)
+								: seat;
 						if ("code" in current) return absent(current);
 						if (current.id !== seat.id || current.team !== seat.team)
 							return missing();
