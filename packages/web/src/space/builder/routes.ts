@@ -21,7 +21,6 @@ import { countSpaces, SpaceStore } from "../store.ts";
 import {
 	type Audience,
 	audience,
-	covered,
 	transition,
 	withAudience,
 } from "./audience.ts";
@@ -156,7 +155,7 @@ export class BuilderApi {
 					const { disclosure: _, ...drawn } = plan;
 					row.body.plan = {
 						...drawn,
-						mark: mark ?? plan.mark,
+						mark: await readers.send(mark ?? plan.mark),
 						...(info && { disclosure: info }),
 					};
 				}
@@ -285,10 +284,11 @@ export class BuilderApi {
 						if (!readers) throw new SpaceError("changed");
 						const live = await this.host.definitions.live(tx, open);
 						if (
-							!covered(
+							!(await readers.covers(
+								tx,
 								saw.mark,
 								readers.compare(live.def)(plan.def, plan.mark, true).mark,
-							)
+							))
 						)
 							throw new SpaceError("changed");
 					}
@@ -379,7 +379,9 @@ export class BuilderApi {
 			old,
 			transition(space.id, version, before),
 		);
-		return undoMark ? { undoDisclosure, undoMark } : {};
+		return undoMark
+			? { undoDisclosure, undoMark: await readers.send(undoMark) }
+			: {};
 	}
 
 	async #versions(access: SpaceAccess, id: string): Promise<VersionsView> {
@@ -406,7 +408,11 @@ export class BuilderApi {
 				at: time,
 				when: whenOf(time, app.timeZone ?? "UTC"),
 				...(!opens && { shut: true as const }),
-				...(told && told.mark && { disclosure: told.lines, mark: told.mark }),
+				...(told &&
+					told.mark && {
+						disclosure: told.lines,
+						mark: await readers.send(told.mark),
+					}),
 			});
 		}
 		return { version, versions };

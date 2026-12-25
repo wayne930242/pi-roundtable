@@ -12,7 +12,7 @@ import { worldOf } from "./world.ts";
 
 /** One opaque mark per drawing or version transition. The remaining pieces
  * identify readers and facts independently so either set can shrink. */
-export function covered(
+function covered(
 	mark: string | undefined,
 	needed: string | undefined,
 ): boolean {
@@ -80,6 +80,31 @@ export async function audience(
 	const world = ids.length ? await worldOf(app, access.me) : undefined;
 	return {
 		names,
+		// Keep small marks self-contained. For a large disclosure only the drawing
+		// key and the digest travel. The set still has to support subset checks.
+		async send(mark: string): Promise<string> {
+			if (mark.length < 4096) return mark;
+			if (!space) throw new SpaceError("changed");
+			const digest = markOf(mark);
+			await app.database`INSERT INTO web_space_marks (team_id, owner_id, space_id, digest, facts)
+				VALUES (${access.team}, ${access.me}, ${space}, ${digest}, ${mark}) ON CONFLICT DO NOTHING`;
+			return `${mark.split(".", 1)[0]}.@${digest}`;
+		},
+		async covers(
+			tx: TransactionSQL,
+			mark: string | undefined,
+			needed: string | undefined,
+		) {
+			if (!mark?.includes(".@")) return covered(mark, needed);
+			const [key, digest] = mark.split(".@");
+			if (!space || !digest || mark !== `${key}.@${digest}`) return false;
+			const [row]: { facts: string }[] =
+				await tx`SELECT facts FROM web_space_marks
+				WHERE team_id=${access.team} AND owner_id=${access.me} AND space_id=${space} AND digest=${digest}`;
+			return (
+				!!row && row.facts.startsWith(`${key}.`) && covered(row.facts, needed)
+			);
+		},
 		compare(live: SpaceDef) {
 			const compare =
 				world &&
@@ -105,7 +130,9 @@ export async function audience(
 				if (info || drawing)
 					for (const [i, id] of ids.entries()) add(["reader", id, names[i]]);
 				const mark =
-					bits.size || drawing ? [key, ...bits].join(".") : undefined;
+					bits.size || drawing
+						? [key, ...[...bits].sort()].join(".")
+						: undefined;
 				return { info, mark, lines: addressed(info, names) };
 			};
 		},

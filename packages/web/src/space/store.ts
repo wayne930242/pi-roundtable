@@ -3,12 +3,7 @@ import type { OwnerAppOptions } from "../app/app-options.ts";
 import { missing } from "../app/task-http.ts";
 import type { OpenSpace, SpaceAccess } from "./access.ts";
 import type { PlanLive, VersionUsed } from "./api-types.ts";
-import {
-	type Audience,
-	covered,
-	transition,
-	withAudience,
-} from "./builder/audience.ts";
+import { type Audience, transition, withAudience } from "./builder/audience.ts";
 import { type TriedPart, wasTried, withCode } from "./builder/custom-build.ts";
 import type { VersionAct } from "./builder/input.ts";
 import { PlanError, type Planned } from "./builder/plan.ts";
@@ -116,7 +111,11 @@ export class SpaceStore {
 		if (live) {
 			const readers = await check();
 			const needed = readers?.compare(live)(plan.def, drawn.mark, true);
-			if (!needed || !covered(body.pressed ?? drawn.mark, needed.mark)) {
+			if (
+				!readers ||
+				!needed ||
+				!(await readers.covers(tx, body.pressed ?? drawn.mark, needed.mark))
+			) {
 				await turn.pause(tx, { stamp, tried });
 				return null;
 			}
@@ -200,11 +199,10 @@ export class SpaceStore {
 		if (def === null) throw new SpaceError("shut");
 		const { version, def: live } = await this.definitions.live(tx, space);
 		if (version !== from || version === n) throw new SpaceError("changed");
-		const needed = (await check())?.compare(live)(
-			def,
-			transition(space.id, from, n),
-		);
-		if (!needed || !covered(mark, needed.mark)) throw new SpaceError("changed");
+		const readers = await check();
+		const needed = readers?.compare(live)(def, transition(space.id, from, n));
+		if (!readers || !needed || !(await readers.covers(tx, mark, needed.mark)))
+			throw new SpaceError("changed");
 		// The name he gave it by hand counts for every version that was there by then.
 		const [{ rev }]: [{ rev: string }] =
 			await tx`UPDATE web_spaces s SET cur = v.n, cloth = v.cloth,

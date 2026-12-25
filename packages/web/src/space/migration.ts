@@ -105,6 +105,19 @@ export const spacesMigration: Migration = {
 	},
 };
 
+/** Large sets of disclosure digests outlive a browser, a build and a host restart. */
+export const spaceMarksMigration: Migration = {
+	name: "web-space-marks",
+	async up(sql) {
+		await sql`CREATE TABLE IF NOT EXISTS web_space_marks (
+			team_id text NOT NULL, owner_id text NOT NULL, space_id uuid NOT NULL,
+			digest text NOT NULL, facts text NOT NULL,
+			PRIMARY KEY (team_id, owner_id, space_id, digest),
+			FOREIGN KEY (team_id, owner_id, space_id) REFERENCES web_spaces (team_id, owner_id, id) ON DELETE CASCADE
+		)`;
+	},
+};
+
 /** What the host asked elsewhere for an owner's Spaces: its sources, and runs of his schedules. */
 export const spaceActsMigration: Migration = {
 	name: "web-space-acts",
