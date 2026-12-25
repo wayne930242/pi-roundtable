@@ -175,6 +175,18 @@ export class Tab {
 		return result.value === "object";
 	}
 
+	/** An unanswered change counts even before its buttons take a press. */
+	async question(): Promise<boolean> {
+		const { result } = await this.send<{ result: { value: boolean } }>(
+			"Runtime.evaluate",
+			{
+				expression: '!!document.querySelector("dialog.space-ask[open]")',
+				returnByValue: true,
+			},
+		);
+		return result.value;
+	}
+
 	async click([x, y]: Point): Promise<void> {
 		for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])
 			await this.send("Input.dispatchMouseEvent", {
