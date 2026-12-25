@@ -4,6 +4,7 @@ import {
 	beforeAll,
 	beforeEach,
 	expect,
+	spyOn,
 	test,
 } from "bun:test";
 import { describeDb } from "pi-roundtable/testing";
@@ -106,7 +107,9 @@ describeDb("a build with a custom part", () => {
 			planned({ reads: ["waters", "week"] }),
 			space,
 		);
-		expect(plan.also.here.join(" ")).toContain(balcony.queries.week!.name!);
+		expect(plan.also.here).toContain(
+			`“${declared.title}” reads this too: “${balcony.queries.week?.name}”`,
+		);
 		expect(plan.seenBy.people.toSorted()).toEqual(["guest", "member"]);
 		await host.sql`UPDATE principals SET disabled_at=now() WHERE id=${guest}`;
 		try {
@@ -118,15 +121,24 @@ describeDb("a build with a custom part", () => {
 		}
 	});
 
-	test("an archived Space or a login that ends in the checker queue cannot get a new version", async () => {
+	test("an archive or a disabled owner in the checker queue prevents the swap", async () => {
 		const run = checker.run.bind(checker);
 		for (const why of ["archived", "signed_out"]) {
 			const space = await seeded();
+			const now = Date.now.bind(Date);
+			let ahead = 0;
+			const clock = spyOn(Date, "now").mockImplementation(() => now() + ahead);
+			const queued = Promise.withResolvers<void>();
 			checker.run = async (job) => {
 				job.onQueue?.(true);
 				if (why === "archived")
 					await host.sql`UPDATE web_spaces SET archived_at=now() WHERE id=${space}`;
-				else host.gate(true);
+				else {
+					await host.sql`UPDATE principals SET disabled_at=now() WHERE id=${OWNER}`;
+					// Let the identity service's 30-second cache expire before the swap.
+					ahead += 31_000;
+				}
+				queued.resolve();
 				job.onQueue?.(false);
 				return run(job);
 			};
@@ -135,20 +147,27 @@ describeDb("a build with a custom part", () => {
 					planned({ title: "Another" }, { custom: undefined }),
 					space,
 				);
-				await until(async () => {
+				await queued.promise;
+				const result = await until(async () => {
 					const [row] =
-						await host.sql`SELECT state FROM web_space_turns WHERE id=${id} AND state IN ('live','failed')`;
+						await host.sql`SELECT state, why FROM web_space_turns WHERE id=${id} AND state IN ('live','failed')`;
 					return row;
 				});
-				host.gate(false);
-				expect(await host.settled(id, "failed", "live")).toMatchObject({
-					state: "failed",
-					why,
-				});
-				expect((await host.view(space)).version).toBe(1);
+				expect(result).toMatchObject({ state: "failed", why });
+				const [saved] =
+					await host.sql`SELECT cur FROM web_spaces WHERE id=${space}`;
+				expect(saved.cur).toBe(1);
+				if (why === "signed_out")
+					expect((await host.request(`/plans/${id}`)).ok).toBe(false);
 			} finally {
-				host.gate(false);
 				checker.run = run;
+				try {
+					await host.sql`UPDATE principals SET disabled_at=NULL WHERE id=${OWNER}`;
+					ahead += 31_000;
+					await host.config("owner");
+				} finally {
+					clock.mockRestore();
+				}
 			}
 		}
 	});

@@ -36,6 +36,10 @@ describe("a plan with a custom part", () => {
 		expect(sketched).toEqual({ drawn: true, parts: [TITLE] });
 		expect(def.pages[0]?.els.plan?.props.code).toBe(UNWRITTEN);
 	});
+	test("only a custom part that adds makes this an entry page for another person", async () => {
+		expect((await planned(having({}))).entry).toBe(true);
+		expect((await planned(having({ adds: undefined }))).entry).toBe(false);
+	});
 	test("tells that an old one changes when its code alone is new", async () => {
 		const { also, sketched } = await planned(having({}), live);
 		expect(also.here).toEqual([`Changed as well: “${TITLE}”`]);

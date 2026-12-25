@@ -173,6 +173,11 @@ test("sharing and recording in a custom part leave only the newest undo", async 
 	await done(f.ask(adding()));
 	expect(notices().filter((text) => text.includes("Undo"))).toHaveLength(1);
 	expect(notices().join(" ")).not.toContain("You and Ann");
+	// A late receipt that leaves nothing to undo also replaces the previous notice.
+	f.server.more = (method) =>
+		method === "PUT" ? Response.json({ sees: false, people: [] }) : undefined;
+	await done(share(f.book, uuid(1), { id: "ann", name: "Ann" }, true));
+	expect(notices()).toEqual(["Only you see it now"]);
 });
 
 test("a refusal goes to the part as one sentence", async () => {

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { balcony } from "../../../scripts/fixture-balcony.ts";
 import { baseOf, planOf, wholeAnswer } from "../../testing/builder-told.ts";
+import { sharedView } from "../shared-view.ts";
 import type { Kind, SpaceDef } from "../types.ts";
 import { readTexts } from "./forms.ts";
 import { untried } from "./untried.ts";
@@ -27,6 +28,16 @@ const arranged = () => {
 	page.main = ["box"];
 	return { def, page, part, kind, query };
 };
+
+test("an identical shared view does not exempt a change to the owner's query from trial", () => {
+	const live = structuredClone(balcony);
+	const next = structuredClone(balcony);
+	const waters = next.queries.waters;
+	if (!waters) throw new Error("no waters");
+	waters.limit = 30;
+	expect(sharedView(next).def).toEqual(sharedView(live).def);
+	expect(untried(next, live).map(({ el }) => el)).toEqual(["plan"]);
+});
 
 test("every input to a part, its own place and its parents' conditions belong to the check", () => {
 	const live = arranged().def;

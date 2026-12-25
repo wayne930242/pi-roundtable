@@ -90,9 +90,10 @@ describeDb("the frame of a custom part over a real host", () => {
 
 	test("the custom part alone grants its reads and adds, not a change or a writer's name", async () => {
 		const def = balconyWith(balconyCode);
-		const page = def.pages[0]!;
+		const page = def.pages[0];
+		if (!page?.els.plan) throw new Error("no part");
 		page.side = [];
-		page.els = { plan: page.els.plan! };
+		page.els = { plan: page.els.plan };
 		const id = await made(def);
 		const person = await personOf(host, "guest");
 		await shareWith(host.sql, { team: host.team, space: id, person });
