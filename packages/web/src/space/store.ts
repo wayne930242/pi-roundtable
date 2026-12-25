@@ -10,6 +10,7 @@ import {
 	moveTalk,
 	replaceOthers,
 } from "./builder/turns.ts";
+import { untried } from "./builder/untried.ts";
 import type { Definitions } from "./definitions.ts";
 import { LIMITS } from "./limits.ts";
 import { leaveReceipt, markOf, receiptOf } from "./receipts.ts";
@@ -84,18 +85,21 @@ export class SpaceStore {
 		if (space && space.cur !== base) throw new PlanError("moved");
 		if (!space && (await countSpaces(tx, this.access)) >= LIMITS.spaces)
 			throw new PlanError("too_many");
+		const live = space && (await this.definitions.live(tx, space)).def;
+		// The one place where a version goes live, so whatever else went wrong ends here.
+		if (untried(plan.def, live).length) throw new PlanError("no_tester");
 		const made = space
 			? await this.#append(tx, space, plan, turn.id)
 			: await this.#create(tx, plan, turn.id);
-		const live = {
+		const done = {
 			...made,
 			before: plan.from,
 			page: plan.show,
 			fresh: plan.fresh,
 		};
-		await turn.reach(tx, "live", { live });
+		await turn.reach(tx, "live", { live: done });
 		await replaceOthers(tx, { ...turn.scope, space: made.space }, turn.id);
-		return live;
+		return done;
 	}
 
 	async #append(

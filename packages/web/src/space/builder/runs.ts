@@ -15,6 +15,7 @@ import { reopened } from "./login.ts";
 import { PlanError, RowGone, STEPS, type Step, type TurnRow } from "./plan.ts";
 import { askedOf, type Base, baseOf, think } from "./think.ts";
 import { HeldTurn, lockTalk, replaceOthers, takeCut } from "./turns.ts";
+import { untried } from "./untried.ts";
 import { worldOf } from "./world.ts";
 
 export interface BuilderHost {
@@ -255,6 +256,8 @@ export class BuilderRuns {
 		const { app, definitions } = this.host;
 		const world = await worldOf(app, turn.scope.owner);
 		const base = await this.#drawnOn(access, definitions, row, plan.from);
+		if (!world.checker && untried(plan.def, base?.def).length)
+			throw new PlanError("no_tester");
 		const checked = fitting(plan.def, {
 			...(base && { base: base.def }),
 			past: base?.past ?? [],
