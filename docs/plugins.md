@@ -458,7 +458,7 @@ definePlugin({
 A store that does not keep `paused` leaves it out of the answer; the host then tells the person that the schedule still runs.
 `pausedFor` names what a pause was made for, so that whoever paused a schedule can end that pause and no other: `{ paused: true, pausedFor }` keeps the name only where the schedule was running, `{ paused: false, pausedFor }` changes nothing where the pause has another name or none, and any other pause or resume takes the name away.
 Both hold also for two changes at once, so check and write in one statement or under a lock.
-A store that does not keep it leaves it out of the answer too; a pause is then told from a later one only by the rest of the schedule.
+A store that does not keep it leaves it out of the answer too. Such a pause cannot be told from one made by hand, so in doubt it stays paused: putting a Space back does not resume the schedules that were paused with it, and the owner is told which ones are still paused.
 `claim` may get the schedule's own next run as `next`, for a run asked for through `SCHEDULE_RUNS`: the next run then stays as it is.
 
 The host checks replacements before setup:

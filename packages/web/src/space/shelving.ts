@@ -270,7 +270,7 @@ export class Shelving {
 		needed: ReadonlySet<string>,
 	): Promise<Noted | undefined> {
 		if (is === "stop" && !needed.has(name)) {
-			const halted = await this.schedules.halt(owner, name, { by, mark });
+			const halted = await this.schedules.halt(owner, name, by);
 			return halted && { name, by, ...halted };
 		}
 		if (mark) await this.schedules.goOn(owner, name, { by, mark });

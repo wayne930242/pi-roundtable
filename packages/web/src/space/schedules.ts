@@ -42,7 +42,7 @@ const isOwn = async (
 export interface PausedFor {
 	/** The request that archived it. */
 	by: string;
-	/** What it was right after that: another one now, and somebody has been at it since. */
+	/** What it was right after that: another one now, and somebody has changed it since. */
 	mark?: string | undefined;
 }
 /** Paused with its Space, or not, since this host cannot pause it. */
@@ -58,7 +58,6 @@ const lookOf = ({ channel, target, ...one }: Schedule): string =>
 		one.precheck ?? null,
 		one.precheckScript ?? null,
 		one.timeLimitMinutes ?? null,
-		one.pausedFor ?? null,
 	);
 /** What the store of the schedules knows such a pause by. */
 const nameOf = (request: string): string => `space-archive:${request}`;
@@ -117,12 +116,12 @@ export class SpaceSchedules {
 	async halt(
 		owner: string,
 		name: string,
-		{ by, mark }: PausedFor,
+		by: PausedFor["by"],
 	): Promise<Halted | undefined> {
 		const found = await this.#own(owner, name);
 		if (!found) return undefined;
 		if (found.paused)
-			return found.pausedFor === nameOf(by) || lookOf(found) === mark
+			return found.pausedFor === nameOf(by)
 				? { is: "off", mark: lookOf(found) }
 				: undefined;
 		try {
@@ -135,14 +134,17 @@ export class SpaceSchedules {
 		}
 	}
 
-	/** Lets one go on that was paused with its Space, unless somebody has been at it since. */
+	/**
+	 * Lets one go on that was paused with its Space, unless somebody has been at it since. In doubt it
+	 * stays paused, as with a store that does not keep what a pause was for.
+	 */
 	async goOn(
 		owner: string,
 		name: string,
 		{ by, mark }: PausedFor,
 	): Promise<void> {
 		const found = await this.#own(owner, name);
-		if (!found?.paused || lookOf(found) !== mark) return;
+		if (found?.pausedFor !== nameOf(by) || lookOf(found) !== mark) return;
 		try {
 			await this.#pause(found, false, nameOf(by));
 		} catch (error) {
