@@ -35,6 +35,18 @@ const notices = () =>
 const held = () => notices().filter((text) => text?.includes("Press again"));
 const resize = (px: number) => f.page.act(() => f.last().options.onHeight(px));
 
+test("a down on the outer frame is explained even before the first resize", async () => {
+	await start();
+	await f.page.act(() => {
+		const frame = document.querySelector(".space-custom iframe");
+		if (!frame) throw new Error("missing frame");
+		frame.dispatchEvent(
+			new PointerEvent("pointerdown", { bubbles: true, cancelable: true }),
+		);
+	});
+	expect(held()).toHaveLength(1);
+});
+
 test("a press begun during a hold is explained at once, and does nothing even after release", async () => {
 	await start();
 	await resize(200);

@@ -70,10 +70,19 @@ export async function pressControls(
 		if (!(await tab.ask("place", at))) continue;
 		await sleep(50);
 		const before = (await tab.ask("acts")).length;
-		const place = await tab.ask("place", at);
-		if (!place) continue;
-		while ((await tab.ask("stillMs")) < 600) await sleep(100);
-		await tab.click(place);
+		// Waiting for the part above can move the control. Bringing it back into view
+		// can move it again. Only the last measurement is a place to press.
+		const aimed = await until(async () => {
+			if ((await tab.ask("stillMs")) < 600) return false;
+			const point = await tab.ask("place", at);
+			return (await tab.ask("stillMs")) >= 600 && { point };
+		}, 5_000);
+		if (!aimed) {
+			await findings.add(tab, failureOf(el, name, "it never stood still"));
+			continue;
+		}
+		if (!aimed.point) continue;
+		await tab.click(aimed.point);
 		let missing = "";
 		await until(async () => {
 			missing = await tab.ask("missing", at, before);

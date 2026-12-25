@@ -9,18 +9,20 @@ import type {
 	SpaceView,
 } from "../../../src/api-types.ts";
 import { rowOf } from "../../../src/space/answers.ts";
+import {
+	checkAnswers,
+	checkRecords,
+	sampleDay,
+} from "../../../src/space/check/samples.ts";
 import type { CheckAct, CheckSpace } from "../../../src/space/check/types.ts";
 import { whenOf } from "../../../src/space/clock.ts";
 import { isPart, placed } from "../../../src/space/parts.ts";
-import {
-	type SampleRecord,
-	sampleAnswers,
-	sampleOf,
-} from "../../../src/space/sample.ts";
+import type { SampleRecord } from "../../../src/space/sample.ts";
 import type { Id, Kind, SpaceDef, Vals } from "../../../src/space/types.ts";
 import { type Given, valuesOf } from "../../../src/space/values.ts";
 import { ApiFailure } from "../../lib/api.ts";
 import { PocketServer } from "../../lib/pocket-server.ts";
+import { time } from "../parts/bits.tsx";
 
 interface Kept extends SampleRecord {
 	version: number;
@@ -38,7 +40,7 @@ const nothing = () => new ApiFailure("Not found", undefined, 404, {});
 export class CheckServer extends PocketServer {
 	readonly acts: CheckAct[] = [];
 	readonly refused: string[] = [];
-	readonly #now = new Date();
+	readonly #now: Date;
 	readonly #records: Kept[];
 	readonly #paused = new Set<string>();
 	#rev = 1;
@@ -46,12 +48,14 @@ export class CheckServer extends PocketServer {
 	constructor(
 		private readonly space: CheckSpace,
 		private readonly empty: boolean,
+		now = new Date(),
 	) {
 		super("check");
+		this.#now = sampleDay(now);
 		this.#records = empty
 			? []
 			: space.def.kinds.flatMap((kind) =>
-					sampleOf(kind, { until: this.#now }).map((record) => ({
+					checkRecords(kind, this.#now).map((record) => ({
 						...record,
 						version: 1,
 					})),
@@ -132,8 +136,9 @@ export class CheckServer extends PocketServer {
 		return {
 			version: 1,
 			rev: this.#rev,
-			answers: sampleAnswers({ ...def, queries } satisfies SpaceDef, {
+			answers: checkAnswers({ ...def, queries } satisfies SpaceDef, {
 				sources,
+				time,
 				until: this.#now,
 				empty: this.empty && !this.#records.length,
 				records: ({ id }) =>
@@ -187,6 +192,7 @@ export class CheckServer extends PocketServer {
 					kind,
 					{ from: kind.id, pick: "rows" },
 					{ id, at, vals, version, when: whenOf(at, "UTC") },
+					{ time },
 				),
 				kind: kind.id,
 				version,

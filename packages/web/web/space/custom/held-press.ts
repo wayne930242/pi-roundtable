@@ -11,9 +11,12 @@ type Move = "height" | "layout" | "end";
 const holds = new WeakMap<Element, (cause: Move) => boolean>();
 export function partMoved(box: Element, cause: Move = "layout"): boolean {
 	const root = rootOf(box);
-	if (!root) return true;
+	return root ? holdFor(root)(cause) : true;
+}
+
+function holdFor(root: Element) {
 	const renew = holds.get(root);
-	if (renew) return renew(cause);
+	if (renew) return renew;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let until = 0;
 	let frozen = false;
@@ -81,7 +84,7 @@ export function partMoved(box: Element, cause: Move = "layout"): boolean {
 		return true;
 	};
 	holds.set(root, move);
-	return move(cause);
+	return move;
 }
 
 /** Count the union. During a new hold the rolling total cannot decrease, so
@@ -114,6 +117,9 @@ function rollingHold() {
 export function watchPlace(box: Element) {
 	const root = rootOf(box);
 	if (!root) return;
+	// A scroll can split a press across the frame boundary even before any resize.
+	// Install the listener now without starting a hold or spending its budget.
+	holdFor(root);
 	const place = () => {
 		const rect = box.getBoundingClientRect(),
 			outer = root.getBoundingClientRect();

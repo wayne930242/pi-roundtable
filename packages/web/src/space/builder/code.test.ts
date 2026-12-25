@@ -4,10 +4,15 @@ import {
 	balconyCode,
 	balconySteps,
 } from "../../../scripts/fixture-balcony.ts";
+import { health, healthHost } from "../example/health.ts";
 import { CODE_BYTES } from "../frame/document.ts";
 import type { PartProps } from "../types.ts";
 import { readCode } from "./code.ts";
-import { type CodeAsked, codeMessageOf } from "./code-prompt.ts";
+import {
+	CODE_INSTRUCTIONS,
+	type CodeAsked,
+	codeMessageOf,
+} from "./code-prompt.ts";
 import { UNWRITTEN } from "./reply.ts";
 
 const part = balcony.pages[0]?.els.plan?.props as PartProps["Custom"];
@@ -94,6 +99,46 @@ describe("an answer with the code of a part", () => {
 		expect(wrongOf(recorded({ litres: { gt: 1 } }))).toContain("`vals`");
 		expect(wrongOf(recorded({}))).toContain("`vals`");
 	});
+});
+
+test("the message names the zone and the full lengths, previewing twelve rows in the host language", () => {
+	const message = JSON.parse(
+		codeMessageOf({
+			locale: "zh-TW",
+			request: "Show sleep and pressure",
+			brief: { does: "Show sleep and pressure" },
+			part: {
+				el: "chart",
+				page: "today",
+				props: {
+					...part,
+					reads: ["all_bp", "year", "sleep_last"],
+				},
+			},
+			def: {
+				...health,
+				queries: {
+					...health.queries,
+					year: {
+						from: "source:watch.sleep",
+						pick: "rows",
+						days: 365,
+						order: "old",
+					},
+				},
+			},
+			sources: healthHost.sources ?? {},
+		}),
+	);
+	expect(CODE_INSTRUCTIONS).toContain("UTC");
+	expect(message.row_counts).toMatchObject({ year: 365, all_bp: 14 });
+	expect(message.sample.year.rows).toHaveLength(12);
+	expect(message.sample.sleep_last.text).toBe("7 \u5c0f\u6642 24 \u5206");
+	expect(
+		message.sample.all_bp.rows
+			.slice(0, 4)
+			.map(({ at }: { at: string }) => at.slice(11, 16)),
+	).toEqual(["07:20", "12:20", "18:20", "22:20"]);
 });
 
 test("whoever writes the code reads invented records alone, and nothing ends its quotation", () => {
