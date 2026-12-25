@@ -52,13 +52,13 @@ for (const locale of ["en", "zh-TW"]) {
 	const lines = (next: SpaceDef, live = diary()) =>
 		addressed(comparedWith(live, world, say, locale)(next), ["Ann"]);
 	const allNotes = zh
-		? "Ann也會看到：Diary（Note） · 不限日期"
+		? "Ann\u4e5f\u6703\u770b\u5230：Diary（Note） · \u4e0d\u9650\u65e5\u671f"
 		: "Ann will also see: Diary (Note) · all dates";
 	test(`${locale}: a week's filtered titles do not narrow all notes`, () => {
 		const mixed = diary(["title", { days: 7, ...good }], ["note", {}]);
 		expect(lines(mixed)).toEqual([
 			zh
-				? "Ann也會看到：Diary（Title） · 往前看 7 天 · 依Mood篩選"
+				? "Ann\u4e5f\u6703\u770b\u5230：Diary（Title） · \u5f80\u524d\u770b 7 \u5929 · \u4f9dMood\u7be9\u9078"
 				: "Ann will also see: Diary (Title) · up to 7 days back · filtered by Mood",
 			allNotes,
 		]);
@@ -81,8 +81,12 @@ for (const locale of ["en", "zh-TW"]) {
 			diary(["title", { limit: 2 }], ["note", { limit: 30 }]),
 		);
 		expect(split).toHaveLength(2);
-		expect(split[0]).toContain(zh ? "最多 2 筆" : "up to 2 records");
-		expect(split[1]).toContain(zh ? "最多 30 筆" : "up to 30 records");
+		expect(split[0]).toContain(
+			zh ? "\u6700\u591a 2 \u7b46" : "up to 2 records",
+		);
+		expect(split[1]).toContain(
+			zh ? "\u6700\u591a 30 \u7b46" : "up to 30 records",
+		);
 		expect(lines(diary(["title", good], ["note", good]))).toHaveLength(1);
 	});
 }
