@@ -5,7 +5,6 @@ import { Icon } from "./components/icons.tsx";
 import { type NavRoot, SteadyNav } from "./components/steady-nav.tsx";
 import { SteadyPane } from "./components/steady-pane.tsx";
 import { useSelector } from "./lib/app-store.ts";
-import { installStyle } from "./lib/lazy-style.ts";
 import { useMedia } from "./lib/media.ts";
 import { translate as t } from "./lib/messages.ts";
 import { useNotices } from "./lib/notices.ts";
@@ -19,12 +18,11 @@ import {
 	useSpacesKeeper,
 } from "./lib/space-live.ts";
 import { SHELF } from "./lib/steady-pages.ts";
+import { installSteadyStyle } from "./lib/steady-style.ts";
 import type { ShellProps } from "./page-shell.tsx";
 import { PANE_ICONS } from "./pages/more.tsx";
 import { PaneBody } from "./pane-body.tsx";
 import { waitingPage } from "./steady-page.tsx";
-import moreCss from "./styles/steady-more.css" with { type: "text" };
-import css from "./styles/steady-shell.css" with { type: "text" };
 
 /** Pages beside the panes that he has too: of his own account, and of the host. */
 const PAGES: ReadonlySet<string> = new Set([
@@ -54,8 +52,7 @@ function pagesOf(items: readonly NavItem[]): NavItem[] {
  * all else that he is served. With rooms of his own he comes here for the Spaces alone.
  */
 export function SharedShell(shell: ShellProps) {
-	installStyle("steady-shell", css);
-	installStyle("steady-more", moreCss);
+	installSteadyStyle();
 	const { config, route, items, waiting } = shell;
 	const wide = useMedia("(min-width: 1024px)");
 	const person = useSelector((state) => state.principal?.id);

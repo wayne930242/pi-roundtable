@@ -54,7 +54,8 @@ test("of every part there is, only the custom one has no drawing of its own here
 	const later = () => f.all(".space-later").map((one) => one.dataset.part);
 	await f.start(spaceServer([{ def: reading }]));
 	expect(later()).toEqual([]);
-	await f.page.click(f.button("More"));
+	// The page of this name, and not the menu in the head of the Space.
+	await f.page.click(f.button("More", ".space-tabs"));
 	expect(later()).toEqual(["Custom"]);
 });
 

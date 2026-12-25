@@ -24,7 +24,6 @@ import {
 } from "./components/steady-pane.tsx";
 import { store, useSelector } from "./lib/app-store.ts";
 import { settleBack } from "./lib/back-swipe.ts";
-import { installStyle } from "./lib/lazy-style.ts";
 import { LiveContext } from "./lib/live.ts";
 import { useMedia } from "./lib/media.ts";
 import { translate as t } from "./lib/messages.ts";
@@ -69,14 +68,13 @@ import {
 	type Root,
 	useRoots,
 } from "./lib/steady-roots.ts";
+import { installSteadyStyle } from "./lib/steady-style.ts";
 import { PrimaryStatus, useTaskStatus } from "./lib/task-status.ts";
 import { warmPage } from "./lib/warm-page.ts";
 import { WorkContext, type WorkVisit } from "./lib/work-return.ts";
 import { installWorkStyle } from "./lib/work-style.ts";
 import type { ShellProps } from "./page-shell.tsx";
 import { PageBody, waitingPage } from "./steady-page.tsx";
-import moreCss from "./styles/steady-more.css" with { type: "text" };
-import css from "./styles/steady-shell.css" with { type: "text" };
 
 const PocketEditor = warmPage(() => import("./components/pocket-editor.tsx"));
 const PocketPanel = lazy(() => import("./components/pocket-panel.tsx"));
@@ -92,8 +90,7 @@ export function SteadyShell(
 ) {
 	// The switch in the header is dressed by the list's styles, which else come with the list.
 	installWorkStyle();
-	installStyle("steady-shell", css);
-	installStyle("steady-more", moreCss);
+	installSteadyStyle();
 	const { config, live, items, work, listing } = shell;
 	const wide = useMedia("(min-width: 1024px)");
 	const pocket = config.app?.pocket === true;

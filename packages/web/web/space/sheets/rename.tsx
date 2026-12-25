@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { LIMITS } from "../../../src/space/limits.ts";
+import { TextField } from "../../components/fields.tsx";
 import { Sheet } from "../../components/sheet.tsx";
 import { translate as t } from "../../lib/messages.ts";
 import { rename } from "../acts.ts";
@@ -48,7 +49,7 @@ function Form({
 		<form className="space-rename" noValidate onSubmit={submit}>
 			<label>
 				{t("What the Space is called")}
-				<input
+				<TextField
 					name="space-name"
 					value={name}
 					autoComplete="off"

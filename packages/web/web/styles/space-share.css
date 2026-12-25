@@ -16,8 +16,8 @@
 	min-height: 52px;
 }
 
-.space-share li > span:not(.space-initial),
-.space-person > span:not(.space-initial) {
+.space-person > span:not(.space-initial),
+.space-share li > span:not(.space-initial) {
 	flex: 1;
 	min-width: 0;
 	overflow-wrap: anywhere;
@@ -59,6 +59,11 @@
 	background: none;
 	color: var(--text);
 	font-weight: 400;
+}
+
+.space-person:hover {
+	background: none;
+	color: var(--accent-ink);
 }
 
 .space-person[aria-pressed="true"] {
