@@ -17,6 +17,14 @@ export const unheard = ({ signedOut = false } = {}): string =>
 		? t("The sign-in has ended. Reload the page to sign in again.")
 		: t("No answer came. Press again: it is never done twice.");
 
+/** Why nothing was sent: the box is not what he pressed at any more. */
+export const sentElsewhere = (): string =>
+	t("Words were sent from another page just now. Look at it before you send.");
+export const changedElsewhere = (): string =>
+	t("This was changed on another page. Look at it, then send it.");
+export const arrivedInPart = (): string =>
+	t("Part of this had arrived before. Look at what is left, then send it.");
+
 /** Why his words were not taken. They are still in the box. */
 export function askRefused(code: RefusedCode): string {
 	switch (code) {

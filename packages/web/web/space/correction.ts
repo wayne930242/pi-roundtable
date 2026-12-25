@@ -9,7 +9,7 @@ import type {
 } from "../../src/space/types.ts";
 import { translate as t } from "../lib/messages.ts";
 import { signal } from "../lib/signal.ts";
-import { KeptWords } from "./device.ts";
+import { KeptWords, type SentWords } from "./device.ts";
 import type { OpenSpace } from "./open-space.ts";
 import {
 	beyond,
@@ -18,6 +18,7 @@ import {
 	sameWords,
 	type Typed,
 	typedValue,
+	wordsOf,
 } from "./typed.ts";
 import { faultsOf, refusalText } from "./wording.ts";
 import { type Ask, isPutBack } from "./writes.ts";
@@ -61,6 +62,15 @@ function join(copies: readonly Kept[]): Kept | undefined {
 	return first && withBeside(first, others);
 }
 
+/** What stands here without the changes that another page saved. */
+function unsaved(kept: Kept, sent: SentWords): Kept {
+	const isSent = ({ typed, doubt }: Kept) =>
+		sent.took(doubt?.body.requestId) || (!doubt && sent.has(wordsOf(typed)));
+	const left = (kept.beside ?? []).filter((one) => !isSent(one));
+	const { doubt: _doubt, ...rest } = kept;
+	return withBeside(isSent(kept) ? { ...rest, typed: {} } : kept, left);
+}
+
 /**
  * What a person does to one record in its sheet. It stands by itself, so his words outlast the sheet
  * when the page takes it away, and on the device until they are saved or he closes the sheet.
@@ -92,6 +102,7 @@ export class Correction {
 		this.#words = new KeptWords<Kept | undefined>(space.device, name, {
 			join,
 			held: isHeld,
+			without: unsaved,
 		});
 	}
 	get #kept(): Kept | undefined {
@@ -167,12 +178,16 @@ export class Correction {
 		this.#emit();
 	}
 	/**
-	 * Another page of this login wrote on, saved these words, or let them go: a copy nobody touched here
-	 * follows, and then this is true. What he typed here himself is kept on the device again.
+	 * Another page of this login wrote on, or let words go: a copy nobody touched here follows, and what
+	 * he typed here himself is kept on the device again. What was saved there goes here too. True when
+	 * he has something to see.
 	 */
 	follow(): boolean {
-		if (!this.#words.follow()) return false;
-		this.said = undefined;
+		const { held } = this;
+		const followed = this.#words.follow();
+		if (!followed) return false;
+		this.said =
+			followed === "sent" && held && !this.busy ? changed() : undefined;
 		this.faults = {};
 		this.#emit();
 		return true;
@@ -210,6 +225,8 @@ export class Correction {
 		if (outcome.is === "lost") return;
 		const saved = outcome.is === "saved" && !isPutBack(doubt);
 		const { vals } = doubt.body;
+		if (saved && vals)
+			this.#words.sent(doubt.body.requestId, wordsOf(kept.typed));
 		const typed = saved
 			? beyond(kept.typed, vals ? Object.keys(vals) : this.#live())
 			: kept.typed;
@@ -229,8 +246,8 @@ export class Correction {
 			),
 		);
 	}
+	/** They hold what he sees and types, also when another page has other words by now. */
 	write(field: Id, value: string | boolean): void {
-		this.follow();
 		if (this.locked) return;
 		const { [field]: _fault, ...faults } = this.faults;
 		this.faults = faults;
@@ -251,7 +268,13 @@ export class Correction {
 	// Each of these answers whether the sheet has nothing more to show.
 
 	async save(): Promise<boolean> {
-		this.follow();
+		if (this.busy) return false;
+		// He sees what is saved: when it is not that any more, he is shown what it is.
+		if (this.follow()) {
+			this.said ??= changed();
+			this.#emit();
+			return false;
+		}
 		const { kind } = this;
 		if (this.locked || !kind) return false;
 		const read = readTyped(kind, this.typed, this.vals);
@@ -318,7 +341,8 @@ export class Correction {
 			return !this.#live().some((id) => Object.hasOwn(this.typed, id));
 		}
 		this.#clear();
-		const { vals } = ask.body;
+		const { requestId, vals } = ask.body;
+		if (vals) this.#words.sent(requestId, wordsOf(kept.typed));
 		this.#rest(vals ? Object.keys(vals) : this.#live());
 		if (record.gone) this.space.removed(record);
 		else if (again) this.space.done(t("It was saved after all."));
@@ -372,4 +396,5 @@ export class Correction {
 	}
 }
 
+const changed = () => refusalText({ code: "stale" });
 const DELETED = () => t("It was deleted elsewhere meanwhile.");

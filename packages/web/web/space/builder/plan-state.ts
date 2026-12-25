@@ -13,6 +13,10 @@ export const atWork = (turn: TalkTurn | undefined): boolean =>
 export const atSwap = (turn: PlanTurn | undefined): boolean =>
 	turn?.state === "live" || (turn?.state === "building" && !turn.may);
 
+/** Whether a plan still is what was seen of it. */
+export const isAs = (turn: PlanTurn, saw: PlanSeen): boolean =>
+	turn.state === saw.state && turn.mark === saw.mark;
+
 /** What of a plan stands on the page: a press on it is about that and nothing newer. */
 export const seenOf = ({ state, mark }: PlanTurn): PlanSeen => ({
 	state,

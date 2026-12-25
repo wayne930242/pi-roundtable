@@ -47,6 +47,12 @@ export const ZH_TW_HELPER: Readonly<Record<string, string>> = {
 	"It was too late to stop it.": "來不及停了。",
 	"This has just changed. Look again before you press.":
 		"這裡剛換過，看一下再按。",
+	"Words were sent from another page just now. Look at it before you send.":
+		"剛才從另一個分頁送出去了。先看一下再送。",
+	"This was changed on another page. Look at it, then send it.":
+		"這裡的字在另一個分頁改過了。先看一下再送。",
+	"Part of this had arrived before. Look at what is left, then send it.":
+		"前面的字之前就送到了。先看剩下的再送。",
 	"This has just changed. Look at it, then send your words.":
 		"這裡剛換過，看一下再送出。",
 	// The drawing

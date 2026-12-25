@@ -41,6 +41,12 @@ export function refusalText({ code }: Pick<Refused, "code">): string {
 	}
 }
 
+/** Why nothing was saved: the form is not what he pressed at any more. */
+export const savedElsewhere = (): string =>
+	t("An entry was saved here from another page. Look before you save.");
+export const typedElsewhere = (): string =>
+	t("This was changed on another page. Look at it, then save it.");
+
 /** What is wrong with a value, at its field. */
 function faultText(fault: ValueFault, { name, min, max, step }: Field): string {
 	switch (fault) {

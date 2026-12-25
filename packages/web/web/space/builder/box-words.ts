@@ -1,4 +1,5 @@
 import type { TalkAsk } from "../../../src/api-types.ts";
+import type { SentWords } from "../device.ts";
 
 // What stands in the box of a talk, as the device keeps it.
 
@@ -49,5 +50,14 @@ export function join(copies: readonly Kept[]): Kept {
 				all.findIndex((one) => one.body.requestId === body.requestId) === at,
 		);
 	return { ...(text && { text }), ...(doubts.length && { doubts }) };
+}
+/** The box without the words that another page sent. */
+export function without(
+	{ text = "", doubts = [] }: Kept,
+	sent: SentWords,
+): Kept {
+	const left = sent.in(text).reduce(beyond, text);
+	const open = doubts.filter(({ body }) => !sent.took(body.requestId));
+	return { ...(left && { text: left }), ...(open.length && { doubts: open }) };
 }
 export const isHeld = ({ text = "" }: Kept) => text.trim() !== "";
