@@ -204,7 +204,8 @@ export function mayBeFramed(rest: string): boolean {
 	return !!parts && FRAMED.some((path) => matches(path, parts));
 }
 
-const SPACE_RULES = [
+/** What stands below `api/spaces`, on a host that has them. */
+export const SPACE_RULES: readonly Rule[] = [
 	row(["POST"], "api/spaces/frame-test", "O", true),
 	row(["DELETE"], "api/spaces/frame-test/:test", "O", true),
 	row(["GET"], "api/spaces/frame-test/:test/:frame", "O", true),
@@ -224,7 +225,8 @@ const SPACE_RULES = [
 	row(["POST"], "api/spaces/:id/records/:record/restore", "O", true),
 ];
 
-const POCKET_RULES = [
+/** What stands below `api/pocket`, on a host with the notebook. */
+export const POCKET_RULES: readonly Rule[] = [
 	row(["GET"], "api/pocket", "O", true),
 	row(["GET"], "api/pocket/acts", "O", true),
 	row(["GET"], "api/pocket/acts/:act", "O", true),

@@ -45,6 +45,7 @@ export const OTHER = "space-other";
 interface Options {
 	spaces?: SpaceOptions | null;
 	legacyNavigation?: boolean;
+	pocket?: boolean;
 	openCoordinator?: boolean;
 	ledger?: boolean;
 	timeZone?: string;
@@ -57,10 +58,11 @@ interface Options {
 	oidc?: { auth: WebAuthOptions; provider: string };
 }
 
-/** A real host of two owners and a member, each with a login of their own. */
+/** A real host of two owners and three members, each with a login of their own. */
 export async function spaceHost({
 	spaces = { sources: [watch] },
 	legacyNavigation = false,
+	pocket = false,
 	openCoordinator = true,
 	ledger = true,
 	runTurn = async () => ({ ok: true, text: "Done." }),
@@ -85,7 +87,7 @@ export async function spaceHost({
 			owner: ["rooms", "schedules", "profile"],
 			member: ["profile"],
 		},
-		appearance: { openCoordinator, legacyNavigation },
+		appearance: { openCoordinator, legacyNavigation, pocket },
 		...(spaces && { spaces }),
 		...(oidc
 			? { auth: oidc.auth }
@@ -124,7 +126,11 @@ export async function spaceHost({
 					principal: `space-${name}`,
 					identities: [`${provider}:${name}`],
 				})),
-				members: { identities: ["space:member"] },
+				members: {
+					identities: ["member", "guest", "former"].map(
+						(name) => `space:${name}`,
+					),
+				},
 				provisioning: { app: "admitted" },
 			},
 			agents: [
@@ -175,6 +181,13 @@ export async function spaceHost({
 			...(headers && { headers }),
 			...(body && { body: JSON.stringify(body) }),
 		});
+	/** Any other request below the mount's `api/`. */
+	const call = (path: string, method: string, who: string, body?: object) =>
+		rest({ socket }, path, {
+			method,
+			who,
+			...(body && { body: JSON.stringify(body) }),
+		});
 	async function ok<T>(asked: Promise<Response>): Promise<T> {
 		const response = await asked;
 		const text = await response.text();
@@ -193,6 +206,8 @@ export async function spaceHost({
 		turns,
 		sql: host.context.database(),
 		request,
+		call,
+		ok,
 		config: async (who = "owner") =>
 			(await ok<ConfigView>(rest({ socket }, "config", { who }))).app,
 		shelf: (query = "", who = "owner") =>
