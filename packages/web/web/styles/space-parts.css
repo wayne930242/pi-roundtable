@@ -788,7 +788,8 @@ button.space-danger {
 
 /* Of more than one line, it keeps the room above and below that one line has. */
 .space-table td:not([data-whole]) {
-	padding-block: 10px;
+	padding-top: 10px;
+	padding-bottom: 10px;
 }
 
 .space-table [data-column="when"] {
