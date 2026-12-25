@@ -1,11 +1,13 @@
 import type { SpaceSchedule } from "./api-types.ts";
 import { isPart, OPENS, placed } from "./parts.ts";
+import { holds, keyOf, reachOf } from "./reach.ts";
 import type {
 	El,
 	Field,
 	Id,
 	Kind,
 	Page,
+	Press,
 	Query,
 	QueryAnswer,
 	SpaceDef,
@@ -20,6 +22,11 @@ export interface SharedView {
 	def: SpaceDef;
 	/** The kinds he may add an entry of. */
 	offers: ReadonlySet<Id>;
+	/**
+	 * By page, the parts its owner alone sees there, without what stands inside another one of them.
+	 * That the buttons which act for him are his goes without saying.
+	 */
+	alone: ReadonlyMap<Id, readonly Id[]>;
 	/** An answer with what is drawn of it. */
 	tell(query: Id, answer: QueryAnswer): QueryAnswer;
 }
@@ -79,6 +86,9 @@ function work(def: SpaceDef): SharedView {
 			pages,
 		},
 		offers,
+		alone: new Map(
+			def.pages.map((page, at) => [page.id, aloneOn(page, pages[at])]),
+		),
 		tell: (query, answer) => told(answer, drawn.get(query) ?? {}),
 	};
 }
@@ -86,18 +96,51 @@ function work(def: SpaceDef): SharedView {
 // ── The parts ──
 
 /**
- * The pages, with the buttons that open something he gets. One that opens a part of its owner's
- * alone is left out as that part is; what a button opens may be another button, so it is looked for
- * until no more comes of it.
+ * The pages, without what no control on them brings up: only a control that is left there counts, so
+ * what goes may take another part with it, and it is looked again until nothing does.
  */
 function pagesOf(def: SpaceDef): Page[] {
+	const out = new Set<string>();
+	for (;;) {
+		const pages = opened(def, out);
+		const reached = reachOf(pages);
+		const before = out.size;
+		for (const { id: page, els } of pages)
+			for (const id of Object.keys(els)) {
+				const key = keyOf(page, id);
+				if (!reached.has(key)) out.add(key);
+			}
+		if (out.size === before) return pages;
+	}
+}
+
+/**
+ * The pages without these, and with the buttons that open something he gets. One that opens a part
+ * of its owner's alone is left out as that part is; what a button opens may be another button, so it
+ * is looked for until no more comes of it.
+ */
+function opened(def: SpaceDef, out: ReadonlySet<string>): Page[] {
 	let read = new Set<string>();
 	for (;;) {
-		const pages = def.pages.map((page) => pageOf(page, read));
+		const pages = def.pages.map((page) => pageOf(page, read, out));
 		const now = new Set(pages.flatMap(placed).flatMap(uiRead));
 		if (now.size === read.size) return pages;
 		read = now;
 	}
+}
+function aloneOn({ main, side, els }: Page, left: Page | undefined): Id[] {
+	const his = (id: Id): boolean => {
+		const { type, on, children = [] } = els[id] as El;
+		return type === "Button"
+			? !OPENS.has(on?.press?.do as Press["do"])
+			: children.length > 0 && children.every(his);
+	};
+	const walk = (ids: readonly Id[]): Id[] =>
+		ids.flatMap((id) => {
+			if (left?.els[id]) return walk(els[id]?.children ?? []);
+			return his(id) ? [] : id;
+		});
+	return walk([...main, ...side]);
 }
 /** The places of the page's own state that an element shows or goes by. */
 function uiRead(el: El): string[] {
@@ -111,17 +154,19 @@ function uiRead(el: El): string[] {
 
 /** A page without what is not for him; he sees every page, also one that has nothing left. */
 function pageOf(
-	{ id, name, main, side, els }: Page,
+	{ id: page, name, main, side, els }: Page,
 	read: ReadonlySet<string>,
+	out: ReadonlySet<string>,
 ): Page {
 	const left: Record<Id, El> = {};
 	const keep = (ids: readonly Id[]): Id[] =>
 		ids.filter((id) => {
-			const el = els[id] && elementOf(els[id], keep, read);
+			if (!els[id] || out.has(keyOf(page, id))) return false;
+			const el = elementOf(els[id], keep, read);
 			if (el) left[id] = el;
 			return el !== undefined;
 		});
-	return { id, name, main: keep(main), side: keep(side), els: left };
+	return { id: page, name, main: keep(main), side: keep(side), els: left };
 }
 
 function elementOf(
@@ -131,7 +176,7 @@ function elementOf(
 ): El | undefined {
 	const { type, children, visible, repeat, on } = el;
 	// What stands on the page for its owner alone, and every button that does more than open something.
-	if (forOne(el) && !meets(el)) return undefined;
+	if (visible && forOne(el) && !holds(visible, false)) return undefined;
 	if (type === "Button") {
 		const press = on?.press;
 		if (!press || !OPENS.has(press.do)) return undefined;
@@ -150,13 +195,6 @@ function elementOf(
 }
 
 const forOne = ({ visible }: El): boolean => visible?.$state === "/me/owner";
-/** Whether what depends on who is there is there for him. */
-function meets({ visible = { $state: "/", eq: true } }: El): boolean {
-	const { $state: _, ...compare } = visible;
-	if ("eq" in compare) return compare.eq === false;
-	return "ne" in compare && compare.ne !== false;
-}
-
 /** The props without what only an owner's controls need. */
 function propsOf(el: El, inside: readonly Id[] | undefined): El["props"] {
 	const { type, props, children = [] } = el;

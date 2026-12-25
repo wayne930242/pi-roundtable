@@ -1,6 +1,7 @@
 import { answerHead } from "../answers.ts";
 import type { Cloth } from "../api-types.ts";
 import { sampleState } from "../sample.ts";
+import { sharedView } from "../shared-view.ts";
 import type { El, Id, Page, Query, SpaceDef, SpaceState } from "../types.ts";
 import { actsOf } from "./acts.ts";
 import {
@@ -75,7 +76,9 @@ export function hereOf(all: Compared): string[] {
 		...names(told.at, say("Only there at times: {parts}")),
 		...names(told.other, say("There at other times than now: {parts}")),
 		...names(told.always, say("Always there from then on: {parts}")),
-		...names(told.alone, say("Seen by you alone: {parts}")),
+		...[told.alone, ...on.aloneElsewhere()].flatMap((parts) =>
+			names(parts, say("Seen by you alone: {parts}")),
+		),
 		...names(told.others, say("Seen by others and not by you: {parts}")),
 		...told.days,
 		...names(
@@ -250,12 +253,16 @@ class OnPage {
 		const forms: string[] = [];
 		const days: string[] = [];
 		const reads = new Set<string>();
+		const alone = this.#newlyAlone(page, live);
 		for (const id of ids) {
 			const el = page.els[id];
 			if (!el) continue;
 			const was =
 				live && Object.hasOwn(live.els, id) ? live.els[id] : undefined;
-			if (!same(el.visible, was?.visible)) told[whenOf(el, was)].push(id);
+			const when = same(el.visible, was?.visible) ? undefined : whenOf(el, was);
+			if (when) told[when].push(id);
+			// Also what nobody else can open any more, by whatever change that is.
+			if (when !== "alone" && alone.includes(id)) told.alone.push(id);
 			if (!was) {
 				if (this.#looks(without(page, id)) === this.#look) told.hidden.push(id);
 				continue;
@@ -293,6 +300,29 @@ class OnPage {
 			days,
 			reads: [...reads],
 		};
+	}
+
+	/** What on a page is his alone from now on, and was not before. */
+	#newlyAlone(page: Page, live: Page | undefined): Id[] {
+		const { def, base } = this.all;
+		const before =
+			live &&
+			base &&
+			sharedView({
+				...base.def,
+				pages: base.def.pages.map((one) => (one.id === live.id ? live : one)),
+			}).alone.get(live.id);
+		const now = sharedView(def).alone.get(page.id) ?? [];
+		return now.filter((id) => !before?.includes(id));
+	}
+	/** The same of each page that is not drawn, by name: what is changed here may close something there. */
+	aloneElsewhere(): string[][] {
+		const { def, base, state } = this.all;
+		return def.pages.flatMap((page) => {
+			if (page.id === this.page.id) return [];
+			const live = base?.def.pages.find(({ id }) => id === page.id);
+			return [this.#namesOn(page, state).of(this.#newlyAlone(page, live))];
+		});
 	}
 
 	#gone(): string[] {

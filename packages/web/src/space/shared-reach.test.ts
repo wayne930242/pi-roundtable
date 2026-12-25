@@ -219,6 +219,19 @@ describe("what no control of hers brings up is not sent", () => {
 	});
 });
 
+test("in a Space too tangled to be walked through, what was not come upon stays out and the rest is there", () => {
+	const els: Record<Id, El> = {
+		early: list(at("s0")),
+		late: form(at("s39"), ["walk"]),
+	};
+	for (let step = 0; step < 40; step++)
+		els[`t${step}`] = turn(`s${step}`, step ? at(`s${step - 1}`) : {});
+	const left = hers(els);
+	expect(left).toMatchObject({ queries: ["all"], kinds: ["note"], offers: [] });
+	expect(left.els).toContain("early");
+	expect(left.els).toContain("t1");
+});
+
 describe("what a control of hers brings up is sent", () => {
 	test("whatever stands open at the start", () => {
 		expect(

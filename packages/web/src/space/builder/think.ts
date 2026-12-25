@@ -13,6 +13,7 @@ import { placed } from "../parts.ts";
 import { readKinds } from "../rules/kinds.ts";
 import { Reader } from "../rules/reader.ts";
 import { sampleState } from "../sample.ts";
+import { sharedView } from "../shared-view.ts";
 import type { SpaceDef } from "../types.ts";
 import { changesOf } from "./changes.ts";
 import { draw } from "./draw.ts";
@@ -227,7 +228,7 @@ function planned(
 		state,
 		say,
 	});
-	const page = def.pages.find(({ id }) => id === show);
+	const page = sharedView(def).def.pages.find(({ id }) => id === show);
 	return {
 		will,
 		did,

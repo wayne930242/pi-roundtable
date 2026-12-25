@@ -246,7 +246,7 @@ describe("what would go live beside it", () => {
 		);
 		expect([...(told.split(": ")[1] ?? "")]).toHaveLength(121);
 		expect(told).toEndWith("…");
-		for (const [act, said] of [
+		for (const [act, ...said] of [
 			[{ do: "ask", text: "Why?" }, "Pressing “Go” asks Guide: Why?"],
 			[
 				{ do: "page", page: "log" },
@@ -259,8 +259,10 @@ describe("what would go live beside it", () => {
 			[
 				{ do: "set", at: "/ui/all", to: true },
 				"Pressing “Go” changes what this page shows",
+				// Nothing goes by that place, so nobody else is given the button.
+				"Seen by you alone: “Go”",
 			],
-		] as [Press, string][])
+		] as [Press, ...string[]][])
 			expect(
 				await hereOf(health, "today", [
 					(def) => {
@@ -269,7 +271,7 @@ describe("what would go live beside it", () => {
 						page.main.push("go");
 					},
 				]),
-			).toEqual([said]);
+			).toEqual(said);
 	});
 
 	test("what a page that is not drawn, and a whole new Space, can start is told", async () => {
@@ -434,7 +436,7 @@ describe("what would go live beside it", () => {
 			elOf(def, "show").visible = mine;
 		};
 		expect(said(await hereOf(live, "bp", [hides]))).toEqual([
-			"Seen by you alone: “Add on bp”, “Show”",
+			"Seen by you alone: “Show”, “Add on bp”",
 			"Seen by you alone: “Add on log”",
 		]);
 		// It was so before, and is no news.
