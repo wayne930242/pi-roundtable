@@ -66,7 +66,7 @@ test("the last duration and rows use the same units as a Chinese axis", async ()
 	await loadBuiltInMessages(space.locale);
 	try {
 		const { year, last } = await data("2026-05-01T18:24:00Z");
-		expect(last?.text).toBe("7 小時 24 分");
+		expect(last?.text).toBe("7 \u5c0f\u6642 24 \u5206");
 		expect(year?.rows.at(-1)?.text).toBe(last?.text ?? "");
 	} finally {
 		await loadBuiltInMessages(undefined);

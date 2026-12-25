@@ -133,7 +133,7 @@ test("the message names the zone and the full lengths, previewing twelve rows in
 	expect(CODE_INSTRUCTIONS).toContain("UTC");
 	expect(message.row_counts).toMatchObject({ year: 365, all_bp: 14 });
 	expect(message.sample.year.rows).toHaveLength(12);
-	expect(message.sample.sleep_last.text).toBe("7 小時 24 分");
+	expect(message.sample.sleep_last.text).toBe("7 \u5c0f\u6642 24 \u5206");
 	expect(
 		message.sample.all_bp.rows
 			.slice(0, 4)
