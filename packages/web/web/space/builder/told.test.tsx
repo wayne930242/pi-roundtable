@@ -60,6 +60,16 @@ test("it stands there too where a stopped or failed plan is built after all", as
 	expect(line()?.textContent).toContain("2 more changes are told above");
 });
 
+test("it does not stand on a plan that has no button to press now", async () => {
+	await drawn({ here: seven });
+	b.fail("cut");
+	await f.told();
+	expect(line()?.textContent).toContain("2 more changes are told above");
+	b.ask("From another page");
+	await f.told();
+	expect(f.said()).not.toContain("told above");
+});
+
 test("a long sentence is cut, and all of it is there in place at one press", async () => {
 	const long = `Pressing “Go” asks Guide: ${"all of it ".repeat(60)}and stop.`;
 	await drawn({ here: ["Short.", long] });

@@ -3,6 +3,7 @@ import { health, healthHost } from "../example/health.ts";
 import { reading } from "../fixtures/defs/every-part.ts";
 import type { Page, SpaceDef } from "../types.ts";
 import { type Drawing, draw } from "./draw.ts";
+import { inkOf } from "./look.ts";
 import { fits } from "./widths.ts";
 
 const drawn = (def: SpaceDef, show: string, more: Partial<Drawing> = {}) =>
@@ -310,6 +311,23 @@ describe("the drawing", () => {
 			"LONG",
 			"Not always there: GHOST, MANY, NONE, UNSET, SECRET, LONG, NEVER",
 		]);
+	});
+
+	test("what is not always there is named pale, unless some of it is new", () => {
+		const def = structuredClone(health);
+		const [today] = def.pages as [Page];
+		const { recovery } = today.els;
+		if (recovery) recovery.visible = { $state: "/data/bp_count/value", lt: 9 };
+		const line = (now: SpaceDef) => {
+			const { svg } = drawn(now, today.id, { base: def });
+			expect(wordsIn(svg).join(" ")).toContain("Not always there");
+			return wordsIn(inkOf(svg)).join(" ").includes("Not always there");
+		};
+		expect(line(def)).toBe(false);
+		const next = structuredClone(def);
+		const [page] = next.pages as [Page];
+		page.els.entry = { ...page.els.entry, visible: recovery?.visible } as never;
+		expect(line(next)).toBe(true);
 	});
 
 	test("a sheet, a fold or a later tab with something new in it is in ink", () => {

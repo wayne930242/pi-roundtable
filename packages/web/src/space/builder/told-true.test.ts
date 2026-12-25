@@ -293,6 +293,33 @@ describe("a sentence that would not be so is not told", () => {
 		]);
 	});
 
+	test("a box that moves is told by itself, without the parts that went with it", async () => {
+		const live = changed(
+			health,
+			boxed(
+				"bp",
+				"box",
+				{ type: "Section", props: { title: "Box" } },
+				"bp_entry",
+				"bp_high",
+			),
+			(def) => {
+				const page = pageOf(def, "bp");
+				const rest = ["one", "two", "three", "four"];
+				for (const id of rest) page.els[id] = text(id);
+				page.side = [...page.side.filter((id) => id !== "box"), ...rest];
+				page.side.push("box");
+			},
+		);
+		const up: Change = (def) => {
+			const page = pageOf(def, "bp");
+			page.side = ["box", ...page.side.filter((id) => id !== "box")];
+		};
+		expect(await hereOf(live, "bp", [hello("bp"), up])).toEqual([
+			"In another place on the page: “Box”",
+		]);
+	});
+
 	test("the very same part under another id is neither new nor changed", async () => {
 		const other: Change = (def) => {
 			const page = pageOf(def, "bp");
@@ -378,6 +405,29 @@ describe("what the drawing shows too little of", () => {
 			expect((await hereOf(live, "bp", [hello("bp"), change])).join()).toBe(
 				"Changed as well: “Rules”",
 			);
+	});
+
+	test("a part that came out of its box, or got one of its own, is named", async () => {
+		const live = changed(
+			health,
+			(def) => {
+				const page = pageOf(def, "bp");
+				for (const id of ["one", "two"]) page.els[id] = text(id);
+				page.main.push("one", "two");
+			},
+			boxed("bp", "box", {}, "one", "two"),
+		);
+		const out: Change = (def) => {
+			elOf(def, "box").children = ["one"];
+			pageOf(def, "bp").main.push("two");
+		};
+		expect(await hereOf(live, "bp", [hello("bp"), out])).toEqual([
+			"Changed as well: “two”",
+		]);
+		const own = boxed("bp", "box", {}, "bp_entry", "bp_high");
+		expect(await hereOf(health, "bp", [hello("bp"), own])).toEqual([
+			`Changed as well: “${[named("bp_entry"), named("bp_high")].join(", ").replace(/[“”]/g, "")}”`,
+		]);
 	});
 
 	test("a box is named beside a part of it, unless all in it are", async () => {
@@ -502,4 +552,13 @@ test("a plan that only gives other ids changes nothing", async () => {
 			{ cur: 1, from: 1, name: "Mine", cloth: "pine", def: health, past: [] },
 		),
 	).rejects.toThrow("nothing would change");
+});
+
+test("a plan that changes the cover alone, or the name, is one, and says so", async () => {
+	expect(await hereOf(health, "bp", [], { cloth: "wine" })).toEqual([
+		"The cover gets another colour: wine red",
+	]);
+	expect(await hereOf(health, "bp", [], { name: "Yours" })).toEqual([
+		"The Space will be called “Yours”",
+	]);
 });
