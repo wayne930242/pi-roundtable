@@ -362,7 +362,10 @@ function toldRow(row: QueryAnswer["rows"][number], of: Rows) {
 	};
 }
 
-/** A schedule as he sees it: what it is called, when it runs next, and how the last run ended. */
+/**
+ * A schedule as he sees it: what it is called, when it runs next, and how the last run ended. Neither
+ * which knight runs it nor what the run said is his to see.
+ */
 export function shownSchedule(found: SpaceSchedule | null) {
 	if (!found) return null;
 	const { title, nextRun, paused, lastRun, lastStatus } = found;
