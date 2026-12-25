@@ -37,8 +37,8 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 		"他們要登入才看得到。停止以後馬上就看不到。",
 	"Sees it, and can add an entry": "看得到，也能記一筆",
 	"Someone else": "再加一個人",
-	"{name} sees every page and can add an entry, but cannot press any other button or change this Space. Pages you add later are seen too.":
-		"{name}看得到每一頁，也可以記一筆。不能按其他按鈕，也不能改這個空間。以後新加的頁面也看得到。",
+	"{name} sees every page and can add an entry, but cannot ask a knight, or change a schedule or this Space. Pages you add later are seen too.":
+		"{name}看得到每一頁，也可以記一筆。不能請騎士或改排程，也不能改這個空間。以後新加的頁面也看得到。",
 	"Share with {name}": "分享給{name}",
 	"Stop sharing with {name}": "停止分享給{name}",
 	"{name} sees it now": "{name}看得到了",
