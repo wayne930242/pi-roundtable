@@ -206,11 +206,11 @@ export function mayBeFramed(rest: string): boolean {
 
 /** What stands below `api/spaces`, on a host that has them. */
 export const SPACE_RULES: readonly Rule[] = [
-	row(["POST"], "api/spaces/frame-test", "O", true),
-	row(["DELETE"], "api/spaces/frame-test/:test", "O", true),
-	row(["GET"], "api/spaces/frame-test/:test/:frame", "O", true),
-	row(["GET"], "api/spaces/frame-test/:test/:frame/arrived", "O", true),
 	// `V`: someone it is shared with, too. Which Spaces those are is asked in `space/access.ts`.
+	row(["POST"], "api/spaces/frame-test", "V", true),
+	row(["DELETE"], "api/spaces/frame-test/:test", "V", true),
+	row(["GET"], "api/spaces/frame-test/:test/:frame", "V", true),
+	row(["GET"], "api/spaces/frame-test/:test/:frame/arrived", "V", true),
 	row(["GET"], "api/spaces", "V", true),
 	row(["GET", "POST"], "api/spaces/talk", "O", true),
 	row(["GET"], "api/spaces/plans/:plan", "O", true),
@@ -227,6 +227,7 @@ export const SPACE_RULES: readonly Rule[] = [
 	row(["PATCH"], "api/spaces/:id/name", "O", true),
 	row(["GET"], "api/spaces/:id", "V", true),
 	row(["GET"], "api/spaces/:id/data", "V", true),
+	row(["GET"], "api/spaces/:id/frame/:hash", "V", true),
 	row(["POST"], "api/spaces/:id/press", "O", true),
 	row(["POST"], "api/spaces/:id/records", "V", true),
 	row(["PATCH", "DELETE"], "api/spaces/:id/records/:record", "O", true),

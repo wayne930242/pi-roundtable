@@ -10,6 +10,8 @@ export interface World {
 	schedules: { id: string; title: string }[];
 	/** Whom an `ask` goes to, by name. */
 	coordinator?: string;
+	/** The host can try the code of a custom part. Without this only one that is live already stands. */
+	checker?: true;
 }
 
 type Host = KnightHost &
@@ -33,5 +35,6 @@ export async function worldOf(host: Host, owner: string): Promise<World> {
 			title,
 		})),
 		...(name && { coordinator: name }),
+		...(host.spaces?.checker && { checker: true as const }),
 	};
 }

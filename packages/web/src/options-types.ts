@@ -160,6 +160,25 @@ export interface SpaceOptions {
 	sources?: readonly SpaceSource[];
 	/** `model`: `<provider>/<id>` of the model that plans a Space; default the coordinator's. */
 	builder?: { model?: string };
+	/**
+	 * Where the host tries the code of a custom part: `sealedBrowser()` of `pi-roundtable-browser`.
+	 * Without it no custom part is added or changed; those that are live go on.
+	 */
+	checker?: SpaceChecker;
+}
+
+/** A browser without any network that runs a script of the host's own, one at a time. */
+export interface SpaceChecker {
+	/** Throws an error that names the fix when it cannot run. */
+	check(): Promise<void>;
+	/** Answers with what the script wrote to its standard output. */
+	run(job: {
+		dir: string;
+		script: string;
+		signal: AbortSignal;
+		timeoutMs: number;
+		maxBytes: number;
+	}): Promise<Uint8Array>;
 }
 
 export interface WebConsoleOptions {
@@ -447,6 +466,7 @@ export interface ResolvedOptions {
 	spaces?: {
 		sources: Readonly<Record<string, SpaceSource>>;
 		builder?: { model: string };
+		checker?: SpaceChecker;
 	};
 	legacyNavigation: boolean;
 	relayNotes: readonly string[];

@@ -91,8 +91,7 @@ export function fitting(
 		for (const ref of seriesOf(query)) source(ref.source, ref.series);
 
 	const checked = checkDef(input, base, {
-		// Where the host can test a custom part, slice C1 says so here.
-		runner: false,
+		runner: world.checker === true,
 		sources: known.sources,
 		agents: [...known.agents],
 		schedules: [...known.schedules],

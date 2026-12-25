@@ -37,6 +37,7 @@ export {
 export { conversationFiles as sessionSummary } from "./conversations.ts";
 export type { ConsoleFeatures, ConsolePresentation } from "./features.ts";
 export type {
+	SpaceChecker,
 	SpaceOptions,
 	WebAuthOptions,
 	WebConsoleOptions,

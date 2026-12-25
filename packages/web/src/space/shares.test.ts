@@ -135,9 +135,15 @@ describeDb("a person a Space is shared with", () => {
 			":kind": "none",
 			":file": "health.png",
 			...Object.fromEntries(
-				[":plan", ":test", ":frame", ":act", ":session", ":request"].map(
-					(name) => [name, crypto.randomUUID()],
-				),
+				[
+					":plan",
+					":test",
+					":hash",
+					":frame",
+					":act",
+					":session",
+					":request",
+				].map((name) => [name, crypto.randomUUID()]),
 			),
 			...Object.fromEntries(
 				[
@@ -224,7 +230,9 @@ describeDb("a person a Space is shared with", () => {
 	}, 30_000);
 	afterAll(async () => host?.stop());
 
-	test("reaches the four rows of the Spaces, and one without a share, or whose share was stopped, none", async () => {
+	/** These name a test of his own or code of a part, neither of which is here: see `part-frame.test.ts`. */
+	const NAMED = /\/(:test|:hash)/;
+	test("reaches the rows of the Spaces that are for him, and one without a share, or whose share was stopped, none", async () => {
 		const nothing = await (await host.call("spaces/no", "GET", "guest")).text();
 		for (const rule of SPACE_RULES) {
 			const mine = await ask(rule, "member");
@@ -232,7 +240,7 @@ describeDb("a person a Space is shared with", () => {
 				expect([method, rule.path, status]).toEqual([
 					method,
 					rule.path,
-					rule.who === "V" ? 200 : 404,
+					rule.who === "V" && !NAMED.test(rule.path) ? 200 : 404,
 				]);
 			for (const who of ["guest", "former"] as const)
 				for (const { method, status, text } of await ask(rule, who))

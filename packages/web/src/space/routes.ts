@@ -25,6 +25,7 @@ import {
 	touchInput,
 } from "./input.ts";
 import { OwnerRoutes } from "./owner-routes.ts";
+import { partFrame } from "./part-frame.ts";
 import { sourcesOf } from "./parts.ts";
 import { type PressDesk, Presses } from "./press.ts";
 import { RecordStore, type Telling } from "./records.ts";
@@ -200,8 +201,12 @@ export class SpaceApi {
 	): Promise<Response> {
 		const { method, url } = request;
 		if (rest.length) throw missing();
-		if (id === "frame-test" && access.owns)
+		if (id === "frame-test") {
+			// A custom part can stand in what others share with him as well.
+			if (!access.owns && !(await access.shared(this.host.database)).length)
+				throw missing();
 			return this.#trial(method, [area, record, action], access);
+		}
 		if (id === undefined) {
 			if (method !== "GET") throw missing();
 			return json(await this.#views.shelf(access, archivedInput(url)));
@@ -212,6 +217,11 @@ export class SpaceApi {
 			if (area === "data")
 				return json(await this.#views.data(access, id, dataInput(url)));
 		}
+		if (method === "GET" && area === "frame" && record && !action)
+			return partFrame(this.host.database, this.#definitions, access, {
+				id,
+				hash: record,
+			});
 		const pressed = area === "press" && method === "POST" && !record;
 		if (area !== "records" && !pressed) throw missing();
 		// The right comes before the form: a malformed request learns nothing of a Space it may not see.

@@ -48,7 +48,7 @@ export function checkSpaces(
 	if (spaces === undefined) return undefined;
 	if (typeof spaces !== "object" || spaces === null)
 		fail("spaces must be an object such as { sources: [...] }");
-	const { sources = [], builder } = spaces;
+	const { sources = [], builder, checker } = spaces;
 	const model = builder?.model;
 	if (
 		builder !== undefined &&
@@ -57,6 +57,11 @@ export function checkSpaces(
 		fail("spaces.builder must be an object such as { model }");
 	if (model !== undefined && !/^[^/\s]+\/\S+$/.test(`${model}`))
 		fail("spaces.builder.model must be <provider>/<id>");
+	if (
+		checker !== undefined &&
+		(typeof checker?.run !== "function" || typeof checker.check !== "function")
+	)
+		fail("spaces.checker must be a sealed browser such as sealedBrowser()");
 	if (!Array.isArray(sources)) fail("spaces.sources must be a list");
 	const byId: Record<string, SpaceSource> = {};
 	for (const [index, source] of sources.entries()) {
@@ -65,5 +70,9 @@ export function checkSpaces(
 			fail(`spaces.sources[${index}].id ${source.id} is there twice`);
 		byId[source.id] = source;
 	}
-	return { sources: byId, ...(model !== undefined && { builder: { model } }) };
+	return {
+		sources: byId,
+		...(model !== undefined && { builder: { model } }),
+		...(checker && { checker }),
+	};
 }

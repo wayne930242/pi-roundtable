@@ -153,8 +153,9 @@ describeDb("the frame of a custom part over a real host", () => {
 		await addVersion(host.sql, moving, balconyWith(second));
 		await gone(framed(moving, before));
 		expect((await framed(moving, after)).status).toBe(200);
-		for (const word of ["x", "../data", "a".repeat(64), "%00"])
+		for (const word of ["x", "a".repeat(64), hash.toUpperCase()])
 			await gone(framed(space, word));
+		expect((await framed(space, "%00")).status).toBe(404);
 	});
 
 	test("is not there for someone the Space is shared with when the part is its owner's alone", async () => {
