@@ -221,7 +221,8 @@ describeDb("a source that answers a few days at a time", () => {
 		await f.told(3);
 		await f.step();
 		await f.told(4);
-		expect(f.calls[3]).toEqual([OWNER, day(7), day(3)]);
+		// A refused five-day range is retried two days at a time.
+		expect(f.calls[3]).toEqual([OWNER, day(4), day(3)]);
 		expect((await f.copies()).watch).not.toHaveProperty("failed");
 	});
 
