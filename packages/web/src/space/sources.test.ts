@@ -331,11 +331,8 @@ describeDb("the numbers a host reads elsewhere", () => {
 	});
 
 	test("an answer that takes too long is none, also when it comes in the end", async () => {
-		let late = () => {};
-		answer = () =>
-			new Promise((resolve) => {
-				late = () => resolve({ sleep: [{ day: today(), value: 1 }] });
-			});
+		const late = Promise.withResolvers<Numbers>();
+		answer = () => late.promise;
 		let over = () => {};
 		const told = new Promise<void>((resolve) => {
 			over = resolve;
@@ -353,8 +350,8 @@ describeDb("the numbers a host reads elsewhere", () => {
 		sources.fetch(lease as Lease);
 		await told;
 		expect(asked[0]?.signal.aborted).toBe(true);
-		late();
-		await Bun.sleep(20);
+		late.resolve({ sleep: [{ day: today(), value: 1 }] });
+		await late.promise;
 		expect(await kept()).toEqual([]);
 		expect(await sources.copies(host.sql, whose, ["watch"])).toMatchObject({
 			watch: { at: null, failed: true },
@@ -363,12 +360,14 @@ describeDb("the numbers a host reads elsewhere", () => {
 
 	test("an answer that comes after another one took over is not kept, and a host that stops ends its reads", async () => {
 		const whose = { team: host.team, owner: OWNER };
-		const [one, two] = [1, 2].map(
-			() =>
+		const firstDone = Promise.withResolvers<void>(),
+			secondDone = Promise.withResolvers<void>();
+		const [one, two] = [firstDone, secondDone].map(
+			(done) =>
 				new SpaceSources(
 					{ database: host.sql, logger: silentLogger() },
 					{ watch: source },
-					() => undefined,
+					() => done.resolve(),
 				),
 		) as [SpaceSources, SpaceSources];
 		const take = (by: SpaceSources) =>
@@ -378,8 +377,8 @@ describeDb("the numbers a host reads elsewhere", () => {
 			WHERE team_id = ${host.team}`;
 		const second = await take(two);
 		one.fetch(first as Lease);
-		await until(async () => asked[0]);
-		await Bun.sleep(50);
+		await firstDone.promise;
+		expect(asked).toHaveLength(1);
 		expect(await kept()).toEqual([]);
 		expect(await one.copies(host.sql, whose, ["watch"])).toMatchObject({
 			watch: { at: null, busy: true },
@@ -391,6 +390,7 @@ describeDb("the numbers a host reads elsewhere", () => {
 		expect(signal.aborted).toBe(false);
 		two.stop();
 		expect(signal.aborted).toBe(true);
+		await secondDone.promise;
 	});
 
 	test("a source that heeds no signal is not asked again beside itself, for two minutes at most", async () => {
