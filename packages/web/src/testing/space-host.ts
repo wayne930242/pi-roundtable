@@ -90,6 +90,7 @@ export async function spaceHost({
 			const guest = join(dataDir, "dist-guest");
 			mkdirSync(join(guest, "assets"), { recursive: true });
 			writeFileSync(join(guest, "index.html"), "<html>shared spaces</html>");
+			writeFileSync(join(guest, "theme-init.js"), "'theme';");
 			writeFileSync(join(guest, "assets", "entry.js"), "'guest page';");
 		}
 	}
