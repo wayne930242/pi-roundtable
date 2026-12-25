@@ -1,6 +1,6 @@
 import type { SQL, TransactionSQL } from "bun";
 import { missing } from "../app/task-http.ts";
-import type { OpenSpace, SpaceReach } from "./access.ts";
+import { type OpenSpace, revFor, type SpaceReach } from "./access.ts";
 import { type NumberWords, rowOf } from "./answers.ts";
 import type { RecordSaved, SpaceRecord } from "./api-types.ts";
 import { whenOf } from "./clock.ts";
@@ -114,7 +114,7 @@ export class RecordStore {
 			WHERE team_id = ${this.access.team} AND id = ${space.id} RETURNING rev::text`;
 		return {
 			record: this.#told(space, kindOf(def, row.kind), row),
-			rev: Number(rev),
+			rev: revFor({ right: space.right, rev: Number(rev) }),
 		};
 	}
 

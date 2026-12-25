@@ -42,6 +42,12 @@ interface Reach {
 	own: boolean;
 	shared: false | { resting(): readonly string[] };
 }
+/**
+ * The `rev` this person is told. Someone it is shared with gets none, for it would tell him that
+ * something changed which he does not see; his page reads one answer after the other all the same.
+ */
+export const revFor = ({ right, rev }: Pick<OpenSpace, "right" | "rev">) =>
+	right === "owner" ? rev : 0;
 /** A knight or the Builder at work for an owner comes to his own ones alone. */
 const OWN: Reach = { own: true, shared: false };
 

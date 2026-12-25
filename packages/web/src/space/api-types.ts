@@ -88,7 +88,10 @@ export interface SpaceView {
 	version: number;
 	/** `def` is an earlier version, since the newest one no longer opens on this host. */
 	older?: true;
-	/** Goes up with every change of the Space or its records; an answer with a lower one is old. */
+	/**
+	 * Goes up with every change of the Space or its records; an answer with a lower one is old. It
+	 * stays 0 for someone it is shared with, who is not told that something changed he does not see.
+	 */
 	rev: number;
 	def: SpaceDef;
 	/** What `Schedule` parts name, by the id they name it with; null for one that is gone. */

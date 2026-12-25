@@ -2,7 +2,7 @@ import type { SQL } from "bun";
 import type { OwnerAppOptions } from "../app/app-options.ts";
 import { missing } from "../app/task-http.ts";
 import { errorKind } from "../pocket/error-kind.ts";
-import type { OpenSpace, SpaceAccess } from "./access.ts";
+import { type OpenSpace, revFor, type SpaceAccess } from "./access.ts";
 import type {
 	SpaceCard,
 	SpaceData,
@@ -125,7 +125,11 @@ export class SpaceViews {
 			const space = await this.#find(tx, access, id, seen);
 			return { space, live: await definitions.live(tx, space) };
 		});
-		const head = { ...cardOf(space), version: live.version, rev: space.rev };
+		const head = {
+			...cardOf(space),
+			version: live.version,
+			rev: revFor(space),
+		};
 		const { cover: _, ...told } = head;
 		if (space.right === "shared") {
 			const { def } = sharedView(live.def);
@@ -194,7 +198,7 @@ export class SpaceViews {
 					}
 				const data: SpaceData = {
 					version,
-					rev: space.rev,
+					rev: revFor(space),
 					answers: Object.fromEntries(answers),
 					failed,
 					sources: own ? await sources.copies(tx, whose, sourcesOf(def)) : {},
