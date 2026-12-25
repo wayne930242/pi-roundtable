@@ -192,7 +192,68 @@ for (const event of ["pageshow", "visibilitychange"])
 			stop();
 		}
 	});
-test("ending erases every local key, leaving only the unsaved text to copy on the open page", async () => {
+test("an ending spent in another tab leaves this page its own words when signed out", async () => {
+	localStorage.clear();
+	const a = await setup();
+	a.visit.space?.words("entry").write("bp", "note", "A only");
+	const b = await setup({ account: "guest:b" });
+	b.visit.space?.words("entry").write("bp", "note", "B only");
+	b.visit.space?.kept.keep("part/x", "custom B");
+	await setup({ account: "guest:b", status: "ended" });
+	b.bar("signed_out");
+	await b.visit.refresh();
+	expect(b.visit.endedBy).toBe("Sam");
+	expect(b.visit.left).toBeFalse();
+	expect(b.visit.unsaved).toContain("B only");
+	expect(b.visit.unsaved).toContain("custom B");
+	expect(b.visit.unsaved).not.toContain("A only");
+	expect((await setup()).visit.preview()).toContain("A only");
+});
+test("the ending mark reaches a watching tab, and disappears on a fresh login of that guest", async () => {
+	localStorage.clear();
+	const a = await setup();
+	a.visit.space?.words("entry").write("bp", "note", "mine");
+	const stop = a.visit.watch();
+	try {
+		await a.visit.refresh();
+		await setup({ status: "ended" });
+		expect(localStorage.length).toBe(1);
+		const key = localStorage.key(0);
+		window.dispatchEvent(Object.assign(new Event("storage"), { key }));
+		expect(a.visit.endedBy).toBe("Sam");
+		expect(a.visit.unsaved).toContain("mine");
+		const fresh = await setup();
+		expect(localStorage.getItem(key ?? "")).toBeNull();
+		fresh.bar("signed_out");
+		await fresh.visit.refresh();
+		expect(fresh.visit.left).toBeTrue();
+	} finally {
+		stop();
+	}
+});
+test("a successful poll after failed sign-out protects later words in another tab", async () => {
+	localStorage.clear();
+	const one = await setup({ loseLogout: true });
+	await expect(one.visit.logout()).rejects.toThrow("Lost answer");
+	one.bar("");
+	await one.visit.refresh();
+	const two = await setup();
+	two.visit.space?.words("entry").write("bp", "note", "later");
+	one.as("guest:b");
+	await one.visit.refresh();
+	expect(one.visit.me?.id).toBe("guest:b");
+	expect((await setup()).visit.preview()).toContain("later");
+});
+test("a late custom keep while signing out does not revoke confirmed discard", async () => {
+	localStorage.clear();
+	const { visit } = await setup();
+	visit.space?.words("entry").write("bp", "note", "discard");
+	const signingOut = visit.logout();
+	visit.space?.kept.keep("part/x", "late");
+	await signingOut;
+	expect(localStorage.length).toBe(0);
+});
+test("ending erases every draft, leaving only a wordless mark and the open page's text to copy", async () => {
 	localStorage.clear();
 	const { visit, bar } = await setup();
 	visit.space?.words("entry").write("bp", "note", "entry draft");
@@ -200,7 +261,8 @@ test("ending erases every local key, leaving only the unsaved text to copy on th
 	visit.space?.turn("trends");
 	bar("ended");
 	await visit.refresh();
-	expect(localStorage.length).toBe(0);
+	expect(localStorage.length).toBe(1);
+	expect(localStorage.getItem(localStorage.key(0) ?? "")).toBe("");
 	const { GuestPage } = await import("./page.tsx");
 	const { createElement } = await import("react");
 	await page.render(createElement(GuestPage, { visit }));
