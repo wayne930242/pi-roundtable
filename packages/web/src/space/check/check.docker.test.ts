@@ -1,6 +1,6 @@
 // The check of a page in the sealed browser itself, on code that is right, wrong, and hostile.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildCheck } from "../../../scripts/build-check.ts";
@@ -100,8 +100,9 @@ describe.skipIf(!enabled)("the check of a page in a browser", () => {
 			`CHECK ${name} ${JSON.stringify({ ...told, picture: picture?.length })}`,
 		);
 		// To be looked at by whoever changes the check.
-		if (picture && process.env.SPACE_CHECK_PICTURES)
-			console.log(`PICTURE ${name} ${picture}`);
+		const pictures = process.env.SPACE_CHECK_PICTURES;
+		if (picture && pictures)
+			writeFileSync(join(pictures, `${name}.png`), picture, "base64");
 		return report;
 	}
 	const checksOf = ({ failures }: CheckReport) => [
