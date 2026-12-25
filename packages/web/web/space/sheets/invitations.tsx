@@ -281,7 +281,7 @@ export function Invitations({
 									{rest.length > shown.length ? (
 										<button
 											type="button"
-											className="secondary"
+											className="secondary invite-quiet invite-more"
 											onClick={() => expand(true)}
 										>
 											{t("{count} more people", {
@@ -435,7 +435,7 @@ function Message({
 					</span>
 				</button>
 				{copied === false ? <p role="alert">{t("Could not copy.")}</p> : null}
-				<button type="button" className="secondary" onClick={back}>
+				<button type="button" className="secondary invite-quiet" onClick={back}>
 					{t("Back to the list")}
 				</button>
 			</div>

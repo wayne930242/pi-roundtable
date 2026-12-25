@@ -10,7 +10,9 @@ export function dateOf(person: Guest, timeZone: string) {
 		day: "numeric",
 		timeZone,
 	}).format(new Date(person.guest.lapsesAt));
-	return formatted.replace(/(\d)(\u6708)(\d)/u, "$1 $2 $3");
+	return formatted
+		.replace(/(\d)([\u6708\u65e5])/gu, "$1 $2")
+		.replace(/\u6708(?=\d)/u, "\u6708 ");
 }
 export function InvitationRow({
 	person,
@@ -112,7 +114,11 @@ export function InvitationRow({
 								<small>{t("Only “{space}”", { space })}</small>
 							</button>
 						) : null}
-						<button type="button" className="secondary" onClick={end}>
+						<button
+							type="button"
+							className={lapsed ? "secondary invite-quiet" : "secondary"}
+							onClick={end}
+						>
 							{t("End invitation")}
 							{!lapsed ? (
 								<small>
@@ -155,7 +161,9 @@ export function EndQuestion({
 			<ul className="invite-ends">
 				{spaces.map((space, i) => (
 					// biome-ignore lint/suspicious/noArrayIndexKey: different Spaces can have the same name; these are plain labels.
-					<li key={i}>{space}</li>
+					<li key={i} data-cloth={person.guest.cloths?.[i]}>
+						{space}
+					</li>
 				))}
 			</ul>
 			<p>
@@ -168,7 +176,7 @@ export function EndQuestion({
 				<button type="button" className="secondary" onClick={back}>
 					{t("Not now")}
 				</button>
-				<button type="button" className="danger" onClick={end}>
+				<button type="button" className="secondary danger" onClick={end}>
 					{t("End invitation")}
 				</button>
 			</div>
