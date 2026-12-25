@@ -83,14 +83,26 @@ function testsOf(
 		wrong.push(`\`tests\` ${index}: ${step}`);
 		return [];
 	});
-	const recorded = new Set(
-		steps.flatMap((step) => ("recorded" in step ? step.recorded.kind : [])),
-	);
-	for (const id of written)
-		if (!recorded.has(id))
-			wrong.push(
-				`\`tests\` has no step { "recorded": { "kind": "${id}", … } }, and the part writes that kind`,
-			);
+	for (const [act, ids] of [
+		["add", adds],
+		["change", changes],
+	] as const) {
+		const recorded = new Set(
+			steps.flatMap((step) =>
+				"recorded" in step && step.recorded.do === act
+					? step.recorded.kind
+					: [],
+			),
+		);
+		for (const id of ids)
+			if (!recorded.has(id))
+				wrong.push(
+					`\`tests\` has no step { "recorded": { "kind": "${id}", "do": "${act}", … } }`,
+				);
+		for (const id of recorded)
+			if (!ids.includes(id))
+				wrong.push(`the part does not declare ${act} for ${id}`);
+	}
 	return steps;
 }
 
@@ -135,8 +147,13 @@ function stepOf(raw: unknown, kinds: readonly Kind[]): CheckStep | string {
 	const kind = isObject(recorded)
 		? kinds.find(({ id }) => id === recorded.kind)
 		: undefined;
-	if (!isObject(recorded) || !kind || !only(recorded, "kind", "vals"))
-		return "`recorded` is { kind, vals } of a kind that the part adds or changes";
+	if (
+		!isObject(recorded) ||
+		!kind ||
+		!only(recorded, "do", "kind", "vals") ||
+		(recorded.do !== "add" && recorded.do !== "change")
+	)
+		return "`recorded` is { do, kind, vals } with do set to add or change";
 	const vals = isObject(recorded.vals) ? Object.entries(recorded.vals) : [];
 	const isKnown = ([id, value]: [string, unknown]) =>
 		isLiteral(value) &&
@@ -145,6 +162,7 @@ function stepOf(raw: unknown, kinds: readonly Kind[]): CheckStep | string {
 		return `\`vals\` holds values of the fields of \`${kind.id}\``;
 	return {
 		recorded: {
+			do: recorded.do,
 			kind: kind.id,
 			vals: Object.fromEntries(vals) as Record<Id, Literal>,
 		},

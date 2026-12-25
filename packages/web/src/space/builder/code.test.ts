@@ -76,7 +76,7 @@ describe("an answer with the code of a part", () => {
 
 	test("has a test of steps that the check knows", () => {
 		const recorded = (vals: unknown, kind = "water") => ({
-			tests: [{ recorded: { kind, vals } }],
+			tests: [{ recorded: { do: "add", kind, vals } }],
 		});
 		for (const [tests, said] of [
 			[undefined, "list of 1 to 30"],

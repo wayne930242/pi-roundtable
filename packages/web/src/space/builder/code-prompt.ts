@@ -131,5 +131,5 @@ One JSON object and nothing else: {"html": "...", "css": "...", "js": "...", "te
 - {"type": "words", "into": {"role": "textbox", "name": "Note"}}: presses a field and types.
 - {"key": one of ${STEP_KEYS.map((key) => `"${key}"`).join(", ")}}
 - {"see": "words"} and {"gone": "words"}: these words are, or are not, in the part.
-- {"recorded": {"kind": "water", "vals": {"litres": 1}}}: exactly this one record was added or changed since the last such step. For a change, \`vals\` holds only what was changed; the test says yes to the page's question.
+- {"recorded": {"do":"add", "kind": "water", "vals": {"litres": 1}}}: exactly this one record was added since the last such step. For a change use "do":"change" and only the changed fields in \`vals\`; the test says yes to the page's question. If the same kind is both added and changed, test each act separately.
 Press everything the part offers, and look at what comes of it. There has to be a \`recorded\` step for every kind in \`adds\` and \`changes\`, and none may be left out: a record that no step names is a failure. Do not test for \`when\` or a date: the days of the samples move with today.`;

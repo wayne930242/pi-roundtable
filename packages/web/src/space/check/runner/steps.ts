@@ -32,6 +32,16 @@ export async function runSteps(
 		});
 		return;
 	}
+	// The scripted test cannot omit a control simply by never naming it.
+	for (const control of await part.untouched()) {
+		const wrong = await part.pressNode(control);
+		if (wrong) {
+			await findings.add(tab, { check: "step", part: part.el, said: wrong });
+			return;
+		}
+		await sleep(100);
+		await findings.take(tab);
+	}
 	await sleep(300);
 	const more = (await tab.ask("acts")).slice(seen);
 	if (more.length)
@@ -67,12 +77,10 @@ export async function runSteps(
 
 	/** Exactly this came of the steps since the last one that named a record. */
 	async function recorded({
+		do: action,
 		kind,
 		vals,
-	}: {
-		kind: string;
-		vals: object;
-	}): Promise<string> {
+	}: Extract<CheckStep, { recorded: unknown }>["recorded"]): Promise<string> {
 		let came: CheckAct[] = [];
 		await until(async () => {
 			// The page asks before it changes a record, and here nobody but the check can answer.
@@ -89,7 +97,7 @@ export async function runSteps(
 		if (
 			act &&
 			!more &&
-			(act.do === "add" || act.do === "change") &&
+			act.do === action &&
 			act.kind === kind &&
 			sorted(act.vals) === sorted(vals)
 		)

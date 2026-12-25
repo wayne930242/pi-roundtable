@@ -30,7 +30,7 @@ export type CheckStep =
 	| { key: StepKey }
 	| { see: string }
 	| { gone: string }
-	| { recorded: { kind: Id; vals: Vals } };
+	| { recorded: { do: "add" | "change"; kind: Id; vals: Vals } };
 
 /** What the page is told: it draws the Space as the real one does, with invented records. */
 export interface CheckSpace {

@@ -140,6 +140,18 @@ export class Part {
 		);
 	}
 
+	readonly #pressed = new Set<number>();
+	/** One per DOM control, even when several have the same name. */
+	async untouched() {
+		return (await this.heard()).filter(
+			(one) =>
+				WORKED.has(one.role) &&
+				!one.disabled &&
+				one.node !== undefined &&
+				!this.#pressed.has(one.node),
+		);
+	}
+
 	/** Presses what has this role and name; answers with why not, or with nothing. */
 	async press({ role, name }: Target): Promise<string> {
 		const wanted = { role: roleOf(role), name: plain(name) };
@@ -156,7 +168,12 @@ export class Part {
 			);
 			return `there is no ${role} named "${name}"; there are: ${there.join(", ") || "none"}`;
 		}
+		return this.pressNode(found);
+	}
+	async pressNode(found: Heard): Promise<string> {
+		const { role, name } = found;
 		if (found.disabled) return `the ${role} "${name}" is disabled`;
+		if (found.node !== undefined) this.#pressed.add(found.node);
 		const { object } = await this.#send<{ object: { objectId?: string } }>(
 			"DOM.resolveNode",
 			{ backendNodeId: found.node, executionContextId: this.world },

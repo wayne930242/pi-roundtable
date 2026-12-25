@@ -186,8 +186,14 @@ export class CustomBuild {
 			// The same code under another declaration: it has a test already.
 			const kept =
 				props.code === UNWRITTEN ? undefined : await this.#kept(props.code);
-			if (!kept) throw new PlanError("unfit");
-			this.#written.set(el, { ...kept, hash: props.code });
+			if (!kept || !kept.tests.length) throw new PlanError("no_tester");
+			const read = readCode(
+				JSON.stringify({ ...kept.code, tests: kept.tests }),
+				props,
+				plan.def,
+			);
+			if (!read.ok) throw new PlanError("unfit");
+			this.#written.set(el, { ...read.written, hash: props.code });
 		}
 		const touched = live
 			? changesOf(plan.def, live, plan.show).pages
