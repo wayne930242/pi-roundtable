@@ -1,6 +1,7 @@
 import type { TransactionSQL } from "bun";
 import { missing } from "../../app/task-http.ts";
 import type { Authenticated } from "../../auth/authenticator.ts";
+import { message } from "../../features.ts";
 import { json } from "../../http.ts";
 import type { SpaceAccess } from "../access.ts";
 import type {
@@ -19,6 +20,8 @@ import { grantsOf, nameOf, sharedWith } from "../people.ts";
 import { leaveReceipt, markOf, receiptOf } from "../receipts.ts";
 import { SpaceError } from "../refusal.ts";
 import { countSpaces, SpaceStore } from "../store.ts";
+import type { SpaceDef } from "../types.ts";
+import { addressed, comparedWith } from "./disclosure.ts";
 import { askInput, pressInput, talkInput, versionInput } from "./input.ts";
 import { BUILDER } from "./limits.ts";
 import { heldOf } from "./login.ts";
@@ -43,6 +46,7 @@ import {
 	turnOf,
 	turnsOf,
 } from "./turns.ts";
+import { worldOf } from "./world.ts";
 
 /** The talk with the Builder, its plans, and the versions they made: an owner's own, all of it. */
 export class BuilderApi {
@@ -119,16 +123,26 @@ export class BuilderApi {
 	): Promise<TalkTurn[]> {
 		const { app } = this.host;
 		const space = rows.find((row) => row.space !== null)?.space;
-		const shared = space
-			? await sharedWith(
-					app,
-					access,
-					await grantsOf(app.database, access.team, space),
-				)
-			: [];
-		const people = await Promise.all(shared.map((id) => nameOf(app, id)));
+		const people = space ? await this.#people(access, space) : [];
 		const zone = app.timeZone ?? "UTC";
-		return rows.map((row) => toldTurn(row, { zone, people }));
+		return Promise.all(
+			rows.map(async (row) => {
+				const turn = toldTurn(row, { zone, people });
+				if (
+					turn.kind === "plan" &&
+					turn.live?.before &&
+					turn.live.version === row.cur &&
+					people.length
+				) {
+					const { space: id, version, before } = turn.live;
+					Object.assign(
+						turn.live,
+						await this.#undo({ id, owner: access.me }, version, before, people),
+					);
+				}
+				return turn;
+			}),
+		);
 	}
 	async #turn(access: SpaceAccess, id: string): Promise<TalkTurn> {
 		const row = await turnOf(this.host.app.database, access.scope, id);
@@ -280,24 +294,74 @@ export class BuilderApi {
 		return "begun";
 	}
 
+	async #people(access: SpaceAccess, space: string) {
+		const { app } = this.host;
+		const grants = await grantsOf(app.database, access.team, space);
+		const shared = await sharedWith(app, access, grants);
+		return Promise.all(shared.map((id) => nameOf(app, id)));
+	}
+
+	async #compare(owner: string, live: SpaceDef, people: string[]) {
+		const { app } = this.host;
+		const compare = comparedWith(
+			live,
+			await worldOf(app, owner),
+			(words) => message(app.presentation, words),
+			app.presentation?.locale,
+		);
+		const seen = new Map<SpaceDef, string[]>();
+		return (def: SpaceDef) => {
+			let lines = seen.get(def);
+			if (!lines) {
+				lines = addressed(compare(def), people);
+				seen.set(def, lines);
+			}
+			return lines;
+		};
+	}
+
+	async #undo(
+		space: { id: string; owner: string },
+		version: number,
+		before: number,
+		people: string[],
+	) {
+		const { app, definitions } = this.host;
+		const current = await definitions.at(app.database, space, version);
+		const old = await definitions.at(app.database, space, before);
+		if (!current || !old) return {};
+		const undoDisclosure = (await this.#compare(space.owner, current, people))(
+			old,
+		);
+		return undoDisclosure.length ? { undoDisclosure } : {};
+	}
+
 	async #versions(access: SpaceAccess, id: string): Promise<VersionsView> {
 		const { app, definitions } = this.host;
 		const space = await access.open(app.database, id);
-		const { version } = await definitions.live(app.database, space);
-		const rows: { n: number; say: string; at: Date }[] =
-			await app.database`SELECT n, say, at FROM web_space_versions
-			WHERE team_id = ${access.team} AND owner_id = ${space.owner} AND space_id = ${id}
-			ORDER BY n DESC LIMIT ${BUILDER.versions}`;
+		const live = await definitions.live(app.database, space);
+		const { version } = live;
+		const people = await this.#people(access, id);
+		const compare = people.length
+			? await this.#compare(space.owner, live.def, people)
+			: undefined;
+		const rows = await definitions.recent(
+			app.database,
+			space,
+			live,
+			BUILDER.versions,
+		);
 		const versions: SpaceVersion[] = [];
-		for (const { n, say, at } of rows) {
+		for (const { n, say, at, def: opens } of rows) {
 			const time = at.toISOString();
-			const opens = await definitions.at(app.database, space, n);
+			const disclosure = opens && n !== version && compare?.(opens);
 			versions.push({
 				n,
 				say,
 				at: time,
 				when: whenOf(time, app.timeZone ?? "UTC"),
 				...(!opens && { shut: true as const }),
+				...(disclosure && disclosure.length && { disclosure }),
 			});
 		}
 		return { version, versions };
@@ -310,12 +374,18 @@ export class BuilderApi {
 		n: number,
 	): Promise<VersionUsed> {
 		const { app, definitions, sync } = this.host;
-		await access.open(app.database, id);
+		const space = await access.open(app.database, id);
 		const act = await versionInput(request, n);
 		await access.recheck();
 		const store = new SpaceStore(app.database, access, definitions);
 		const { again, ...used } = await store.save(id, { do: "use", ...act });
 		if (!again) sync.changed([access.me], id);
-		return used;
+		const people = await this.#people(access, id);
+		return people.length
+			? {
+					...used,
+					...(await this.#undo(space, used.version, used.before, people)),
+				}
+			: used;
 	}
 }

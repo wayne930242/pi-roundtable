@@ -11,6 +11,7 @@ import { sharedView } from "../shared-view.ts";
 import type { Id, SpaceDef } from "../types.ts";
 import { askModel, type ModelHost } from "./ask-model.ts";
 import { asLive, changesOf } from "./changes.ts";
+import { comparedWith } from "./disclosure.ts";
 import { draw } from "./draw.ts";
 import { fitting, runQueries } from "./fitness.ts";
 import { hereOf } from "./here.ts";
@@ -206,7 +207,10 @@ function planned(
 		say,
 	});
 	const page = sharedView(def).def.pages.find(({ id }) => id === show);
+	const disclosure =
+		base && comparedWith(base.def, world, say, presentation?.locale)(def);
 	return {
+		...(disclosure && { disclosure }),
 		will,
 		did,
 		name,

@@ -37,7 +37,8 @@ export function PlanView({ book, talk, turn, onWords, onPress }: PlanProps) {
 	};
 	const busy = talk.pressing?.plan === turn.id;
 	const buildable = turn.may === "build" && !talk.working;
-	const folded = buildable && drawing ? foldedOf(turn.also.here) : 0;
+	const folded =
+		buildable && drawing ? foldedOf(turn.also.here, turn.also.disclosures) : 0;
 	const parts = (buildable && turn.custom?.parts) || [];
 	const about = [folded && more, parts.length && only].filter(Boolean);
 	const note = talk.note?.plan === turn.id ? talk.note.text : "";
@@ -127,7 +128,13 @@ export function PlanView({ book, talk, turn, onWords, onPress }: PlanProps) {
 					{seenText(turn.seenBy)}
 				</p>
 			) : null}
-			{drawing ? <Drawing drawing={drawing} here={turn.also.here} /> : null}
+			{drawing ? (
+				<Drawing
+					drawing={drawing}
+					here={turn.also.here}
+					disclosures={turn.also.disclosures}
+				/>
+			) : null}
 			{drawing && turn.custom?.drawn ? (
 				<p className="space-small">
 					{t("The dashed part is only a rough sketch.")}
@@ -279,6 +286,10 @@ function Live({
 						)
 					: t("The new look is up. Tell me when something should change.")}
 			</p>
+			{current &&
+				live.undoDisclosure?.map((what) => (
+					<p key={what}>{t("If you undo this: {what}", { what })}</p>
+				))}
 			{current ? (
 				<Yes>
 					<button

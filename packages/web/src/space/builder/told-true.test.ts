@@ -233,6 +233,7 @@ describe("a sentence that would not be so is not told", () => {
 		]);
 		// The table goes by it. The list has a field of that name.
 		expect(here).toEqual([
+			"“Book” now reads: Book · Title, Read · up to 3 records, all dates, newest first",
 			"Going by other records or numbers than now: “Book”",
 		]);
 	});

@@ -6,6 +6,8 @@ On a host with `spaces.checker`, the helper writes a part of its own for what no
 
 A change to the data a custom part reads or writes requires another check, even if its code stays the same.
 The plan names the old and new sources.
+Before the owner builds a change, restores a version or undoes a build, the page says who would see additional records, calculations or schedules.
+Even a shorter period can reveal a new number: a one-day average can give away a single reading.
 The helper also checks pages made entirely of ready parts, but a timeout alone does not stop those pages from going live.
 
 `SealedJob` and `SpaceChecker.run` accept an optional `owner` key and `onQueue` callback.

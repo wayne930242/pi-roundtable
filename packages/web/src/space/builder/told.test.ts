@@ -76,7 +76,10 @@ describe("a request that is answered with what was asked", () => {
 					});
 				},
 			],
-			["A new kind of record: “Mood”"],
+			[
+				"“Mood” reads: Mood · How · up to 400 records, all dates, newest first",
+				"A new kind of record: “Mood”",
+			],
 		],
 		"another name for a page": [
 			"trend",
@@ -450,18 +453,27 @@ describe("what would go live beside it", () => {
 	});
 
 	test("other records behind the same picture are told", async () => {
-		expect(
-			await hereOf(health, "bp", [
-				hello("bp"),
-				(def) => {
-					const { bp_over, bp_dia } = def.queries;
-					if (bp_over?.any?.[0]) bp_over.any[0].v = 250;
-					if (bp_dia) bp_dia.pick = "max";
-				},
-			]),
-		).toEqual([
-			`Going by other records or numbers than now: ${`“${health.kinds[0]?.fields[1]?.name}”`}, ${named("bp_high")}`,
+		const [bp] = health.kinds;
+		const [sys, dia] = bp?.fields ?? [];
+		const said = await hereOf(health, "bp", [
+			hello("bp"),
+			(def) => {
+				const { bp_over, bp_dia } = def.queries;
+				if (bp_over?.any?.[0]) bp_over.any[0].v = 250;
+				if (bp_dia) bp_dia.pick = "max";
+			},
 		]);
+		expect(said).toContain(
+			`“${sys?.name}” now reads: ${bp?.name} · ${dia?.name} · maximum, last 31 days`,
+		);
+		expect(said).toContain(
+			`“${sys?.name}” does not read any more: ${bp?.name} · ${dia?.name} · average, last 31 days`,
+		);
+		expect(said.join()).toContain(`filtered by ${sys?.name}, ${dia?.name}`);
+		expect(said).toContain(
+			`Going by other records or numbers than now: “${dia?.name}”, ${named("bp_high")}`,
+		);
+		expect(said).toHaveLength(4);
 	});
 });
 

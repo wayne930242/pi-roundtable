@@ -190,7 +190,10 @@ export class Part {
 			);
 			return result.value as T;
 		};
+		const deadline = Date.now() + 5_000;
 		for (;;) {
+			if (Date.now() >= deadline)
+				return `the ${role} "${name}" never stood still`;
 			const inside = await on<Point | undefined>("place");
 			const frame = inside && (await this.tab.ask("bring", this.el, inside[1]));
 			if (!inside || !frame) return `the ${role} "${name}" is not on the page`;

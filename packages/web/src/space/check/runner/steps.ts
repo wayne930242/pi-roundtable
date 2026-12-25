@@ -32,17 +32,34 @@ export async function runSteps(
 		});
 		return;
 	}
-	// The scripted test cannot omit a control simply by never naming it.
-	for (const control of await part.untouched()) {
-		const wrong = await part.pressNode(control);
-		if (wrong) {
-			await findings.add(tab, { check: "step", part: part.el, said: wrong });
-			return;
+	// A press can replace every control. Re-read the tree instead of pressing stale nodes.
+	const fail = (said: string) =>
+		findings.add(tab, { check: "step", part: part.el, said });
+	let unnamed = false;
+	for (let count = 0; ; count++) {
+		if (await tab.question())
+			return fail("a question about a change was left open");
+		let [control] = await part.untouched();
+		if (!control) {
+			await sleep(300);
+			if (await tab.question())
+				return fail("a question about a change was left open");
+			[control] = await part.untouched();
+			if (!control) break;
 		}
+		if (count >= 32) return fail("too many new controls to press them all");
+		unnamed ||= !control.name;
+		const wrong = await part.pressNode(control);
+		if (wrong) return fail(wrong);
 		await sleep(100);
 		await findings.take(tab);
 	}
-	await sleep(300);
+	if (unnamed)
+		await findings.add(tab, {
+			check: "no_name",
+			part: part.el,
+			said: "a control has no name",
+		});
 	const more = (await tab.ask("acts")).slice(seen);
 	if (more.length)
 		await findings.add(tab, {

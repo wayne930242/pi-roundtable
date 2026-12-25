@@ -96,6 +96,41 @@ test("invisible text never reaches storage, emoji sequences do", async () => {
 	);
 });
 
+test("joiners between letters in Persian, Hindi and Sinhala stay intact but not alone, at an edge or repeated", async () => {
+	await start();
+	for (const name of [
+		"\u200c",
+		"م\u200c",
+		"\u200dش",
+		"م\u200c\u200cش",
+		"م\u200d\u200cش",
+		"a\u200cb",
+		"م\u200c\nش",
+		"क्\u200d",
+	])
+		expect((await done(f.ask(adding({ ...place, name })))).ok).toBe(false);
+	const name = "می\u200cخواهم क्\u200dष श्\u200cर ශ්\u200dරී ලංකා";
+	expect((await done(f.ask(adding({ ...place, name })))).ok).toBe(true);
+	expect(f.server.writes()[0]?.body).toMatchObject({ vals: { name } });
+});
+
+test("ordinary lines, accents, scripts and emoji survive unchanged", async () => {
+	await start();
+	const name =
+		"\u4e00\u884c\r\n\u7b2c\u4e8c\u884c\t\u845b\u{E0100} cafe\u0301 عربي עִבְרִית 👨🏽‍👩🏿‍👧";
+	expect((await done(f.ask(adding({ ...place, name })))).ok).toBe(true);
+	expect(f.server.writes()[0]?.body).toMatchObject({ vals: { name } });
+});
+
+test("blank braille, fillers and unassigned characters are not visible text", async () => {
+	await start();
+	for (const mark of ["\u2800", "\u3164", "\uffa0", "\u{50000}", "\uffff"]) {
+		const reply = await done(f.ask(adding({ ...place, name: `A${mark}B` })));
+		expect(reply.ok).toBe(false);
+	}
+	expect(f.server.writes()).toHaveLength(0);
+});
+
 test("the notice comes also when the part is over by then", async () => {
 	await start();
 	let go = () => {};

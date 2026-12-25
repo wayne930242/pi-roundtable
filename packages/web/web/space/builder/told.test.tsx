@@ -106,6 +106,16 @@ test("of a part that is only sketched he hears before he presses, and where it d
 	).toHaveLength(2);
 });
 
+test("every shared reading stands in full before the ordinary fold", async () => {
+	const all = seven.map(
+		(name) => `Ann will also see: ${name} ${"field ".repeat(30)}end`,
+	);
+	await drawn({ here: [...all, ...seven], disclosures: all.length });
+	expect(lines().slice(0, all.length)).toEqual(all);
+	expect(f.find(".space-here details")?.textContent).not.toContain("Ann");
+	expect(f.find(".space-here summary")?.textContent).toBe("2 more changes");
+});
+
 test("a long sentence is cut, and all of it is there in place at one press", async () => {
 	const long = `Pressing “Go” asks Guide: ${"all of it ".repeat(60)}and stop.`;
 	await drawn({ here: ["Short.", long] });

@@ -126,6 +126,33 @@ describe.skipIf(!enabled)("the check of a page in a browser", () => {
 		expect(report.picture?.length).toBeGreaterThan(1000);
 	}, 250_000);
 
+	for (const scenario of ["question", "later", "endless"]) {
+		test(`no step names this control: ${scenario}`, async () => {
+			const ask = `const row = space.data.waters.rows[0]; space.change(row.id, row.version, { litres: 3 });`;
+			const code = {
+				html: '<button id="first">Start</button>',
+				css: "button { min-height: 44px; min-width: 80px }",
+				js: `function next() {
+					const button = document.createElement("button");
+					button.textContent = ${scenario === "later" ? '""' : '"Next"'};
+					button.onclick = () => { ${scenario === "endless" ? "next();" : ask} };
+					document.body.replaceChildren(button);
+				}
+				document.getElementById("first").onclick = () => { ${scenario === "question" ? ask : "next();"} };`,
+			};
+			const report = await check(scenario, code, [{ see: "Start" }]);
+			expect(report.failures).toContainEqual(
+				expect.objectContaining({
+					check: "step",
+					part: "plan",
+					said: expect.stringContaining(
+						scenario === "endless" ? "too many" : "question",
+					),
+				}),
+			);
+		}, 250_000);
+	}
+
 	test("one that can hardly be used fails for each reason", async () => {
 		// The checker presses even an unmentioned control. The small button works:
 		// account for its write so only the faults of the layout and script remain.

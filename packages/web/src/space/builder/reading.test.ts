@@ -143,9 +143,11 @@ test("the plan names both kinds even if the query name stays the same", async ()
 		true,
 	);
 	const title = live.pages[0]!.els.plan!.props.title;
-	expect(plan.also.here).toContain(`“${title}” reads this too: “Diary”`);
 	expect(plan.also.here).toContain(
-		`“${title}” does not read any more: “${live.kinds[0]!.name}”`,
+		`“${title}” now reads: Diary · Words · up to 50 records, all dates, newest first`,
+	);
+	expect(plan.also.here).toContain(
+		`“${title}” does not read any more: ${live.kinds[0]!.name} · ${live.kinds[0]!.fields.map((f) => f.name).join(", ")} · up to 60 records, all dates, newest first`,
 	);
 	expect(
 		plan.also.here.filter((line) => line.includes("Diary")).length,

@@ -1,0 +1,252 @@
+import { LIMITS } from "../limits.ts";
+import { partsOf } from "../parts.ts";
+import { sourceOf } from "../rules/queries.ts";
+import { type Sent, sentBy } from "../sent.ts";
+import { sharedView } from "../shared-view.ts";
+import type { Id, Kind, Query, SourceInfo, SpaceDef } from "../types.ts";
+import { same } from "./fitness.ts";
+import { fill, listed, type Say } from "./say.ts";
+import type { World } from "./world.ts";
+
+type Sources = Readonly<Record<Id, SourceInfo>>;
+const filters = (q: Query) => [q.all ?? [], q.any ?? [], q.onDays];
+const limit = (q: Query) => q.limit ?? LIMITS.rows;
+
+/** Filtering before a limit can bring older rows into view. A different filter,
+ * even a stricter one, is not enough to prove that no more will be sent. */
+function covers(a: Query, b: Query) {
+	if (a.from !== b.from || !same(filters(a), filters(b))) return false;
+	// A different time span computes another answer, even when shorter. For
+	// last, the newest of the same rows suffices, subject to the field check.
+	if (b.pick !== "rows")
+		return (
+			a.days === b.days &&
+			(a.pick === b.pick || (a.pick === "rows" && b.pick === "last"))
+		);
+	// SQL selects newest first, *then* rowsAnswer may reverse them. Both
+	// windows must end today: future records can fill an undated limit.
+	return (
+		a.pick === "rows" &&
+		limit(a) >= limit(b) &&
+		(a.days === b.days ||
+			(a.days !== undefined && b.days !== undefined && a.days > b.days))
+	);
+}
+
+function renamed(before: string | undefined, now: string, say: Say) {
+	return before && before !== now
+		? fill(say("{before} (now {name})"), { before, name: now })
+		: now;
+}
+
+function origin(
+	def: SpaceDef,
+	from: Id,
+	sources: Sources,
+	say: Say,
+	live?: SpaceDef,
+) {
+	const ref = sourceOf(from);
+	if (ref) {
+		const source = sources[ref.source];
+		return `${source?.name ?? ref.source} · ${source?.series[ref.series]?.name ?? ref.series}`;
+	}
+	return renamed(
+		live?.kinds.find((k) => k.id === from)?.name,
+		def.kinds.find((k) => k.id === from)?.name ?? from,
+		say,
+	);
+}
+
+function fieldsOf(
+	kind: Kind | undefined,
+	old: Kind | undefined,
+	ids: Id[],
+	say: Say,
+) {
+	if (!kind) return "";
+	return listed(
+		[...new Set(ids)].map((id) =>
+			renamed(
+				old?.fields.find((f) => f.id === id)?.name,
+				kind.fields.find((f) => f.id === id)?.name ?? id,
+				say,
+			),
+		),
+		say,
+	);
+}
+
+function range(q: Query, say: Say): string {
+	const what = () => {
+		switch (q.pick) {
+			case "count":
+				return say("count");
+			case "sum":
+				return say("sum");
+			case "avg":
+				return say("average");
+			case "min":
+				return say("minimum");
+			case "max":
+				return say("maximum");
+			case "last":
+				return say("latest record");
+			case "rows":
+				return fill(say("up to {count} records"), { count: limit(q) });
+		}
+	};
+	return listed(
+		[
+			what(),
+			q.days
+				? fill(say("last {count} days"), { count: q.days })
+				: say("all dates"),
+			...(q.pick === "rows"
+				? [q.order === "old" ? say("oldest first") : say("newest first")]
+				: []),
+		],
+		say,
+	);
+}
+
+/** Compare the union of what reaches the reader, not pairs of queries or parts. */
+export function readings(
+	now: Sent[],
+	before: Sent[],
+	def: SpaceDef,
+	live: SpaceDef | undefined,
+	sources: Sources,
+	say: Say,
+	mode: "shared" | "part" | "removed" = "shared",
+): string[] {
+	const name = (from: Id) => origin(def, from, sources, say, live);
+	const fields = (from: Id, ids: Id[]) =>
+		fieldsOf(
+			def.kinds.find((k) => k.id === from),
+			live?.kinds.find((k) => k.id === from),
+			ids,
+			say,
+		);
+	const lines = new Map<Id, Set<string>>();
+	for (const { id, query: q, facts } of now) {
+		const prior = before.filter((a) => a.query.from === q.from);
+		const covering = prior.filter(({ id: old, query: a }) => {
+			if (mode === "shared") return covers(a, q);
+			// A change of range isn't also a loss of every field in the range.
+			if (mode === "removed") return a.pick === q.pick;
+			// OnPage already gives the new number of days for a change of days alone.
+			const was =
+				q.days &&
+				(old === id || !now.some((one) => one.id === old)) &&
+				def.queries[id] === q &&
+				live?.queries[old] === a
+					? { ...a, days: q.days }
+					: a;
+			return covers(was, q) && covers(q, was);
+		});
+		const added = [...facts].filter(
+			([key]) =>
+				(mode === "shared" || !key.startsWith("flag:")) &&
+				!covering.some(
+					(a) =>
+						a.facts.has(key) ||
+						(key === "newest" && a.facts.has("when")) ||
+						(key.endsWith(":rounded") &&
+							a.facts.has(key.replace(/:rounded$/, ":number"))) ||
+						(key.startsWith("fallback:") &&
+							a.facts.has(`text:${key.split(":")[2]}`)),
+				),
+		);
+		if (!added.length) continue;
+		const ids = added.flatMap(([, ids]) => ids);
+		const parts = [name(q.from), fields(q.from, ids), range(q, say)];
+		const by = (one: Query) => {
+			const filters = [...(one.all ?? []), ...(one.any ?? [])].map((c) => c.f);
+			const other = one.onDays;
+			return [
+				fields(one.from, filters),
+				...(other
+					? [
+							name(other.from),
+							fields(
+								other.from,
+								other.all.map((c) => c.f),
+							),
+						]
+					: []),
+			].filter(Boolean);
+		};
+		const conditions = by(q);
+		if (conditions.length)
+			parts.push(
+				fill(say("filtered by {fields}"), { fields: listed(conditions, say) }),
+			);
+		if (!covering.length && mode !== "removed") {
+			const gone = new Set(
+				prior.flatMap(({ query: a }) =>
+					same(filters(a), filters(q)) ? [] : by(a),
+				),
+			);
+			if (gone.size)
+				parts.push(
+					fill(say("previous filter: {fields}"), {
+						fields: listed([...gone], say),
+					}),
+				);
+		}
+		const group = lines.get(q.from) ?? new Set<string>();
+		group.add(parts.filter(Boolean).join(" · "));
+		lines.set(q.from, group);
+	}
+	return [...lines.values()].map((group) => [...group].join("; "));
+}
+
+export interface Disclosure {
+	// Earlier saved plans had a single sentence.
+	what: string[] | string;
+	words: string;
+	locale: string;
+}
+
+/** Names belong to delivery, not to the stored plan. */
+export function addressed(
+	info: Disclosure | undefined,
+	people: readonly string[],
+): string[] {
+	if (!info || !people.length) return [];
+	const names = new Intl.ListFormat(info.locale).format(people);
+	const lines = Array.isArray(info.what) ? info.what : [info.what];
+	return lines.map((what) => fill(info.words, { names, what }));
+}
+
+/** Reuse the live projection for all the versions on the sheet. */
+export function comparedWith(
+	live: SpaceDef,
+	world: Pick<World, "sources" | "schedules">,
+	say: Say,
+	locale = "en",
+) {
+	const project = (def: SpaceDef) => {
+		const view = sharedView(def);
+		return {
+			facts: sentBy(def, view),
+			schedules: new Set(
+				partsOf(view.def, "Schedule").map((el) => el.props.schedule),
+			),
+		};
+	};
+	const old = project(live);
+	return (def: SpaceDef): Disclosure | undefined => {
+		const next = project(def);
+		const what = readings(next.facts, old.facts, def, live, world.sources, say);
+		for (const id of next.schedules) {
+			if (old.schedules.has(id)) continue;
+			const title = world.schedules.find((one) => one.id === id)?.title;
+			if (title) what.push(fill(say("Schedule: {title}"), { title }));
+		}
+		return what.length
+			? { what, words: say("{names} will also see: {what}"), locale }
+			: undefined;
+	};
+}
