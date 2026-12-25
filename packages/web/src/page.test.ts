@@ -235,8 +235,8 @@ test("the Spaces are a lazy chunk with json-render in it, which a host without t
 	// their parts, with how old the numbers of a source are, 91.7 KB. That no typed word is lost
 	// between two pages, that a press carries what he saw, and that he knows how much is told made it
 	// 93.7 KB. Sharing, archiving, the name and the view of whom it is shared with, and what a look at
-	// all of it in a browser mended, make it 99.2 KB. All of it is code, wording and style of the Spaces: no library came in with it, and what draws a
-	// person's picture stays in its own chunk.
+	// all of it in a browser mended, make it 99.2 KB. All of it is code, wording and style of the
+	// Spaces: no library came in with it, and what draws a person's picture stays in its own chunk.
 	expect(
 		gzipSync(readFileSync(join(dir, space)), { level: 9 }).length,
 	).toBeLessThanOrEqual(100 * 1024);
