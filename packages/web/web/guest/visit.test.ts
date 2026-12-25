@@ -8,12 +8,17 @@ afterAll(async () => {
 	await releaseDom();
 });
 async function setup(
-	options: { save?: Promise<void>; loseLogout?: boolean } = {},
+	options: {
+		save?: Promise<void>;
+		loseLogout?: boolean;
+		account?: string;
+		status?: string;
+	} = {},
 ) {
 	const { Visit } = await import("./visit.ts");
 	const server = spaceServer([{ more: { by: "Sam", schedules: {} } }]);
-	let account = "guest:a";
-	let status = "";
+	let account = options.account ?? "guest:a";
+	let status = options.status ?? "";
 	const urls: string[] = [];
 	let peak = 0;
 	let active = 0;
@@ -22,7 +27,14 @@ async function setup(
 		peak = Math.max(peak, ++active);
 		await Promise.resolve();
 		active--;
-		if (status) return Response.json({ code: status }, { status: 401 });
+		if (status)
+			return Response.json(
+				{
+					code: status,
+					...(status === "ended" && { id: account, ownerName: "Sam" }),
+				},
+				{ status: 401 },
+			);
 		if (path === "/api/me")
 			return Response.json({
 				id: account,
@@ -94,6 +106,92 @@ test("a confirmed discard survives losing the logout answer", async () => {
 	expect(visit.left).toBeTrue();
 	expect(localStorage.length).toBe(0);
 });
+test("staying after a lost sign-out answer cancels the discard, even before typing again", async () => {
+	localStorage.clear();
+	const { visit } = await setup({ loseLogout: true });
+	visit.space?.words("entry").write("bp", "note", "keep");
+	const { GuestPage } = await import("./page.tsx");
+	const { createElement } = await import("react");
+	await page.render(createElement(GuestPage, { visit }));
+	await page.click(page.container.querySelector(".guest-me"));
+	await page.click(page.container.querySelector(".guest-logout"));
+	await page.click(page.container.querySelector(".guest-confirm .danger"));
+	expect(
+		page.container.querySelector(".guest-account [role=alert]"),
+	).not.toBeNull();
+	await page.click(page.container.querySelector(".guest-confirm button"));
+	await page.render(null);
+	await visit.refresh();
+	expect(visit.left).toBeTrue();
+	expect((await setup()).visit.preview()).toContain("keep");
+});
+for (const kind of ["entry", "custom"])
+	test(`new ${kind} words after a lost sign-out answer cancel the discard`, async () => {
+		localStorage.clear();
+		const { visit } = await setup({ loseLogout: true });
+		await expect(visit.logout()).rejects.toThrow("Lost answer");
+		if (kind === "entry")
+			visit.space?.words("entry").write("bp", "note", "new words");
+		else visit.space?.kept.keep("part/x", "new words");
+		await visit.refresh();
+		expect((await setup()).visit.preview()).toContain("new words");
+	});
+test("an ending before the first successful me clears only the ended account", async () => {
+	localStorage.clear();
+	const a = await setup();
+	a.visit.space?.words("entry").write("bp", "note", "A only");
+	const b = await setup({ account: "guest:b" });
+	b.visit.space?.words("entry").write("bp", "note", "B only");
+	const { visit } = await setup({ account: "guest:b", status: "ended" });
+	expect(visit.endedBy).toBe("Sam");
+	expect(visit.unsaved).toBe("");
+	expect((await setup({ account: "guest:b" })).visit.hasWords()).toBeFalse();
+	expect((await setup()).visit.preview()).toContain("A only");
+});
+test("a confirmed discard still applies when another guest signs in before the next poll", async () => {
+	localStorage.clear();
+	const { visit, bar, as } = await setup({ loseLogout: true });
+	visit.space?.words("entry").write("bp", "note", "discarded");
+	await expect(visit.logout()).rejects.toThrow("Lost answer");
+	bar("");
+	as("guest:b");
+	await visit.refresh();
+	expect(visit.me?.id).toBe("guest:b");
+	expect((await setup()).visit.hasWords()).toBeFalse();
+});
+for (const event of ["pageshow", "visibilitychange"])
+	test(`an expired tab asks only on return via ${event} and resumes the current guest`, async () => {
+		localStorage.clear();
+		const { visit, urls, bar, as } = await setup();
+		visit.space?.words("entry").write("bp", "note", "mine");
+		bar("expired");
+		await visit.refresh();
+		const stop = visit.watch();
+		try {
+			const previous = urls.length;
+			await visit.refresh();
+			expect(urls.length).toBe(previous);
+			const returned = async () => {
+				(event === "pageshow" ? window : document).dispatchEvent(
+					new Event(event),
+				);
+				await Bun.sleep(5);
+			};
+			await returned();
+			expect(urls.at(-1)).toBe("/api/me");
+			expect(visit.expired).toBeTrue();
+			expect(visit.preview()).toContain("mine");
+			bar("");
+			if (event === "pageshow") as("guest:b");
+			await returned();
+			expect(visit.expired).toBeFalse();
+			expect(visit.me?.id).toBe(event === "pageshow" ? "guest:b" : "guest:a");
+			expect(visit.preview().includes("mine")).toBe(event !== "pageshow");
+			expect((await setup()).visit.preview()).toContain("mine");
+		} finally {
+			stop();
+		}
+	});
 test("ending erases every local key, leaving only the unsaved text to copy on the open page", async () => {
 	localStorage.clear();
 	const { visit, bar } = await setup();
