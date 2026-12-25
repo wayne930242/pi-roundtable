@@ -28,7 +28,7 @@ type Route =
 	| {
 			kind: "page" | "login" | "callback" | "logout" | "me" | "icon" | "asset";
 	  };
-/** No decoding, normalization, catch-all app paths or implicit HEAD. */
+/** Match literal paths only. The edge must reject aliases already normalized by Bun. */
 function allowed(method: string, path: string): Route | undefined {
 	const get = method === "GET";
 	if (get) {
@@ -181,7 +181,8 @@ export function guestListener({
 			url.host !== hostname ||
 			url.username ||
 			url.password ||
-			url.hash ||
+			request.url.includes("#") ||
+			request.url.split("?", 1)[0] !== url.origin + url.pathname ||
 			(method !== "GET" && headers.get("origin") !== `https://${hostname}`)
 		)
 			return missing();
