@@ -135,16 +135,17 @@ export function rowsText(
 	].join("\n");
 }
 
-/** The one number a query comes to. */
-export const answerText = ({
-	name,
-	unit,
-	value,
-	text,
-	at,
-	when,
-}: QueryAnswer): string =>
-	`${DATA}\n${JSON.stringify({ name, value, text, ...(unit && { unit }), at, when })}`;
+/** A single answer: the aggregate, or the newest row with its writer. */
+export function answerText(answer: QueryAnswer): string {
+	const {
+		name,
+		unit,
+		rows: [last],
+	} = answer;
+	const { value, text, at, when } = last ?? answer;
+	const by = last?.by === undefined ? undefined : writerName(last.by);
+	return `${DATA}\n${JSON.stringify({ name, value, text, ...(unit && { unit }), at, when, by })}`;
+}
 
 export const addedText = (
 	{ text, when, id }: SpaceRecord,

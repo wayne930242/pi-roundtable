@@ -154,7 +154,10 @@ export function spaceCalls(desk: SpaceDesk) {
 									sources,
 								},
 								def,
-								query,
+								// Only tools need the writer of a last answer. Keep it off the page's wire format.
+								query.pick === "last"
+									? { ...query, pick: "rows", limit: 1 }
+									: query,
 							),
 						);
 						return query.pick === "rows"
