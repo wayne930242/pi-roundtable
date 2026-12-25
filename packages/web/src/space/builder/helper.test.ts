@@ -189,7 +189,7 @@ test("conditional boxes get three titles and a remainder, not templates with hol
 			type: "Section",
 			props: { title: `Batch ${i}` },
 			children: [`child${i}`],
-			visible: { $state: "/data/n/value", gt: 0 },
+			visible: { $state: "/data/n/value", gt: 1 },
 		};
 		els[`child${i}`] = {
 			type: "Text",
@@ -257,6 +257,114 @@ test("dial labels and keys sit on clear ground above the dashed strokes", () => 
 	expect(svg.lastIndexOf('class="rough"')).toBeLessThan(svg.indexOf("<text"));
 	expect(svg.match(/class="box"/g)).toHaveLength(3);
 });
+test("a dial and its labels use the same units even in a tall or wide box", () => {
+	for (const [w, h] of [
+		[160, 380],
+		[320, 160],
+	] as const) {
+		const svg = outlined(
+			[
+				{ circle: [50, 50, 20] },
+				{ text: [50, 30], say: "12" },
+				{ text: [50, 70], say: "6" },
+				{ line: [30, 50, 50, 30] },
+			],
+			0,
+			0,
+			w,
+			h,
+		);
+		expect(svg).toContain(`cx="${w / 2}" cy="${h / 2}" r="32"`);
+		expect(svg).toContain(`y="${h / 2 - 32}" class="key">12`);
+		expect(svg).toContain(`y="${h / 2 + 32}" class="key">6`);
+		expect(svg).toContain(`M${w / 2 - 32} ${h / 2}L${w / 2} ${h / 2 - 32}`);
+	}
+	expect(instructionsFor(true)).toContain("square");
+});
+test("the owner sees a field named like its kind only once, without a latest-record suffix", () => {
+	const old: El = { type: "Numbers", props: { lead: "n", rest: ["recent"] } };
+	const el: El = { type: "Numbers", props: { lead: "n", rest: [] } };
+	const def = sheet({ old });
+	def.kinds[0]!.fields[2]!.name = "Job";
+	def.kinds[0]!.show = "{size}";
+	def.queries.recent = { from: "job", pick: "last" };
+	expect(readTexts("Count", { el, def }, { el: old, def }, {}, say)).toEqual([
+		"“Count” does not read any more: Job",
+	]);
+	const shared = addressed(comparedWith(sheet({ el }), world, say)(def), [
+		"Lee",
+	]);
+	expect(shared[0]).toContain("Job (Job) · latest record");
+});
+test("a line crosses its limit even when several samples share the highest value", () => {
+	const svg = picture({
+		chart: {
+			type: "Chart",
+			props: { query: "jobs", form: "line", limit: [3] },
+		},
+	});
+	expect(svg).toContain('class="red"');
+});
+test("a goal has a sample above it even in a two-day chart", () => {
+	const def = sheet({
+		chart: { type: "Chart", props: { query: "jobs", form: "bars", goal: 3 } },
+	});
+	def.queries.jobs!.days = 2;
+	const { svg } = draw({
+		name: "Work",
+		def,
+		show: "today",
+		notes: [],
+		world,
+		say,
+	});
+	const goal = Number(/M[\d.]+ ([\d.]+)L[^"]+" class="dash"/.exec(svg)?.[1]);
+	const bars = [
+		...svg.matchAll(/<rect x="[\d.]+" y="([\d.]+)"[^>]+class="gold"/g),
+	].map((m) => Number(m[1]));
+	expect(Math.min(...bars)).toBeLessThan(goal);
+});
+test("only the first drawing omits empty-state hints, not filters or a real threshold", () => {
+	const total = "/data/n/value";
+	const def = sheet({
+		box: {
+			type: "Section",
+			props: { title: "Overview" },
+			children: ["child"],
+			visible: { $state: total, gt: 0 },
+		},
+		child: {
+			type: "Progress",
+			props: { label: "Progress", value: { $state: total } },
+		},
+		first: {
+			type: "Notice",
+			props: { title: "Start", text: "Add a job" },
+			visible: { $state: total, eq: 0 },
+		},
+		busy: {
+			type: "Notice",
+			props: { title: "Busy", text: "Take a break" },
+			visible: { $state: total, gt: 3 },
+		},
+		open: {
+			type: "Text",
+			props: { title: "Pending", text: "Please check" },
+			visible: { $state: "/data/open/value", gt: 0 },
+		},
+	});
+	def.queries.open = {
+		from: "job",
+		pick: "count",
+		all: [{ f: "done", op: "eq", v: false }],
+	};
+	const picture = { name: "Work", def, show: "today", notes: [], world, say };
+	expect(draw(picture).parts.at(-1)).toBe("Not always there: Busy, Pending");
+	expect(draw({ ...picture, base: def }).parts.at(-1)).toBe(
+		"Not always there: Overview, Progress, Start and 2 more",
+	);
+});
+
 test("unknown group counts call for a filtered list and explicit assumptions", () => {
 	for (const checker of [true, false]) {
 		const instructions = instructionsFor(checker);

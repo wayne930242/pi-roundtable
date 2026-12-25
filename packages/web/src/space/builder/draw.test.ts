@@ -291,7 +291,7 @@ describe("the drawing", () => {
 		expect(said).toContain("Also inside: FORM, EVERY RUN");
 		expect(said).toContain("Also inside: SECOND, THIRD");
 		expect(said).toContain("Also inside: HOW MANY");
-		expect(said).toMatch(/Not always there: GHOST, MANY, NONE and 4 more/);
+		expect(said).toMatch(/Not always there: GHOST, UNSET, SECRET and 2 more/);
 		// Those who hear the drawing are told of the same parts, titled or not.
 		expect(parts).toEqual([
 			"MINE",
@@ -307,7 +307,7 @@ describe("the drawing", () => {
 			"WIDE",
 			"INSIDE",
 			"LONG",
-			"Not always there: GHOST, MANY, NONE and 4 more",
+			"Not always there: GHOST, UNSET, SECRET and 2 more",
 		]);
 	});
 
