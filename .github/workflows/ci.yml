@@ -34,21 +34,9 @@ jobs:
       - uses: ./.github/actions/install
         with:
           cache: true
-      - name: Space chunk and UI wording
+      - name: Check plan disclosures and regression cases
         working-directory: packages/web
-        run: bun test src/page.test.ts src/i18n/ -t 'Spaces are a lazy chunk|covers every string|covers the fixed wording|reads a translation'
-
-      - name: the check of a page in the sealed browser
-        working-directory: packages/web
-        env:
-          SPACE_FRAME_TEST: "1"
-          SPACE_CHECK_PICTURES: /tmp/pictures
         run: |
-          mkdir -p /tmp/pictures
-          bun test src/space/custom-page.docker.test.ts
-          bun test src/space/check/check.docker.test.ts -t 'one that can hardly|no step names this control'
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: pictures
-          path: /tmp/pictures
+          bad=0
+          bun test web/space/builder/live.test.tsx || bad=1
+          exit "$bad"

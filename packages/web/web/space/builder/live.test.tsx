@@ -163,15 +163,25 @@ test("the notice for undo and the earlier version both name the additional readi
 	const warning = "Ann will also see: Weight";
 	b.live();
 	Object.assign(b.plan().live!, { undoDisclosure: [warning] });
-	Object.assign(b.history(uuid(1)).find((v) => v.n === 1)!, {
-		disclosure: [warning],
-	});
+	const earlier = b.history(uuid(1)).find((v) => v.n === 1)!;
+	earlier.disclosure = [warning];
+	const kept = b.server.space();
+	kept.view.people = ["Ann"];
 	await f.told();
 	await f.until(() => page() === "Walks", "the new page");
 	await f.until(() => f.toast().includes("Undo"), "undo");
 	expect(f.toast()).toContain(warning);
 	await versions();
 	expect(rows()[1]).toContain(warning);
+	// The sheet is open while a different device changes who sees it.
+	delete earlier.disclosure;
+	kept.view = { ...kept.view, people: [], rev: kept.view.rev + 1 };
+	await f.page.act(() => f.book.space(uuid(1)).load());
+	await f.until(
+		() => rows()[1] && !rows()[1]?.includes("Ann"),
+		"the current readers",
+	);
+	expect(rows()[1]).toContain("Back to this one");
 });
 
 test("the list has every version with the live one marked; one that does not open offers nothing", async () => {
