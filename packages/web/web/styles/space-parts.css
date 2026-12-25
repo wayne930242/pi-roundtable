@@ -795,10 +795,6 @@ button.space-danger {
 	padding-block: 0;
 }
 
-.space-note {
-	display: block;
-}
-
 .space-table [data-column="when"] {
 	width: 7.4em;
 	color: var(--muted);
