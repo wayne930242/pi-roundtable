@@ -13,6 +13,7 @@ import { toast } from "../../lib/toast.ts";
 import css from "../../styles/space-custom.css" with { type: "text" };
 import type { Talks } from "../builder/talks.ts";
 import type { Wording } from "../custom-place.tsx";
+import { draftKey } from "../kept-parts.ts";
 import type { OpenSpace } from "../open-space.ts";
 import type { PartView } from "../parts/registry.tsx";
 import { bridge } from "./bridge.ts";
@@ -45,7 +46,7 @@ function canOf({ space, adds = [], changes = [] }: CustomView): Can {
  */
 export default function CustomPart(view: CustomView) {
 	installStyle("space-custom", css);
-	const { space, el, title, code, reads, adds, changes, height } = view;
+	const { space, el, title, code, adds, changes, height } = view;
 	const [away, setAway] = useState(() => bridge.loads.stood(space.id, el));
 	const can = canOf(view);
 	return (
@@ -74,7 +75,13 @@ export default function CustomPart(view: CustomView) {
 			) : (
 				<Tried
 					// A frame has one document and one set of rights for its whole life.
-					key={JSON.stringify([code, reads, adds, changes, can])}
+					key={JSON.stringify([
+						code,
+						draftKey(space.view?.def, el),
+						adds,
+						changes,
+						can,
+					])}
 					view={view}
 					can={can}
 				/>
@@ -208,7 +215,7 @@ function Shut({
 	height: number;
 	children: ReactNode;
 }) {
-	const kept = space.kept.text(el);
+	const kept = space.kept.text(draftKey(space.view?.def, el));
 	return (
 		<div className="space-custom-shut" style={{ minHeight: height }}>
 			{children}

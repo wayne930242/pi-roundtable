@@ -1,3 +1,4 @@
+import { readingOf } from "../../src/space/part-input.ts";
 import type { Id, SpaceDef } from "../../src/space/types.ts";
 import type { Device } from "./device.ts";
 import type { LeftWords } from "./left-words.ts";
@@ -6,6 +7,16 @@ interface Kept {
 	text: string;
 	/** What the same part kept on other pages. */
 	beside?: string[];
+}
+
+/** Device copies use a colon to separate two tabs. A legacy id alone matches no reading. */
+export function draftKey(def: SpaceDef | undefined, id: Id): string {
+	const part = def?.pages.find((page) => page.els[id]?.type === "Custom")?.els[
+		id
+	];
+	if (!def || !part) return "";
+	const scope = readingOf(def, part.props.reads as Id[]);
+	return `${id}/${scope.replaceAll("%", "%25").replaceAll(":", "%3A")}`;
 }
 
 /** What the custom parts of a Space asked to keep: words he typed there and has not saved. */
@@ -53,8 +64,7 @@ export class KeptParts {
 	}
 	/** The words that no part of this version gets. */
 	left(def: SpaceDef): LeftWords[] {
-		const isThere = (el: Id) =>
-			def.pages.some(({ els }) => els[el]?.type === "Custom");
+		const isThere = (el: Id) => el === draftKey(def, el.split("/", 1)[0] ?? "");
 		return this.#els().flatMap((el) => {
 			const { text, beside = [] } = this.#of(el);
 			const others = beside.map((one) => ({

@@ -11,6 +11,7 @@ import type { FrameChange } from "../../../src/space/frame/writes.ts";
 import type { FrameData } from "../../../src/space/frame-protocol.ts";
 import type { Kind } from "../../../src/space/types.ts";
 import { useShown } from "../../lib/pane.ts";
+import { draftKey } from "../kept-parts.ts";
 import { bridge } from "./bridge.ts";
 import { ChangeSheet, isOfKind } from "./change-sheet.tsx";
 import type { CustomView } from "./custompart.tsx";
@@ -71,6 +72,7 @@ export function PartFrame(props: FrameOf) {
 		const element = frame.current;
 		if (!element) return;
 		const { loads } = bridge;
+		const draft = draftKey(space.view?.def, el);
 		const resize = heightLimit();
 		let fault = false;
 		loads.begin(space.id, el);
@@ -87,7 +89,7 @@ export function PartFrame(props: FrameOf) {
 			start() {
 				const data = dataOf(latest.current.view);
 				given.current = JSON.stringify(data);
-				const kept = space.kept.text(el);
+				const kept = space.kept.text(draft);
 				return {
 					data,
 					look: lookOf(box.current ?? document.body),
@@ -104,7 +106,7 @@ export function PartFrame(props: FrameOf) {
 				if (box.current) partMoved(box.current);
 				latest.current.onHeight(px);
 			},
-			onKeep: (text) => space.kept.keep(el, text),
+			onKeep: (text) => space.kept.keep(draft, text),
 			onError: (_said, line) => {
 				if (fault) return;
 				fault = true;
