@@ -26,7 +26,7 @@ function renamed(before: string | undefined, now: string, say: Say) {
 		: now;
 }
 
-export function origin(
+function origin(
 	def: SpaceDef,
 	from: Id,
 	sources: Sources,
@@ -105,7 +105,7 @@ export function readings(
 	live: SpaceDef | undefined,
 	sources: Sources,
 	say: Say,
-	owner = false,
+	mode: "shared" | "part" | "removed" = "shared",
 ): string[] {
 	const name = (from: Id) => origin(def, from, sources, say, live);
 	const fields = (from: Id, ids: Id[]) =>
@@ -116,13 +116,22 @@ export function readings(
 			say,
 		);
 	const lines = new Set<string>();
-	for (const { query: q, facts } of now) {
+	for (const { id, query: q, facts } of now) {
 		const prior = before.filter((a) => a.query.from === q.from);
-		const covering = prior.filter(
-			({ query: a }) => covers(a, q) && (!owner || covers(q, a)),
-		);
+		const covering = prior.filter(({ id: old, query: a }) => {
+			if (mode === "shared") return covers(a, q);
+			// A change of range isn't also a loss of every field in the range.
+			if (mode === "removed") return a.pick === q.pick;
+			// OnPage already gives the new number of days for a change of days alone.
+			const was =
+				q.days && old === id && def.queries[id] === q && live?.queries[id] === a
+					? { ...a, days: q.days }
+					: a;
+			return covers(was, q) && covers(q, was);
+		});
 		const added = [...facts].filter(
 			([key]) =>
+				(mode === "shared" || !key.startsWith("flag:")) &&
 				!covering.some(
 					(a) =>
 						a.facts.has(key) ||
@@ -154,7 +163,7 @@ export function readings(
 			parts.push(
 				fill(say("filtered by {fields}"), { fields: listed(conditions, say) }),
 			);
-		if (!covering.length) {
+		if (!covering.length && mode !== "removed") {
 			const gone = new Set(
 				prior.flatMap(({ query: a }) =>
 					same(filters(a), filters(q)) ? [] : by(a),

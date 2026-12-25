@@ -124,7 +124,7 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"“{form}” records: {kinds}": "「{form}」記的是{kinds}",
 	"“{form}” records this too: {kinds}": "「{form}」也會記{kinds}",
 	"“{form}” reads: {queries}": "「{form}」會讀{queries}",
-	"“{form}” reads this too: {queries}": "「{form}」也會讀{queries}",
+	"“{form}” now reads: {queries}": "「{form}」改讀{queries}",
 	"{names} will also see: {what}": "{names}也會看到：{what}",
 	"{before} (now {name})": "{before}（改名為{name}）",
 	count: "筆數",

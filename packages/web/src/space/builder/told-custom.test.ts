@@ -18,6 +18,8 @@ const having = (props: Loose, { keepCode = false } = {}): SpaceDef => {
 	return def;
 };
 const live = having({}, { keepCode: true });
+const water = balcony.kinds[0]!;
+const rows = `${water.name} · ${water.fields.map((f) => f.name).join(", ")} · up to 60 records, all dates, newest first`;
 const planned = (def: SpaceDef, base?: SpaceDef, more: object = { custom }) =>
 	planOf(
 		{ ...wholeAnswer(def, "pots", base && { base }), ...more },
@@ -30,7 +32,7 @@ describe("a plan with a custom part", () => {
 		const { also, custom: briefs, sketched, def } = await planned(having({}));
 		expect(also.here).toEqual([
 			`“${TITLE}” records: “${balcony.kinds[0]?.name}”`,
-			`“${TITLE}” reads: “${balcony.kinds[0]?.name}”`,
+			`“${TITLE}” reads: ${rows}`,
 		]);
 		expect(briefs).toEqual(custom);
 		expect(sketched).toEqual({ drawn: true, parts: [TITLE] });
@@ -43,8 +45,9 @@ describe("a plan with a custom part", () => {
 	});
 	test("tells what an old one reads and records more, and less", async () => {
 		const more = await planned(having({ reads: ["waters", "week"] }), live);
-		const week = balcony.queries.week?.name;
-		expect(more.also.here).toContain(`“${TITLE}” reads this too: “${week}”`);
+		expect(more.also.here).toContain(
+			`“${TITLE}” now reads: ${water.name} · ${water.fields[1]?.name} · sum, last 7 days`,
+		);
 		const less = await planned(
 			having({ reads: [], adds: undefined, changes: undefined }),
 			live,
@@ -54,7 +57,7 @@ describe("a plan with a custom part", () => {
 			`“${TITLE}” does not record any more: “${kind}”`,
 		);
 		expect(less.also.here).toContain(
-			`“${TITLE}” does not read any more: “${kind}”`,
+			`“${TITLE}” does not read any more: ${rows}`,
 		);
 	});
 	test("sketches it without a word of its code, and says so of one that stays", async () => {

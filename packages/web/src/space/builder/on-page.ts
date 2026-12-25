@@ -387,7 +387,9 @@ export class OnPage {
 		const tell = was || !this.#drawn || el.type === "Custom";
 		return [
 			...(tell ? formTexts(name, now, before, say) : []),
-			...(tell || base ? readTexts(name, now, before, world.sources, say) : []),
+			...(base || el.type === "Custom"
+				? readTexts(name, now, before, world.sources, say)
+				: []),
 		];
 	}
 
