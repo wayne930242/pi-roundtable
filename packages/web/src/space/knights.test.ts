@@ -28,6 +28,7 @@ const host = {
 			agents: () => all,
 			isFixedEntry: (name: string) => name === "door",
 		},
+		team: { coordinator: () => undefined },
 	},
 	registry: { isHostRoom: (key: string) => key === room("host") },
 	excluded: async (key: string) => key === room("apart"),
