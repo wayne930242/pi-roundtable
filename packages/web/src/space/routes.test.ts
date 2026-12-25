@@ -35,6 +35,15 @@ describe("the host option", () => {
 			spaces,
 		} as never);
 
+	test("a source may cap a read at 3 to 366 whole days", () => {
+		const withDays = (days: unknown) =>
+			options({ sources: [{ ...watch, days }] });
+		for (const days of [3, 14, 366])
+			expect(withDays(days).spaces?.sources.watch).toMatchObject({ days });
+		for (const days of [2, 3.5, 367, Number.NaN, "14", null])
+			expect(() => withDays(days)).toThrow("spaces.sources[0].days");
+	});
+
 	test("is checked before the host starts", () => {
 		expect(options({ sources: [watch] }).spaces?.sources.watch?.name).toBe(
 			watch.name,
