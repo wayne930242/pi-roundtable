@@ -55,6 +55,67 @@ const added = (def: SpaceDef, query: Query) => {
 	def.pages[0]!.els.plan!.props.reads = ["waters", "entries", "extra"];
 };
 
+test("only reachable rows disclose their fields, never the parts seen by the owner alone", async () => {
+	const live = before();
+	const next = before();
+	next.queries.rows = {
+		from: "diary",
+		pick: "rows",
+		limit: 10,
+		all: [{ f: "score", op: "lte", v: 10 }],
+	};
+	const page = next.pages[0]!;
+	page.side.push("minimum", "cards");
+	page.els.minimum = {
+		type: "NumberField",
+		props: { at: "/ui/min", label: "Minimum", min: 1, max: 8 },
+	};
+	page.els.cards = {
+		type: "Stack",
+		props: {},
+		children: ["low", "high", "middle"],
+		repeat: {
+			query: "rows",
+			where: [{ f: "score", op: "gte", at: "/ui/min" }],
+		},
+		visible: { $state: "/ui/min", gt: 5 },
+	};
+	const score = "/data/rows/row/score";
+	page.els.low = {
+		type: "Text",
+		props: { text: { $state: "/data/rows/row/words" } },
+		visible: { $state: score, lte: 5 },
+	};
+	page.els.high = {
+		type: "Text",
+		props: { text: "Over ten" },
+		visible: { $state: score, gt: 10 },
+	};
+	page.els.middle = {
+		type: "Text",
+		props: { text: { $state: "/data/rows/row/mood" } },
+		visible: { $state: score, gt: 6 },
+	};
+	const limited = structuredClone(next);
+	limited.pages[0]!.els.minimum!.props.max = 5;
+	expect(sharedView(limited).def.queries.rows).toBeUndefined();
+	expect((await draw(live, limited)).disclosure).toBeUndefined();
+	const shared = sharedView(next);
+	expect(shared.def.pages[0]?.els.cards?.children).toEqual(["middle"]);
+	expect(shared.def.queries.rows).not.toHaveProperty("all");
+	const turn = told(await draw(live, next));
+	expect(turn.also.disclosures).toBe(1);
+	const first = turn.also.here[0];
+	for (const name of ["Ann", "Diary", "Score", "Mood"])
+		expect(first).toContain(name);
+	for (const hidden of ["Words", "Over ten"])
+		expect(first).not.toContain(hidden);
+	const alone = turn.also.here.filter((line) =>
+		line.includes("Seen by you alone"),
+	);
+	expect(alone.join().match(/Over ten/g)).toHaveLength(1);
+});
+
 test("adding rows behind a count names every new field, including names before a rename", async () => {
 	const live = before(),
 		next = before();

@@ -109,20 +109,33 @@ describeDb("a build with a custom part", () => {
 		for (const person of [guest, await personOf(host, "member")])
 			await shareWith(host.sql, { team, space, person });
 		const plan = await host.drawn(
-			"Read the total too",
-			planned({ reads: ["waters", "week"] }),
+			"Read the total too and show up to 100 records",
+			planned(
+				{ reads: ["waters", "week"] },
+				{
+					queries: {
+						...balcony.queries,
+						waters: { ...balcony.queries.waters, limit: 100 },
+					},
+				},
+			),
 			space,
 		);
-		expect(plan.also.here).toContain(
-			`“${declared.title}” reads this too: “${balcony.queries.week?.name}”`,
-		);
+		expect(plan.also.here.join()).toContain(`“${declared.title}” now reads:`);
 		expect(plan.seenBy.people.toSorted()).toEqual(["guest", "member"]);
+		expect(plan.also.disclosures).toBe(1);
+		for (const word of ["guest", "member", "100"])
+			expect(plan.also.here[0]).toContain(word);
 		await host.sql`UPDATE principals SET disabled_at=now() WHERE id=${guest}`;
 		ahead += 31_000;
 		try {
-			expect(await host.turn(plan.id)).toMatchObject({
+			const later = await host.turn(plan.id);
+			expect(later).toMatchObject({
 				seenBy: { people: ["member"], entry: true },
 			});
+			if (later.kind !== "plan") throw new Error("not a plan");
+			expect(later.also.here[0]).toMatch(/member.*100/);
+			expect(later.also.here.join()).not.toContain("guest");
 		} finally {
 			await host.sql`UPDATE principals SET disabled_at=NULL WHERE id=${guest}`;
 			ahead += 31_000;
