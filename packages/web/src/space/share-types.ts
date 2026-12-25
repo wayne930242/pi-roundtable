@@ -6,6 +6,8 @@ import type { OnceInput } from "./api-types.ts";
  * | Asked | Answered |
  * |---|---|
  * | `GET spaces/:id/shares` | `SharesView` |
+ * | `POST spaces/:id/guests` `InviteGuest` | `GuestInvited`; `bad_request` for the address, `gone` for an owner, `full` at the limit |
+ * | `DELETE spaces/guests/:guest` `OnceInput` | `{ ended: true }` |
  * | `PUT spaces/:id/shares/:person` `OnceInput` | `SpaceShared`: this person sees it from now on |
  * | `DELETE spaces/:id/shares/:person` `OnceInput` | `SpaceShared`: with the next request he does not |
  * | `GET spaces/:id/seen`, `GET spaces/:id/seen/data` | the `SpaceView` and `SpaceData` that such a person gets |
@@ -19,10 +21,33 @@ import type { OnceInput } from "./api-types.ts";
 export interface SharesView {
 	/** Those who see it first, then who else can sign in here. */
 	people: SharePerson[];
+	/** Absent when the guest entry is off. Count includes lapsed invitations. */
+	guests?: { count: number; limit: number; link: string };
+}
+export interface InviteGuest extends OnceInput {
+	address: string;
+}
+export interface GuestInvitation {
+	address: string;
+	state: "waiting" | "active" | "lapsed";
+	/** ISO dates. Only an unused invitation lapses. */
+	invitedAt: string;
+	lapsesAt: string;
+	boundAt?: string;
+	link: string;
+	/** Names of all Spaces it grants, including the present one if shared. */
+	spaces: string[];
+	/** This Space is shared, even if the person cannot see it yet. */
+	shared: boolean;
+}
+export interface GuestInvited {
+	person: SharePerson & { guest: GuestInvitation };
 }
 export interface SharePerson {
 	id: string;
 	name: string;
+	/** When present, name is the Google name, or the invited address before sign-in. */
+	guest?: GuestInvitation;
 	/** He sees it. */
 	sees?: true;
 	/** The share remains in place, but the person cannot see it now. */
@@ -47,6 +72,8 @@ export interface SpaceNow extends SpaceChanged {
 export interface SpaceShared extends SpaceNow {
 	/** The person that was asked for is among them. */
 	sees: boolean;
+	/** For a guest: whether the grant exists, including while waiting for sign-in. */
+	shared?: boolean;
 }
 export interface SpaceShelved extends SpaceNow {
 	/** The titles of the schedules it shows that stand still. */
