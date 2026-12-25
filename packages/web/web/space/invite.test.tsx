@@ -74,7 +74,7 @@ async function setup(guest?: GuestInvited["person"]) {
 			<Notices />
 		</ConfigContext.Provider>,
 	);
-	await f.settle();
+	await f.until(() => f.find(".space-sharing.invite"), "the invitation sheet");
 	expect(f.text()).toContain("Member");
 	return server;
 }
