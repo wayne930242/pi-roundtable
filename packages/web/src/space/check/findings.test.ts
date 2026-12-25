@@ -4,7 +4,7 @@ import { pressControls } from "./runner/looks.ts";
 import type { Tab } from "./runner/tab.ts";
 import { REPORT } from "./types.ts";
 
-const view = { width: 390, look: "day", data: "sample" };
+const view = { width: 390, look: "day", data: "sample" } as const;
 const tab = { view, picture: async () => "cGljdHVyZQ==" } as unknown as Tab;
 const opens = (said: string) => ({ check: "opens", said }) as const;
 
@@ -36,6 +36,35 @@ test("a form moves during the wait and again when brought into view", async () =
 	} as unknown as Tab;
 	await pressControls(moving, new Findings("today"));
 	expect(clicked).toEqual([100, 500]);
+});
+
+test("a frame closed during inspection keeps the page's failure, not a broken checker", async () => {
+	const gone = new Error(
+		"Accessibility.getFullAXTree: Session with given id not found.",
+	);
+	const inspect = async () => {
+		throw gone;
+	};
+	const fault = {
+		check: "reaches_out",
+		part: "map",
+		said: "the part left its own page",
+	} as const;
+	const closed = {
+		...tab,
+		ask: async () => [fault],
+		frameOf: async () => undefined,
+	} as unknown as Tab;
+	const findings = new Findings("pots");
+	await findings.during(closed, "map", inspect);
+	expect(findings.all).toEqual([{ ...fault, page: "pots", ...view }]);
+	await expect(findings.during(closed, "plan", inspect)).rejects.toBe(gone);
+	const broken = new Error("the page of the check failed");
+	await expect(
+		findings.during(closed, "map", async () => {
+			throw broken;
+		}),
+	).rejects.toBe(broken);
 });
 
 test("a live part beside the tried one neither ends the check nor fills the report", async () => {
