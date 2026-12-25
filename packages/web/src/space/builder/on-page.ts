@@ -181,7 +181,7 @@ export class OnPage {
 			if (!was) {
 				// Its press, or what it records, says already that it is there.
 				if (!this.#drawn && (form.length || acting.has(id))) continue;
-				if (this.#isHidden(id)) told.hidden.push(id);
+				if (!met.times && this.#isHidden(id)) told.hidden.push(id);
 				continue;
 			}
 			if (el.type !== was.type) {
@@ -211,6 +211,7 @@ export class OnPage {
 		told.moved = moved;
 		told.plain.push(...laid.filter((id) => !named.has(id)));
 		const names = (ids: readonly Id[]) => this.#together(ids);
+		const at = this.all.base && Names.atTimes(names(told.at), say, true);
 		const each = (words: string, parts: readonly string[]) =>
 			Names.each([...new Set(parts)], words, say);
 		return [
@@ -223,7 +224,7 @@ export class OnPage {
 				gone.headings.flatMap((id) => this.#were?.title(id) ?? []),
 			),
 			...forms,
-			...each(say("Only there at times: {parts}"), names(told.at)),
+			...(at ? [fill(say("Only there at times: {parts}"), { parts: at })] : []),
 			...each(say("There at other times than now: {parts}"), names(told.other)),
 			...each(say("Always there from then on: {parts}"), names(told.always)),
 			...each(say("Seen by you alone: {parts}"), names(told.alone)),
@@ -323,7 +324,7 @@ export class OnPage {
 			if (!was) {
 				if (title === undefined) continue;
 				if (headings.same.includes(id)) told.plain.push(id);
-				else if (this.#isHidden(id)) told.hidden.push(id);
+				else if (!el.visible && this.#isHidden(id)) told.hidden.push(id);
 				continue;
 			}
 			if (headings.gone.includes(id)) continue;

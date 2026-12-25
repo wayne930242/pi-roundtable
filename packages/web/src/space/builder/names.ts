@@ -15,6 +15,18 @@ export class Names {
 	/** Its own; none for what only arranges others. */
 	title(id: Id): string | undefined {
 		const el = this.page.els[id];
+		// A sentence with blanks makes a poor name. Prefer the heading above it.
+		if (el && !el.props.title && typeof el.props.text === "object") {
+			let child = id;
+			const parts = Object.entries(this.page.els);
+			for (let n = 0; n < parts.length; n++) {
+				const parent = parts.find(([, box]) => box.children?.includes(child));
+				if (!parent) break;
+				const [key, box] = parent;
+				if (typeof box.props.title === "string") return box.props.title;
+				child = key;
+			}
+		}
 		const title = el && titleOf(el, this.pen);
 		return title === "…" ? undefined : title;
 	}
@@ -42,6 +54,15 @@ export class Names {
 			);
 		};
 		return ids.flatMap((id) => (all(id) ? [] : this.one(id)));
+	}
+
+	static atTimes(names: readonly string[], say: Say, quoted = false): string {
+		const unique = [...new Set(names)];
+		return shortly(
+			quoted ? unique.map((name) => fill(say("“{name}”"), { name })) : unique,
+			say,
+			3,
+		);
 	}
 
 	static quoted(names: readonly string[], say: Say): string {

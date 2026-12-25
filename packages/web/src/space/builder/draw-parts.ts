@@ -282,7 +282,8 @@ export function titleOf(
 		if (typeof query === "string") return state.data[query]?.name ?? query;
 	if (children || type === "Divider") return undefined;
 	const words = wordsOf(props.text);
-	if (/[\p{L}\p{N}]/u.test(words)) return cut(words, LIMITS.name);
+	if (typeof props.text === "string" && /[\p{L}\p{N}]/u.test(words))
+		return cut(words, LIMITS.name);
 	const bound = [...namesIn(props)].find((id) => Object.hasOwn(state.data, id));
 	return bound === undefined ? "\u2026" : state.data[bound]?.name;
 }
