@@ -47,9 +47,8 @@ export function formTexts(
 /** The data this particular part consumes, including a part for the owner alone.
  * Isolate it so a neighbouring table cannot mask a field added to it. */
 function readBy({ el, def }: Part) {
-	const { children: _children, visible, ...rest } = el;
-	const one =
-		visible && visible.$state !== "/me/owner" ? { ...rest, visible } : rest;
+	// The page decides when to show it; that condition is not data handed to the part.
+	const { children: _children, visible: _visible, ...one } = el;
 	return sentBy({
 		...def,
 		pages: [
@@ -67,16 +66,17 @@ export function readTexts(
 ): string[] {
 	const next = readBy(now),
 		before = was ? readBy(was) : [];
-	const more = readings(next, before, now.def, was?.def, sources, say, true);
-	const less = was
-		? readings(before, next, was.def, undefined, sources, say)
-		: [];
+	const more = readings(next, before, now.def, was?.def, sources, say, "part");
+	const less =
+		was && (was.el.type === "Custom" || now.el.type === was.el.type)
+			? readings(before, next, was.def, undefined, sources, say, "removed")
+			: [];
 	const told = (words: string, what: string[]) =>
 		what.length ? [fill(words, { form: part, queries: what.join("; ") })] : [];
 	return [
 		...told(
 			was
-				? say("“{form}” reads this too: {queries}")
+				? say("“{form}” now reads: {queries}")
 				: say("“{form}” reads: {queries}"),
 			more,
 		),

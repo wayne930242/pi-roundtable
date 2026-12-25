@@ -433,7 +433,7 @@ describeDb("the numbers a host reads elsewhere", () => {
 		await over(2);
 		expect(asked).toHaveLength(2);
 		// The late first answer was discarded, only the second day is there.
-		expect(await kept()).toMatchObject([{ value: 2 }]);
+		expect((await kept()).map(({ value }) => value)).toEqual([2]);
 		answer = () => new Promise(() => undefined);
 
 		// One that never ends does not stop it for good.

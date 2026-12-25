@@ -1,5 +1,6 @@
 import { numberField } from "./answers.ts";
 import { SERIES_FIELD } from "./catalog.ts";
+import { partsOf } from "./parts.ts";
 import { showFields } from "./rules/kinds.ts";
 import { sharedView } from "./shared-view.ts";
 import type { Id, Query, QueryRow, SpaceDef } from "./types.ts";
@@ -7,6 +8,7 @@ import type { Id, Query, QueryRow, SpaceDef } from "./types.ts";
 /** One reading, independent of its alias and of which part(s) requested it. Each key
  * describes a distinct disclosure, its value the fields behind that disclosure. */
 export interface Sent {
+	id: Id;
 	query: Query;
 	facts: Map<string, Id[]>;
 }
@@ -15,6 +17,8 @@ export interface Sent {
  * one missing every optional field: a list can fall back to the record's text. */
 export function sentBy(def: SpaceDef): Sent[] {
 	const view = sharedView(def);
+	// A chart grants a choice of periods for the entire answer, not just the chart.
+	const charts = partsOf(view.def, "Chart");
 	return Object.keys(view.def.queries).flatMap((id) => {
 		const query = def.queries[id];
 		if (!query) return [];
@@ -76,6 +80,16 @@ export function sentBy(def: SpaceDef): Sent[] {
 				of ? [of] : [],
 			);
 		}
-		return facts.size ? [{ query, facts }] : [];
+		if (!facts.size) return [];
+		const days = new Set(
+			charts.flatMap(({ props }) =>
+				props.query === id ? (props.ranges ?? []) : [],
+			),
+		);
+		days.delete(query.days ?? 0);
+		return [
+			{ id, query, facts },
+			...[...days].map((days) => ({ id, query: { ...query, days }, facts })),
+		];
 	});
 }
