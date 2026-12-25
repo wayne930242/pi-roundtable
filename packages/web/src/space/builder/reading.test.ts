@@ -159,3 +159,31 @@ test("a different field or a host series is named, not the query's alias", () =>
 	expect(tell()).toContain("Watch");
 	expect(tell()).toContain("Pulse");
 });
+
+test("a new reading names its kind even when the query alias names another one", () => {
+	const now = arranged();
+	now.query.name = "Flowers";
+	now.query.from = "diary";
+	const lines = readTexts(
+		"Map",
+		{ el: now.part, def: now.def },
+		undefined,
+		{},
+		(s) => s,
+	);
+	expect(lines.join(" ")).toContain("Diary");
+});
+
+test("when only the filter changes, name the fields involved", () => {
+	const now = arranged(),
+		was = arranged();
+	now.query.all = [{ f: "note", op: "eq", v: "Morning" }];
+	const lines = readTexts(
+		"Map",
+		{ el: now.part, def: now.def },
+		{ el: was.part, def: was.def },
+		{},
+		(s) => s,
+	);
+	expect(lines.join(" ")).toContain(now.kind.fields[2]!.name);
+});
