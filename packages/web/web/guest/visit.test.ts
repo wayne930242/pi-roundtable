@@ -145,6 +145,20 @@ test("words return only to their writer, including after an account change in an
 	await visit.logout();
 	expect((await setup()).visit.hasWords()).toBeFalse();
 });
+test("the account heading keeps the labelled close icon without a second visible label", async () => {
+	const { visit } = await setup();
+	const { GuestPage } = await import("./page.tsx");
+	const { createElement } = await import("react");
+	await page.render(createElement(GuestPage, { visit }));
+	await page.click(page.container.querySelector(".guest-me"));
+	const button = page.container.querySelector(
+		'.sheet-head button[aria-label="Close"]',
+	);
+	expect(button?.textContent).toBe("");
+	expect(button?.querySelector("svg")).not.toBeNull();
+	await page.render(null);
+});
+
 test("an expired save is certainly not saved and resumes after signing back in", async () => {
 	localStorage.clear();
 	const { visit, bar } = await setup();
@@ -165,7 +179,9 @@ test("an expired save is certainly not saved and resumes after signing back in",
 	expect(entry?.textContent).toContain(
 		"Your sign-in expired. This entry has not been saved.",
 	);
-	expect(entry?.querySelector('a[href="/login"] svg')).not.toBeNull();
+	expect(
+		entry?.querySelector('.space-doubt a[href="/login"] svg'),
+	).not.toBeNull();
 	await page.render(null);
 	const next = await setup();
 	expect(next.visit.space?.words("entry").typed("bp")).toEqual({
