@@ -40,9 +40,10 @@ interface Pending {
 	e: number;
 }
 
-/** Only outstanding states are remembered. Eviction, restart and any second use all fail closed. */
+/** The signed cookie holds the open state. Its signature expires with this replay cache on restart. */
 export class GuestSignIn {
-	readonly #open = new Map<string, number>();
+	readonly #instance = randomBytes(32);
+	readonly #used = new Map<string, number>();
 	#provider: Promise<Provider | undefined> | undefined;
 	#until = 0;
 	constructor(
@@ -74,7 +75,10 @@ export class GuestSignIn {
 		return this.#provider;
 	}
 	#mac(value: string) {
-		return createHmac("sha256", this.key).update(value).digest();
+		return createHmac("sha256", this.key)
+			.update(this.#instance)
+			.update(value)
+			.digest();
 	}
 	async login() {
 		const { ownerName, hostname, clientId } = this.options;
@@ -88,7 +92,6 @@ export class GuestSignIn {
 		};
 		const payload = Buffer.from(JSON.stringify(pending)).toString("base64url");
 		const signed = `${payload}.${this.#mac(payload).toString("base64url")}`;
-		remember(this.#open, pending.s, pending.e);
 		const url = urlOf(google.metadata.authorizationEndpoint);
 		url.search = new URLSearchParams({
 			response_type: "code",
@@ -109,7 +112,7 @@ export class GuestSignIn {
 			},
 		});
 	}
-	#take(request: Request, params: URLSearchParams) {
+	#pending(request: Request, params: URLSearchParams) {
 		const value = cookieValue(request.headers.get("cookie"), PENDING);
 		if (!value || value.length > 1024) return;
 		const [payload, mac, extra] = value.split(".");
@@ -126,11 +129,10 @@ export class GuestSignIn {
 		if (
 			params.getAll("state").length !== 1 ||
 			params.get("state") !== pending.s ||
-			this.#open.get(pending.s) !== pending.e ||
+			this.#used.has(pending.s) ||
 			pending.e <= Date.now()
 		)
 			return;
-		this.#open.delete(pending.s);
 		return pending;
 	}
 	async callback(request: Request) {
@@ -141,7 +143,7 @@ export class GuestSignIn {
 	async #complete(request: Request) {
 		const { ownerName, hostname, clientId, clientSecret } = this.options;
 		const params = new URL(request.url).searchParams;
-		const pending = this.#take(request, params);
+		const pending = this.#pending(request, params);
 		const code = params.get("code");
 		if (
 			!pending ||
@@ -156,6 +158,12 @@ export class GuestSignIn {
 		return this.limits.google(
 			request.headers.get("cf-connecting-ip") ?? "unknown",
 			async () => {
+				// Spend synchronously before the first await. At 20 exchanges/minute,
+				// ten minutes of live states fit without evicting any on a login flood.
+				const now = Date.now();
+				for (const [state, expiry] of this.#used)
+					if (expiry <= now) this.#used.delete(state);
+				remember(this.#used, pending.s, pending.e);
 				const google = await this.#google();
 				if (!google) return guestPage("away", ownerName);
 				try {
