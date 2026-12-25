@@ -13,6 +13,7 @@ import type {
 import { health } from "../../../src/space/example/health.ts";
 import type { SpaceDef } from "../../../src/space/types.ts";
 import { type SpaceServer, spaceServer, uuid } from "../space-fixture.ts";
+import { seenOf } from "./plan-state.ts";
 
 /** What a plan of these tests makes of a Space: one page more, with one part. */
 export const withWalks = (def: SpaceDef): SpaceDef => ({
@@ -113,15 +114,16 @@ export function builderServer(
 		receipts.set(id, () => answer);
 		return Response.json(answer);
 	};
-	/** The plan is what stood on the page that was pressed or spoken at. */
-	const isAs = (turn: PlanTurn, { state, mark }: Partial<PlanSeen>) =>
-		turn.state === state && turn.mark === mark;
 	const atWork = (space: string) =>
 		rows(space).some(
 			(turn) =>
 				turn.kind === "plan" &&
 				(turn.state === "thinking" || turn.state === "building"),
 		);
+
+	/** The plan is what stood on the page that was pressed or spoken at. */
+	const isAs = (turn: PlanTurn, { state, mark }: Partial<PlanSeen>) =>
+		turn.state === state && turn.mark === mark;
 
 	const b = {
 		server,
@@ -264,11 +266,13 @@ export function builderServer(
 					? all.findIndex(({ id }) => id === before)
 					: all.length;
 				const from = Math.max(0, end - b.page);
+				const last = all.findLast((turn) => turn.kind === "plan");
 				return Response.json({
 					space: space === NEW ? null : space,
 					turns: all.slice(from, end),
 					earlier: from > 0,
 					busy: atWork(space),
+					...(last && { last: { plan: last.id, ...seenOf(last) } }),
 				});
 			}
 			return once(body, () => {
