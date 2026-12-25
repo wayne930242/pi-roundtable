@@ -206,8 +206,9 @@ export class OnPage {
 			)
 				told.plain.push(id);
 		}
-		const gone = this.#gone();
-		this.#boxes(told, named, gone);
+		const headings = this.#headings();
+		const gone = this.#gone(headings.lost);
+		this.#boxes(told, named, { gone: gone.headings, same: headings.same });
 		const { moved, laid } = elsewhere(this.#met, this.#before);
 		told.moved = moved;
 		told.plain.push(...laid.filter((id) => !named.has(id)));
@@ -215,8 +216,14 @@ export class OnPage {
 		const each = (words: string, parts: readonly string[]) =>
 			Names.each([...new Set(parts)], words, say);
 		return [
-			...each(say("This goes from the page: {parts}"), gone.parts),
-			...each(say("Without this heading from then on: {parts}"), gone.headings),
+			...each(
+				say("This goes from the page: {parts}"),
+				this.#were?.of(gone.parts) ?? [],
+			),
+			...each(
+				say("Without this heading from then on: {parts}"),
+				gone.headings.flatMap((id) => this.#were?.title(id) ?? []),
+			),
 			...forms,
 			...each(say("Only there at times: {parts}"), names(told.at)),
 			...each(say("There at other times than now: {parts}"), names(told.other)),
@@ -262,43 +269,51 @@ export class OnPage {
 	#titleIn(names: Names | undefined, page: Page | undefined, id: Id) {
 		return page?.els[id]?.children && names?.title(id);
 	}
-	/** The names of what is not there any more, and of the headings over parts that stay. */
-	#gone(): { parts: string[]; headings: string[] } {
+	/**
+	 * The live boxes that have their heading no more, and those of this page that have it instead: one
+	 * of each that read the same is one heading, over another box.
+	 */
+	#headings(): { lost: Id[]; same: Id[] } {
 		const { page, live } = this;
-		const were = this.#were;
-		if (!live || !were) return { parts: [], headings: [] };
+		const now = (id: Id) => this.#titleIn(this.#names, page, id);
+		const was = (id: Id) => this.#titleIn(this.#were, live, id);
+		const others = (at?: Page) =>
+			Object.keys(at?.els ?? {}).filter((id) => now(id) !== was(id));
+		const lost = others(live).filter((id) => was(id) !== undefined);
+		const same = others(page).filter((id) => {
+			const title = now(id);
+			const at = lost.findIndex((one) => was(one) === title);
+			return at >= 0 && lost.splice(at, 1).length > 0;
+		});
+		return { lost, same };
+	}
+	/** What is not there any more, and the boxes whose heading goes while their parts stay. */
+	#gone(lost: readonly Id[]): { parts: Id[]; headings: Id[] } {
+		const { page, live } = this;
+		if (!live) return { parts: [], headings: [] };
 		const isGone = (id: Id) => !this.#before.has(id);
-		const headings: string[] = [];
+		const headings: Id[] = [];
 		const parts: Id[] = [];
 		for (const id of idsIn(live, [...live.main, ...live.side])) {
-			const title = this.#titleIn(were, live, id);
 			if (!live.els[id]?.children) {
 				if (isGone(id)) parts.push(id);
-			} else if (
-				title !== undefined &&
-				!this.#headings(page, this.#names).includes(title)
-			) {
+			} else if (lost.includes(id)) {
 				if (partsIn(live, id).every(isGone)) parts.push(id);
 				// One that has another title now is told of on the page as it will be.
 				else if (this.#titleIn(this.#names, page, id) === undefined)
-					headings.push(title);
+					headings.push(id);
 			}
 		}
-		return { parts: were.of(parts), headings };
-	}
-	#headings(page: Page, names: Names): string[] {
-		return Object.keys(page.els).flatMap(
-			(id) => this.#titleIn(names, page, id) ?? [],
-		);
+		return { parts, headings };
 	}
 	/** What boxes have of their own and their parts do not show: a heading, and how they look. */
 	#boxes(
 		told: Told,
 		named: ReadonlySet<Id>,
-		gone: { headings: readonly string[] },
+		/** Those whose heading goes, and those that have one of a box that is gone. */
+		headings: { gone: readonly Id[]; same: readonly Id[] },
 	): void {
 		const { page, live } = this;
-		const known = live && this.#were ? this.#headings(live, this.#were) : [];
 		for (const id of idsIn(page, [...page.main, ...page.side])) {
 			const el = page.els[id];
 			if (!el?.children) continue;
@@ -306,12 +321,11 @@ export class OnPage {
 			const title = this.#names.title(id);
 			if (!was) {
 				if (title === undefined) continue;
-				if (known.includes(title)) told.plain.push(id);
+				if (headings.same.includes(id)) told.plain.push(id);
 				else if (this.#isHidden(id)) told.hidden.push(id);
 				continue;
 			}
-			const lost = this.#were?.title(id);
-			if (title === undefined && gone.headings.includes(lost ?? "")) continue;
+			if (headings.gone.includes(id)) continue;
 			const before = { ...was, children: el.children };
 			const unseen =
 				el.type === was.type

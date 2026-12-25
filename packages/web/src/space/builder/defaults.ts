@@ -1,4 +1,4 @@
-import { numberField } from "../answers.ts";
+import { answerHead, numberField } from "../answers.ts";
 import { SERIES_FIELD } from "../catalog.ts";
 import { LIMITS } from "../limits.ts";
 import type { El, Kind, Query, SpaceDef } from "../types.ts";
@@ -26,16 +26,18 @@ const withoutAny = <T extends object>(
 		: (Object.fromEntries(left) as T);
 };
 
-function queryOf(query: Query, kinds: readonly Kind[]): Query {
+function queryOf(query: Query, kinds: Kind[]): Query {
 	const { of: _of, ...rest } = query;
 	const kind = kinds.find(({ id }) => id === query.from);
 	const first = kind ? numberField(rest, kind)?.id : SERIES_FIELD;
 	const reads = query.pick === "rows" || query.pick === "last";
-	return withoutAny(query, {
-		order: "new",
-		limit: LIMITS.rows,
-		...(reads && first !== undefined && { of: first }),
-	});
+	const isFirst = reads && first !== undefined && query.of === first;
+	const all = { order: "new", limit: LIMITS.rows };
+	if (!isFirst) return withoutAny(query, all);
+	// What has no name is called by its field once that is written out.
+	const { name } = answerHead({ kinds }, query);
+	const called = name !== answerHead({ kinds }, rest).name;
+	return withoutAny({ ...rest, ...(called && { name }) }, all);
 }
 
 /** The definition with nothing said that goes without saying: two that mean the same are the same. */

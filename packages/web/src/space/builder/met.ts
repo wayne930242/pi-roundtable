@@ -44,6 +44,15 @@ function testOf({ $state, ...test }: VisibleWhen, { queries }: SpaceDef) {
 	const query = top === "data" ? queries[id] : undefined;
 	return query ? [askedBy(query), rest, test] : [$state, test];
 }
+/** Whether a test tells nothing beside another: the same number, compared the same way, with a wider bound. */
+function isCovered(one: readonly unknown[], other: readonly unknown[]) {
+	const [[how, bound] = []] = Object.entries(one.at(-1) ?? {});
+	const [[way, nearer] = []] = Object.entries(other.at(-1) ?? {});
+	if (how !== way || !same(one.slice(0, -1), other.slice(0, -1))) return false;
+	if (typeof bound !== "number" || typeof nearer !== "number") return false;
+	if (how === "lt" || how === "lte") return nearer < bound;
+	return (how === "gt" || how === "gte") && nearer > bound;
+}
 const listed = (all: readonly unknown[]): string =>
 	[...new Set(all.map((one) => JSON.stringify(one)))].sort().join();
 
@@ -88,10 +97,13 @@ export function metOn(
 			const boxes = around.flatMap((id) => page.els[id] ?? []);
 			const visible = [...boxes, el].flatMap(({ visible }) => visible ?? []);
 			const who = new Set(visible.flatMap((one) => onlyWho(one) ?? []));
+			const tests = visible.flatMap((one) =>
+				onlyWho(one) ? [] : [testOf(one, def)],
+			);
 			met.set(id, {
 				who: who.size > 1 ? "nobody" : ([...who][0] ?? "all"),
 				times: listed(
-					visible.flatMap((one) => (onlyWho(one) ? [] : [testOf(one, def)])),
+					tests.filter((one) => !tests.some((other) => isCovered(one, other))),
 				),
 				rows: listed(
 					boxes.flatMap(({ repeat }) => {
