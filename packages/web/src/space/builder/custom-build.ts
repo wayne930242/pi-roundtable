@@ -7,7 +7,8 @@ import { CheckerBroken, checkPage } from "../check/check-page.ts";
 import type { CheckFailure, CheckReport, CheckStep } from "../check/types.ts";
 import { hashOfCode } from "../code.ts";
 import type { FrameCode } from "../frame/document.ts";
-import type { Id, PartProps, SpaceDef } from "../types.ts";
+import { partInput } from "../part-input.ts";
+import type { Id, SpaceDef } from "../types.ts";
 import { askModel, type ModelHost } from "./ask-model.ts";
 import { changesOf } from "./changes.ts";
 import { readCode, type Written } from "./code.ts";
@@ -26,13 +27,12 @@ import type { World } from "./world.ts";
 /** A custom part that passed the check in the sealed browser, just as it will stand. */
 export interface TriedPart extends Written {
 	el: Id;
-	/** What the plan declares of it. */
-	planned: PartProps["Custom"];
 	hash: string;
 }
 /** Only a passed check puts a part here, so nothing else can claim that it was tried. */
-const passed = new WeakSet<TriedPart>();
-export const wasTried = (part: TriedPart): boolean => passed.has(part);
+const passed = new WeakMap<TriedPart, string>();
+export const wasTried = (part: TriedPart, def: SpaceDef): boolean =>
+	passed.has(part) && passed.get(part) === partInput(def, part.el);
 
 /** The definition with the code that each of these parts got. */
 export function withCode(
@@ -193,9 +193,10 @@ export class CustomBuild {
 			? changesOf(plan.def, live, plan.show).pages
 			: plan.def.pages.map(({ id }) => id);
 		const mine = (page: Id) => this.#parts.filter((part) => part.page === page);
-		const pages = touched.toSorted(
-			(a, b) => Number(!mine(a).length) - Number(!mine(b).length),
-		);
+		// A definition can change what the code receives without changing the drawing.
+		const pages = [
+			...new Set([...touched, ...this.#parts.map(({ page }) => page)]),
+		].toSorted((a, b) => Number(!mine(a).length) - Number(!mine(b).length));
 		let repairs = BUILDER.rounds;
 		for (const page of pages) {
 			const parts = mine(page);
@@ -222,11 +223,13 @@ export class CustomBuild {
 					});
 				await host.at("try");
 			}
-			for (const { el, props } of parts) {
+			for (const { el } of parts) {
 				const written = this.#written.get(el);
-				if (!written) throw new Error("a part without code was tried");
-				const one = { ...written, el, planned: props };
-				passed.add(one);
+				const input = partInput(plan.def, el);
+				if (!written || !input)
+					throw new Error("a part without code was tried");
+				const one = Object.freeze({ ...written, el });
+				passed.set(one, input);
 				this.tried.push(one);
 			}
 		}
