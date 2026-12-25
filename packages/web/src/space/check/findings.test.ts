@@ -4,7 +4,7 @@ import { pressControls } from "./runner/looks.ts";
 import type { Tab } from "./runner/tab.ts";
 import { REPORT } from "./types.ts";
 
-const view = { width: 390, look: "day", data: "sample" };
+const view = { width: 390, look: "day", data: "sample" } as const;
 const tab = { view, picture: async () => "cGljdHVyZQ==" } as unknown as Tab;
 const opens = (said: string) => ({ check: "opens", said }) as const;
 
@@ -49,7 +49,7 @@ test("a frame closed during inspection keeps the page's failure, not a broken ch
 		check: "reaches_out",
 		part: "map",
 		said: "the part left its own page",
-	};
+	} as const;
 	const closed = {
 		...tab,
 		ask: async () => [fault],
