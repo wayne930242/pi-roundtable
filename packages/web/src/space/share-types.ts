@@ -33,10 +33,11 @@ export interface NameAsk extends OnceInput {
 	/** At most `LIMITS.name` characters. */
 	name: string;
 }
+/** Asked for again, `paused` and `going` are what is true by then; so are those of `SpaceReturned`. */
 export interface SpaceArchived extends SpaceChanged {
-	/** The titles of the schedules that were stopped with it. */
+	/** The titles of the schedules it shows that stand still now. */
 	paused: string[];
-	/** Those that this host cannot stop, which go on. */
+	/** Those that were to stop with it and go on, since this host cannot pause them. */
 	going: string[];
 }
 export interface ReturnAsk extends OnceInput {
@@ -47,6 +48,10 @@ export interface ReturnAsk extends OnceInput {
 	undo?: string;
 }
 export interface SpaceReturned extends SpaceChanged {
-	/** The titles of its schedules that are still paused. */
+	/** The titles of the schedules it shows that are still paused. */
 	paused: string[];
+	/** Who else sees it now, by name. */
+	people: string[];
+	/** Of an undo: someone who saw it before does not any more, for he was stopped since. */
+	less?: true;
 }

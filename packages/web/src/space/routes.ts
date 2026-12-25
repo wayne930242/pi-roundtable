@@ -24,6 +24,7 @@ import {
 	type RecordAct,
 	touchInput,
 } from "./input.ts";
+import { SWEEP } from "./limits.ts";
 import { OwnerRoutes } from "./owner-routes.ts";
 import { sourcesOf } from "./parts.ts";
 import { type PressDesk, Presses } from "./press.ts";
@@ -49,6 +50,8 @@ export class SpaceApi {
 	readonly #desk: PressDesk;
 	readonly #views: SpaceViews;
 	readonly #owners: OwnerRoutes;
+	#sweeper: ReturnType<typeof setInterval> | undefined;
+	#sweeping: Promise<void> | undefined;
 	constructor(
 		private readonly host: OwnerAppOptions,
 		private readonly options: NonNullable<OwnerAppOptions["spaces"]>,
@@ -123,19 +126,30 @@ export class SpaceApi {
 		});
 	}
 
-	/** What the Builder does goes on without a request, and after a restart. */
+	/** What was begun goes on without a request, and after a restart. */
 	start(): void {
 		this.builder.runs.start();
-		const { logger } = this.host;
-		this.#desk.shelving
+		this.#sweep();
+		this.#sweeper = setInterval(() => this.#sweep(), SWEEP.ms);
+	}
+	async stop(): Promise<void> {
+		clearInterval(this.#sweeper);
+		this.#desk.sources.stop();
+		await Promise.all([this.#sweeping, this.builder.runs.stop()]);
+	}
+	/** Sees to what a request left undone; one look at a time. */
+	#sweep(): void {
+		this.#sweeping ??= this.#desk.shelving
 			.finishAll(teamOf(this.host) ?? "")
 			.catch((error: unknown) =>
-				logger.warn(errorKind(error), "archived Spaces were not seen to"),
-			);
-	}
-	stop(): Promise<void> {
-		this.#desk.sources.stop();
-		return this.builder.runs.stop();
+				this.host.logger.warn(
+					errorKind(error),
+					"archived Spaces were not seen to",
+				),
+			)
+			.finally(() => {
+				this.#sweeping = undefined;
+			});
 	}
 
 	/** Tells every Space of this person that shows numbers of the source. */

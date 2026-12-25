@@ -38,12 +38,15 @@ const isOwn = async (
 ): Promise<boolean> =>
 	by === owner || (await identity.principal(by))?.id === owner;
 
-/** A schedule that was paused together with its Space. */
-export interface Halted {
-	title: string;
+/** Which archive paused a schedule together with its Space. */
+export interface PausedFor {
+	/** The request that archived it. */
+	by: string;
 	/** What it was right after that: another one now, and somebody has been at it since. */
-	mark?: string;
+	mark?: string | undefined;
 }
+/** Paused with its Space, or not, since this host cannot pause it. */
+export type Halted = { is: "off"; mark: string } | { is: "going" };
 const lookOf = ({ channel, target, ...one }: Schedule): string =>
 	markOf(
 		channel,
@@ -55,7 +58,10 @@ const lookOf = ({ channel, target, ...one }: Schedule): string =>
 		one.precheck ?? null,
 		one.precheckScript ?? null,
 		one.timeLimitMinutes ?? null,
+		one.pausedFor ?? null,
 	);
+/** What the store of the schedules knows such a pause by. */
+const nameOf = (request: string): string => `space-archive:${request}`;
 
 /** The schedules a Space of this owner may name, and he may press: his own. */
 export async function ownSchedules(
@@ -104,40 +110,43 @@ export class SpaceSchedules {
 		};
 	}
 
-	/** The titles of his schedules that are not paused, by the name a Space has for them. */
-	async running(owner: string): Promise<Map<string, string>> {
-		const own = await ownSchedules(this.host, owner);
-		return new Map(
-			own.flatMap(({ id, title, paused }) =>
-				paused ? [] : [[`${id}`, title] as const],
-			),
-		);
-	}
-
-	/** Pauses one with its Space. Undefined when it is gone; without a mark this host cannot pause it. */
-	async halt(owner: string, name: string): Promise<Halted | undefined> {
+	/**
+	 * Pauses one with its Space. Undefined when there is nothing to undo of that: it is gone, or it
+	 * stood still already and for all that is known by somebody's hand.
+	 */
+	async halt(
+		owner: string,
+		name: string,
+		{ by, mark }: PausedFor,
+	): Promise<Halted | undefined> {
 		const found = await this.#own(owner, name);
 		if (!found) return undefined;
-		const { title } = found;
+		if (found.paused)
+			return found.pausedFor === nameOf(by) || lookOf(found) === mark
+				? { is: "off", mark: lookOf(found) }
+				: undefined;
 		try {
-			if (!found.paused) await this.#pause(found, true);
+			const after = await this.#pause(found, true, nameOf(by));
+			this.host.changed();
+			return { is: "off", mark: lookOf(after) };
 		} catch (error) {
 			if (!(error instanceof SpaceError)) throw error;
-			return error.code === "gone" ? undefined : { title };
+			return error.code === "gone" ? undefined : { is: "going" };
 		}
-		this.host.changed();
-		const now = await this.#own(owner, name);
-		return now && { title, mark: lookOf(now) };
 	}
 
 	/** Lets one go on that was paused with its Space, unless somebody has been at it since. */
-	async goOn(owner: string, name: string, mark: string): Promise<void> {
+	async goOn(
+		owner: string,
+		name: string,
+		{ by, mark }: PausedFor,
+	): Promise<void> {
 		const found = await this.#own(owner, name);
 		if (!found?.paused || lookOf(found) !== mark) return;
 		try {
-			await this.#pause(found, false);
+			await this.#pause(found, false, nameOf(by));
 		} catch (error) {
-			// Its only time has passed meanwhile, so it stays as it is.
+			// Its only time has passed meanwhile, or he has just paused it himself: it stays as it is.
 			if (!(error instanceof SpaceError)) throw error;
 			return;
 		}
@@ -251,10 +260,18 @@ export class SpaceSchedules {
 			WHERE team_id = ${team} AND person_id = ${me} AND request_id = ${requestId}`;
 	}
 
-	async #pause({ id, channel }: Schedule, paused: boolean): Promise<void> {
+	/** `pausedFor`: with it the store ends no other pause than the one that was made for this. */
+	async #pause(
+		{ id, channel }: Schedule,
+		paused: boolean,
+		pausedFor?: string,
+	): Promise<Schedule> {
 		let after: Schedule | undefined;
 		try {
-			after = await this.host.schedules?.update(channel, id, { paused });
+			after = await this.host.schedules?.update(channel, id, {
+				paused,
+				...(pausedFor !== undefined && { pausedFor }),
+			});
 		} catch (error) {
 			if (!(error instanceof ScheduleError)) throw error;
 			throw new SpaceError(error.message === PASSED ? "passed" : "changed");
@@ -263,6 +280,7 @@ export class SpaceSchedules {
 		// A store of the host's own may know no pause and pass the word over.
 		if (Boolean(after.paused) !== paused)
 			throw new SpaceError(paused ? "no_pause" : "changed");
+		return after;
 	}
 
 	/** Remembers which run was asked for here last, so that the Space can tell how it goes. */

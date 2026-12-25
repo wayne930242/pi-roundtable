@@ -100,11 +100,14 @@ export class OwnerRoutes {
 		}
 		await access.recheck();
 		const store = new ShareStore(this.#sql, access);
-		const { again, ...done } = await store.set(id, { person, sees }, act);
-		if (!again) {
-			if (!sees) this.desk.sync.stopped([person], id);
-			this.desk.sync.changed([access.me], id);
-		}
+		const { again, ended, ...done } = await store.set(
+			id,
+			{ person, sees },
+			act,
+		);
+		// One who never saw it hears nothing, not even that there is such a Space.
+		if (ended) this.desk.sync.stopped([person], id);
+		if (!again) this.desk.sync.changed([access.me], id);
 		return json(done);
 	}
 
@@ -155,12 +158,12 @@ export class OwnerRoutes {
 		const { shelving, sync } = this.desk;
 		const act = await onceInput(request);
 		await access.recheck();
-		const done = await shelving.archive(access, id, act);
-		const { again, people, ...told } = done;
-		if (!again) {
+		const told = await shelving.archive(access, id, act, (people) => {
 			sync.stopped(people, id);
 			sync.changed([access.me], id);
-		}
+		});
+		// By now its schedules stand as they are told of.
+		sync.changed([access.me], id);
 		return json(told);
 	}
 
@@ -176,9 +179,11 @@ export class OwnerRoutes {
 			undo: body.undo === undefined ? undefined : requestId(body.undo),
 		};
 		await access.recheck();
-		const { again, ...told } = await shelving.restore(access, id, act);
-		if (!again) sync.changed([access.me], id);
-		return json(told);
+		const told = await shelving.restore(access, id, act);
+		sync.changed([access.me], id);
+		const people = await sharedWith(this.#sql, access.team, id);
+		const names = people.map((one) => nameOf(this.desk.host, one));
+		return json({ ...told, people: await Promise.all(names) });
 	}
 }
 
