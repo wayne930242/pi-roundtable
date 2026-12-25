@@ -61,6 +61,7 @@ interface Reading {
 export class GuestLimits {
 	readonly requests = new Slots(8);
 	readonly database = new Slots(3);
+	readonly bodies = new Slots(8, 0);
 	readonly #google = new Slots(4, 0);
 	readonly #codes: number[] = [];
 	readonly #ips = new Map<string, number[]>();
@@ -106,7 +107,7 @@ export async function buffered(request: Request): Promise<Request | Response> {
 	const timer = setTimeout(() => {
 		timeout = true;
 		cancel();
-	}, 10000);
+	}, 5000);
 	try {
 		for (;;) {
 			const chunk = await reader.read();

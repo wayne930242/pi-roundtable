@@ -215,18 +215,31 @@ export function guestListener({
 			return signedOut(why);
 		};
 		if (!hash) return absent({ code: "signed_out" });
-		const body = method === "GET" ? request : await buffered(request);
-		if (body instanceof Response) return body;
-		return limits.database.run(async () => {
-			const seat = await desk.session(
-				hash,
-				route.kind !== "asset" && route.kind !== "page",
-			);
-			if ("code" in seat) return absent(seat);
-			return limits.guest(seat.id, method !== "GET", () =>
-				seated(body, path, route, seat),
-			);
-		});
+		const consume = route.kind !== "asset" && route.kind !== "page";
+		const seat = await limits.database.run(() => desk.session(hash, consume));
+		if (seat instanceof Response) return seat;
+		if ("code" in seat) return absent(seat);
+		const write = method !== "GET";
+		// Return admission to the caller: neither the guest queue nor a slow upload
+		// may hold a request or database slot. Only two admissions per guest.
+		return () =>
+			limits.guest(seat.id, write, async () => {
+				const body =
+					write && request.body
+						? await limits.bodies.run(() => buffered(request))
+						: request;
+				if (body instanceof Response) return body;
+				return limits.requests.run(() =>
+					limits.database.run(async () => {
+						// Sign-out or revocation may have happened while the body arrived.
+						const current = write ? await desk.session(hash, consume) : seat;
+						if ("code" in current) return absent(current);
+						if (current.id !== seat.id || current.team !== seat.team)
+							return missing();
+						return seated(body, path, route, current);
+					}),
+				);
+			});
 	}
 	return {
 		name: "space-guests",
@@ -235,7 +248,8 @@ export function guestListener({
 		maxRequestBodyBytes: MAX_BODY,
 		async handle(request) {
 			try {
-				return protect(await limits.requests.run(() => respond(request)));
+				const answer = await limits.requests.run(() => respond(request));
+				return protect(typeof answer === "function" ? await answer() : answer);
 			} catch {
 				logger.warn("guest entry: request failed");
 				return protect(busy());
