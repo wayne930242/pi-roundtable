@@ -305,13 +305,19 @@ class OnPage {
 	/** What on a page is his alone from now on, and was not before. */
 	#newlyAlone(page: Page, live: Page | undefined): Id[] {
 		const { def, base } = this.all;
-		const before =
-			live &&
-			base &&
-			sharedView({
-				...base.def,
-				pages: base.def.pages.map((one) => (one.id === live.id ? live : one)),
-			}).alone.get(live.id);
+		// Only the drawn page can have been renumbered. Reuse the cached view
+		// of the live definition for every comparison that uses its original ids.
+		const original = base?.def;
+		const was =
+			original && live && live === this.live && this.#again.length
+				? {
+						...original,
+						pages: original.pages.map((one) =>
+							one.id === live.id ? live : one,
+						),
+					}
+				: original;
+		const before = live && was && sharedView(was).alone.get(live.id);
 		const now = sharedView(def).alone.get(page.id) ?? [];
 		return now.filter((id) => !before?.includes(id));
 	}

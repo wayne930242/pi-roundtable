@@ -1,6 +1,7 @@
 import { numberField } from "./answers.ts";
 import { isPart, OPENS } from "./parts.ts";
 import type {
+	Cond,
 	El,
 	Id,
 	Literal,
@@ -10,8 +11,11 @@ import type {
 	Where,
 } from "./types.ts";
 
+type Test = VisibleWhen & { written?: true };
+
 /** The Builder also uses this for the values it draws. */
-export function holds(when: VisibleWhen, value: unknown): boolean {
+export function holds(when: Test, value: unknown): boolean {
+	if (when.written && value === undefined) return false;
 	if ("eq" in when) return value === when.eq;
 	if ("ne" in when) return value !== when.ne;
 	if (typeof value !== "number") return false;
@@ -34,19 +38,29 @@ const numeric = (min = -Number.MAX_VALUE, max = Number.MAX_VALUE) => ({
 	max,
 });
 
-function addControl(at: (path: string) => Values, el: El): void {
+function addControl(at: (path: string) => Values, el: El): string | undefined {
+	const offer = (path: string, choices: Literal[]) => {
+		const { fixed } = at(path);
+		const before = fixed.size;
+		for (const choice of choices) fixed.add(choice);
+		return fixed.size > before ? path : undefined;
+	};
 	const press = el.on?.press;
-	if (press?.do === "set") at(press.at).fixed.add(press.to);
-	else if (isPart("Toggle")(el)) at(el.props.at).fixed.add(true).add(false);
-	else if (isPart("Choice")(el)) {
-		const { fixed } = at(el.props.at);
-		for (const choice of el.props.choices) fixed.add(choice);
-	} else if (isPart("TextField")(el)) at(el.props.at).text = true;
-	else if (isPart("NumberField")(el)) {
+	if (press?.do === "set") return offer(press.at, [press.to]);
+	if (isPart("Toggle")(el)) return offer(el.props.at, [true, false]);
+	if (isPart("Choice")(el)) return offer(el.props.at, el.props.choices);
+	if (isPart("TextField")(el)) {
+		const values = at(el.props.at);
+		if (values.text) return;
+		values.text = true;
+		return el.props.at;
+	}
+	if (isPart("NumberField")(el)) {
 		const { at: path, min, max } = el.props;
 		const values = at(path);
 		values.ranges ??= [];
 		values.ranges.push(numeric(min, max));
+		return path;
 	}
 }
 
@@ -62,8 +76,11 @@ function answers(def: SpaceDef, path: string): Values {
 	if (part === "value") {
 		if (query.pick === "count")
 			return { ...none, ranges: [{ ...numeric(0), whole: true }] };
-		if (kind && !numberField(query, kind)) return start();
-		return { ...start(), ranges: [numeric()] };
+		const f = kind && numberField(query, kind);
+		if (kind && !f) return start();
+		// A sum, unlike a single reading or an average, can exceed the field's limits.
+		const range = query.pick === "sum" ? numeric() : numeric(f?.min, f?.max);
+		return { ...start(), ranges: [range] };
 	}
 	const f = kind?.fields.find((f) => f.id === field);
 	if (!f) return none;
@@ -91,22 +108,33 @@ function above(x: number): number {
  * otherwise try the lower bound, advancing past each excluded point at most once. */
 function possible(
 	values: Values,
-	needs: readonly VisibleWhen[],
+	needs: readonly Test[],
 	active?: Where,
 ): boolean {
 	const fits = (x: Literal | undefined) =>
 		(!active || filters(active, x)) && needs.every((w) => holds(w, x));
-	for (const x of values.fixed) if (fits(x)) return true;
 	const eq = needs.find((w) => "eq" in w);
+	if (eq) {
+		const x = eq.eq;
+		if (!fits(x)) return false;
+		if (values.fixed.has(x)) return true;
+		if (typeof x === "string") return !!values.text && x !== "";
+		return (
+			typeof x === "number" &&
+			!!values.ranges?.some(
+				({ min, max, whole }) =>
+					x >= min && x <= max && (!whole || Number.isInteger(x)),
+			)
+		);
+	}
+	for (const x of values.fixed) if (fits(x)) return true;
 	if (values.text) {
-		if (eq) return typeof eq.eq === "string" && eq.eq !== "" && fits(eq.eq);
 		// There are always more words than the finite exclusions.
 		return needs.every((w) => "ne" in w);
 	}
 	for (const { min, max, whole } of values.ranges ?? []) {
 		let x = min;
 		for (const w of needs) {
-			if ("eq" in w && typeof w.eq === "number") x = Math.max(x, w.eq);
 			if ("gte" in w) x = Math.max(x, w.gte);
 			if ("gt" in w) x = Math.max(x, above(w.gt));
 		}
@@ -123,7 +151,27 @@ const filters = ({ any }: Where, value: Literal | undefined) =>
 	!(typeof value === "string" && value.normalize("NFKC").trim() === "");
 
 export const keyOf = (page: Id, id: Id) => `${page}/${id}`;
-type Needs = Map<string, VisibleWhen[]>;
+type Needs = Map<string, Test[]>;
+/** SQL compares an absent check as false. The renderer instead sees an absent
+ * property; only a test against true gives the same answer in both places. */
+function standing(query: Id, { f, op, v }: Cond): Test {
+	const $state = `/data/${query}/row/${f}` as const;
+	if (typeof v === "boolean")
+		return (op === "eq") === v ? { $state, eq: true } : { $state, ne: true };
+	if (op === "ne") return { $state, ne: v, written: true };
+	if (op === "eq") return { $state, eq: v };
+	if (typeof v !== "number") throw new Error("expected a numeric comparison");
+	switch (op) {
+		case "gt":
+			return { $state, gt: v };
+		case "gte":
+			return { $state, gte: v };
+		case "lt":
+			return { $state, lt: v };
+		case "lte":
+			return { $state, lte: v };
+	}
+}
 interface Part {
 	key: string;
 	el: El;
@@ -132,7 +180,7 @@ interface Part {
 }
 function parts(def: SpaceDef, { id: page, els, main, side }: Page): Part[] {
 	const out: Part[] = [];
-	function visit(ids: Id[], above: VisibleWhen[], repeat?: El["repeat"]) {
+	function visit(ids: Id[], above: Test[], repeat?: El["repeat"]) {
 		for (const id of ids) {
 			const el = els[id];
 			if (!el) continue;
@@ -153,19 +201,13 @@ function parts(def: SpaceDef, { id: page, els, main, side }: Page): Part[] {
 			const { query } = el.repeat;
 			// The original query runs on the server. Its mandatory comparisons can
 			// also rule out children, without naming those filters in the shared page.
-			const standing = (def.queries[query]?.all ?? []).flatMap(
-				({ f, op, v }) => {
-					// SQL treats a missing check as false; the renderer sees undefined.
-					if (typeof v === "boolean" && (op === "eq" ? !v : v)) return [];
-					return [
-						{
-							$state: `/data/${query}/row/${f}`,
-							[op]: v,
-						} as unknown as VisibleWhen,
-					];
-				},
+			const { all: every = [], any } = def.queries[query] ?? {};
+			const required = any?.length === 1 ? [...every, ...any] : every;
+			visit(
+				el.children,
+				[...all, ...required.map((c) => standing(query, c))],
+				el.repeat,
 			);
-			visit(el.children, [...all, ...standing], el.repeat);
 		}
 	}
 	visit([...main, ...side], []);
@@ -179,21 +221,23 @@ function rowFits(
 	values: (path: string) => Values,
 ): boolean {
 	if (!repeat?.where) return true;
-	const required = new Map<string, VisibleWhen[]>();
+	const required = new Map<string, Test[]>();
 	for (const w of repeat.where) {
 		const place = values(w.at),
 			tests = needs.get(w.at) ?? [];
 		const path = `/data/${repeat.query}/row/${w.f}` as const;
 		const row = values(path);
 		if (!tests.length) continue;
-		const candidates = new Set(
-			[...place.fixed].filter((v) => tests.every((t) => holds(t, v))),
-		);
+		const equal = tests.find((t) => "eq" in t);
+		// possible() already checked this value, including one she can type.
+		const candidates = equal
+			? new Set<Literal | undefined>([equal.eq])
+			: new Set(
+					[...place.fixed].filter((v) => tests.every((t) => holds(t, v))),
+				);
 		if ([...candidates].some((v) => !filters(w, v))) continue;
 		const checks = required.get(path) ?? needs.get(path) ?? [];
-		const equal = tests.find((t) => "eq" in t);
-		if (equal) candidates.add(equal.eq);
-		else if (place.ranges) {
+		if (!equal && place.ranges) {
 			// For equality the same number must fit both places. For an order
 			// comparison only the least restrictive reachable threshold matters.
 			if (w.op === "eq") {
@@ -258,26 +302,36 @@ export function reachOf(def: SpaceDef): ReadonlyMap<string, Where[]> {
 		}
 		return v;
 	};
-	const waiting = new Set(def.pages.flatMap((page) => parts(def, page)));
-	const reached: Part[] = [];
-	let before: number;
-	do {
-		before = waiting.size;
-		for (const part of waiting) {
-			if (
-				![...part.needs].every(([path, tests]) =>
-					possible(values(path), tests),
-				) ||
-				!rowFits(part, values)
-			)
-				continue;
-			waiting.delete(part);
-			reached.push(part);
-			addControl(values, part.el);
+	const pending = new Set(def.pages.flatMap((page) => parts(def, page)));
+	const waiting = new Map<string, Set<Part>>();
+	const reached = new Set<Part>();
+	const wait = (path: string, part: Part) => {
+		if (!path.startsWith("/ui/")) return;
+		const blocked = waiting.get(path) ?? new Set<Part>();
+		blocked.add(part);
+		waiting.set(path, blocked);
+	};
+	// Set iteration visits new additions, coalescing several changes before a retry.
+	next: for (const part of pending) {
+		pending.delete(part);
+		for (const [path, tests] of part.needs) {
+			if (possible(values(path), tests)) continue;
+			wait(path, part);
+			continue next;
 		}
-	} while (waiting.size < before);
+		if (!rowFits(part, values)) {
+			for (const w of part.repeat?.where ?? []) wait(w.at, part);
+			continue;
+		}
+		reached.add(part);
+		const changed = addControl(values, part.el);
+		if (!changed) continue;
+		for (const one of waiting.get(changed) ?? [])
+			if (!reached.has(one)) pending.add(one);
+		waiting.delete(changed);
+	}
 	return new Map(
-		reached.map(({ key, el, needs }) => {
+		[...reached].map(({ key, el, needs }) => {
 			const where =
 				el.repeat?.where ?? (el.props.where as Where[] | undefined) ?? [];
 			return [
