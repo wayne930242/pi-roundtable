@@ -178,11 +178,8 @@ export class OnPage {
 				else told[met.rows ? "each" : "once"].push(id);
 				named.add(id);
 			}
-			// The drawing has the fields of a new form, and of a custom part nothing but its title.
-			const form =
-				was || !this.#drawn || el.type === "Custom"
-					? this.#form(id, el, was)
-					: [];
+			// A drawing shows a form, but never proves where a part gets its data.
+			const form = this.#form(id, el, was);
 			forms.push(...form);
 			if (!was) {
 				// Its press, or what it records, says already that it is there.
@@ -387,9 +384,10 @@ export class OnPage {
 		const now = { el, def };
 		const before = was && base && { el: was, def: base.def };
 		const name = this.#names.one(id);
+		const tell = was || !this.#drawn || el.type === "Custom";
 		return [
-			...formTexts(name, now, before, say),
-			...readTexts(name, now, before, world.sources, say),
+			...(tell ? formTexts(name, now, before, say) : []),
+			...(tell || base ? readTexts(name, now, before, world.sources, say) : []),
 		];
 	}
 
