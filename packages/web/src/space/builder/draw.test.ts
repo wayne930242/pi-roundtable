@@ -132,6 +132,19 @@ describe("the drawing", () => {
 		if (hrv_short?.onDays)
 			hrv_short.onDays.all = [{ f: "value", op: "lt", v: 1 }];
 		expect(drawn(days, "trend", { base: health }).fresh).toEqual(["finding"]);
+		// And one that goes by a kind for its days alone, once that kind changes.
+		const byKind = structuredClone(health);
+		if (byKind.queries.hrv_short)
+			byKind.queries.hrv_short.onDays = {
+				from: "kg",
+				all: [{ f: "kg", op: "gt", v: 1 }],
+			};
+		const heavier = structuredClone(byKind);
+		const [, kg] = heavier.kinds;
+		if (kg) kg.name = "Mass";
+		expect(drawn(heavier, "trend", { base: byKind }).fresh).toEqual([
+			"finding",
+		]);
 		expect(drawn(health, today.id).svg).not.toContain('class="old"');
 		expect(drawn(health, today.id).fresh.toSorted()).toEqual(
 			Object.keys(today.els).toSorted(),
