@@ -60,8 +60,12 @@ async function perform<T>(book: SpacesBook, act: Act<T>): Promise<void> {
 	book.changed([space]);
 }
 
-const tell = (book: SpacesBook, text: string, undo?: () => void): void =>
-	toast(text, "info", undo && { label: t("Undo"), run: undo }, book.ended);
+const tell = (
+	book: SpacesBook,
+	text: string,
+	undo?: () => void,
+	until = book.ended,
+): void => toast(text, "info", undo && { label: t("Undo"), run: undo }, until);
 
 interface Named {
 	id: string;
@@ -87,6 +91,7 @@ export function share(
 					? t("{name} sees it now", { name: person.name })
 					: t("{name} does not see it any more", { name: person.name }),
 				() => void share(book, space, person, !sees),
+				book.sharing(space),
 			),
 	});
 }
@@ -122,6 +127,7 @@ export function archive(book: SpacesBook, space: Named): Promise<void> {
 		done({ paused, going }) {
 			const { pane, key } = currentRoute();
 			if (pane === "space" && key === id) navigate("space");
+			book.putAway(id);
 			tell(
 				book,
 				going.length
@@ -149,14 +155,17 @@ export function bringBack(
 		method: "POST",
 		path: "restore",
 		body: { requestId: newId(), ...(undo !== undefined && { undo }) },
-		done: ({ paused }) =>
-			tell(
-				book,
-				paused.length
-					? t("“{name}” is back, and its schedules are still paused", { name })
-					: undo === undefined
-						? t("“{name}” is back", { name })
-						: t("“{name}” is back as it was", { name }),
-			),
+		done({ paused, people, less }) {
+			const back = paused.length
+				? t("“{name}” is back, and its schedules are still paused", { name })
+				: undo === undefined || less
+					? t("“{name}” is back", { name })
+					: t("“{name}” is back as it was", { name });
+			if (!less) return tell(book, back);
+			const next = people.length
+				? t("You and {names} see it now", { names: listed(people) })
+				: t("Only you see it now");
+			tell(book, t("{first}. {next}", { first: back, next }));
+		},
 	});
 }

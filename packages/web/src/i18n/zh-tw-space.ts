@@ -59,6 +59,7 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"“{name}” is back as it was": "「{name}」放回來了，跟原本一樣",
 	"“{name}” is back, and its schedules are still paused":
 		"「{name}」放回來了，排程還停著",
+	"{first}. {next}": "{first}。{next}",
 	"Put “{name}” back": "把「{name}」放回來",
 	"All that is in them is kept. Their schedules are paused, and nobody else sees them.":
 		"內容都留著，排程停著，也沒有分享給誰。",
