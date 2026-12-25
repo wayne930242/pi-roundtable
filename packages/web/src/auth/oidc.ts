@@ -1,9 +1,10 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { createRemoteJWKSet, type JWTVerifyGetKey, jwtVerify } from "jose";
+import { createRemoteJWKSet, type JWTVerifyGetKey } from "jose";
 import { oidcProvider } from "pi-roundtable/kit";
 import type { Identified } from "../visitors.ts";
 import type { Credential } from "./authenticator.ts";
 import { allowedNext, routeOfNext } from "./next.ts";
+import { exchange } from "./oidc-exchange.ts";
 import { oidcPage } from "./oidc-pages.ts";
 import {
 	discoverProvider,
@@ -249,7 +250,7 @@ export class OidcLogin {
 		if (!code || code.length > 4096) return fail("no code");
 		let claims: Record<string, unknown>;
 		try {
-			claims = await this.#claims(code, pending);
+			claims = await exchange(this.#options, this.#keys, code, pending);
 		} catch (cause) {
 			return fail(
 				cause instanceof Error ? cause.message : "token not accepted",
@@ -314,56 +315,6 @@ export class OidcLogin {
 				this.#cookie(this.#outCookie, "", base, 0),
 			],
 		);
-	}
-
-	/** Exchanges the code and checks the id_token; throws a short reason, never a token. */
-	async #claims(
-		code: string,
-		pending: Pending,
-	): Promise<Record<string, unknown>> {
-		const { settings, metadata, origin, mount, clientSecret } = this.#options;
-		const form = new URLSearchParams({
-			grant_type: "authorization_code",
-			code,
-			redirect_uri: `${origin}${mount}/auth/callback`,
-			client_id: settings.clientId,
-			code_verifier: pending.v,
-		});
-		if (clientSecret) form.set("client_secret", clientSecret);
-		let idToken: unknown;
-		try {
-			const response = await (this.#options.fetch ?? fetch)(
-				metadata.tokenEndpoint,
-				{
-					method: "POST",
-					headers: { "content-type": "application/x-www-form-urlencoded" },
-					body: form,
-					signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
-				},
-			);
-			if (!response.ok) throw new Error("the token endpoint refused the code");
-			idToken = ((await response.json()) as { id_token?: unknown }).id_token;
-		} catch (cause) {
-			throw cause instanceof Error &&
-				cause.message === "the token endpoint refused the code"
-				? cause
-				: new Error("the token endpoint could not be reached");
-		}
-		if (typeof idToken !== "string" || idToken.length > 16_384)
-			throw new Error("the token response has no id_token");
-		let payload: Record<string, unknown>;
-		try {
-			({ payload } = await jwtVerify(idToken, this.#keys, {
-				issuer: settings.issuer,
-				audience: settings.clientId,
-				algorithms: ["RS256", "ES256"],
-			}));
-		} catch {
-			throw new Error("the id_token was not accepted");
-		}
-		if (typeof payload.nonce !== "string" || payload.nonce !== pending.n)
-			throw new Error("the id_token's nonce does not match");
-		return payload;
 	}
 
 	/** The actor facts a verified token stands for, without the surface or `partial`: admission adds those. */
