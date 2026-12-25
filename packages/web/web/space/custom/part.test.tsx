@@ -93,6 +93,16 @@ test("the frame carries what a part needs and nothing foreign, and nothing of th
 		server.space().records.pop();
 	});
 	expect(f.height()).toBe("height:500px;");
+	// Another version calls the same part by another name.
+	await f.arrives((server) => {
+		const space = server.space();
+		space.view = {
+			...space.view,
+			version: space.view.version + 1,
+			def: mapped({ title: "Plan" }),
+		};
+	});
+	await f.until(() => f.in("map", "h2")?.textContent === "Plan", "the name");
 	expect(f.frame()).toBe(frame);
 	expect(
 		Object.fromEntries(
