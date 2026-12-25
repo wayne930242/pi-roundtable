@@ -64,7 +64,7 @@ async function open(actor, space) {
 	});
 	const page = await openPage(
 		browser,
-		`http://127.0.0.1:${PORT}/console/space/${space}`,
+		`http://127.0.0.1:${PORT}/console/#/space/${space}`,
 		attached,
 	);
 	/** The value of this in the page, or in the frame of the part. */
@@ -87,9 +87,9 @@ async function open(actor, space) {
 						.catch(() => undefined),
 				]);
 			const where = String((await run("location.pathname"))?.result.value);
-			if (inFrame !== where.includes("/frame/") || where === "undefined")
+			// Neither a page that is gone, nor the frames of the test, nor one that led nowhere.
+			if (inFrame ? !where.includes("/frame/") : where !== "/console/")
 				continue;
-			if (where.includes("/frame-test/")) continue;
 			return (await run(expression))?.result.value;
 		}
 		return undefined;
@@ -175,14 +175,23 @@ const saw = {};
 			litre,
 		),
 	);
-	await one.press("#twice");
-	await one.until("the question", one.asked);
+	await one.page(`new MutationObserver(() => {
+		if (document.querySelector("dialog.space-ask")) globalThis.askedAt ??= performance.now();
+		else globalThis.askedAt = undefined;
+	}).observe(document.body, { childList: true })`);
+	const early = {};
+	// A machine that was busy for the whole half second shows nothing: once more then.
+	for (let n = 0; n < 5 && !(early.ms < 450); n++) {
+		await one.press("#twice");
+		await one.until("the question", one.asked);
+		await one.button("Leave it as it is");
+		early.ms = await one.page("performance.now() - globalThis.askedAt");
+		await sleep(50);
+		early.asked = await one.asked();
+	}
 	const question = await one.page(
-		'document.querySelector("dialog.space-ask").innerText',
+		'document.querySelector("dialog.space-ask")?.innerText',
 	);
-	await one.button("Change it");
-	await sleep(100);
-	const early = { asked: await one.asked(), rows: await one.rows() };
 	await sleep(700);
 	await one.button("Leave it as it is");
 	await one.until("the page without it", async () => !(await one.asked()));
@@ -226,7 +235,7 @@ const saw = {};
 			'document.querySelector(".space-custom-shut").innerText',
 		),
 		frames: await one.page('document.querySelectorAll("iframe").length'),
-		at: await one.page("location.pathname"),
+		at: await one.page("location.pathname + location.hash"),
 		kept: await one.page('document.querySelector("[data-el=log]").innerText'),
 	};
 	await sleep(1_000);

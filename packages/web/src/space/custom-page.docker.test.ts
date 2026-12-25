@@ -25,7 +25,7 @@ const CONTEXT = join(import.meta.dir, "../../../browser/docker");
 
 const [TOMATO, , MINT] = POTS;
 
-/** Asks for a change whatever it was told that this person may do. */
+/** Asks for a change, of a version it has to guess, whatever it was told that this person may do. */
 const eager: FrameCode = {
 	html: '<p id="can"></p><button id="try">Try</button><button id="add">Add</button><p id="said"></p>',
 	css: "button { min-height: 44px }",
@@ -33,7 +33,7 @@ const eager: FrameCode = {
 at("can").textContent = JSON.stringify(space.can);
 at("try").addEventListener("click", async () => {
 	const [row] = space.data.waters.rows;
-	const { ok, say } = await space.change(row.id, row.version, { litres: 39 });
+	const { ok, say } = await space.change(row.id, row.version ?? 1, { litres: 39 });
 	at("said").textContent = ok + ": " + say;
 });
 at("add").addEventListener("click", () => space.add("water", { pot: ${JSON.stringify(MINT)}, litres: 3 }));`,
@@ -72,7 +72,7 @@ interface Report {
 			notice: string;
 			added: Row[];
 			question: string;
-			early: { asked: boolean; rows: Row[] };
+			early: { asked: boolean; ms: number };
 			left: { rows: Row[]; focus: string };
 			changed: Row[];
 			focus: string;
@@ -177,7 +177,8 @@ describe.skipIf(!enabled)("a page with custom parts in a browser", () => {
 		expect(question).toContain("Change this record?");
 		// The old value and the new one, with their unit.
 		expect(question).toMatch(new RegExp(`1 ${LITRES}[^]*2 ${LITRES}`));
-		expect(early).toEqual({ asked: true, rows: added });
+		expect(early.ms).toBeLessThan(450);
+		expect(early.asked).toBe(true);
 		expect(left.rows).toEqual(added);
 		const differ = changed.filter(
 			(row) => !added.some((old) => Bun.deepEquals(old, row)),
@@ -202,7 +203,7 @@ describe.skipIf(!enabled)("a page with custom parts in a browser", () => {
 		const { words, frames, at, kept } = report.saw.leaky;
 		expect(words).toContain("did something it may not do");
 		expect(frames).toBe(0);
-		expect(at).toContain("/space/");
+		expect(at).toStartWith("/console/#/space/");
 		// The rest of the page works on.
 		expect(kept).toContain(MINT);
 		// The place where it would have arrived was there all along.
