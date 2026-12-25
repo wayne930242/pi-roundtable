@@ -10,11 +10,7 @@ import type { OpenSpace } from "../open-space.ts";
 import { useRead } from "./read.ts";
 import { Unread } from "./unread.tsx";
 
-const Invitations = lazy(() =>
-	import("./invitations.tsx").then(({ Invitations }) => ({
-		default: Invitations,
-	})),
-);
+const invitations = () => import("./invitations.tsx");
 
 /** Who sees a Space: giving it to someone, stopping that, and how it looks to him. */
 export function ShareSheet({
@@ -23,7 +19,9 @@ export function ShareSheet({
 	open,
 	onClose,
 	onLook,
+	loadInvitations = invitations,
 }: {
+	loadInvitations?: typeof invitations;
 	book: SpacesBook;
 	space: OpenSpace;
 	open: boolean;
@@ -31,6 +29,11 @@ export function ShareSheet({
 	/** Shows the Space as this person sees it. */
 	onLook(name: string): void;
 }) {
+	const [Invitations] = useState(() =>
+		lazy(() =>
+			loadInvitations().then(({ Invitations }) => ({ default: Invitations })),
+		),
+	);
 	const { answer, failed, again } = useRead<SharesView>(
 		book,
 		`spaces/${space.id}/shares`,

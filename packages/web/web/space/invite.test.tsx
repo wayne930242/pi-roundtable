@@ -32,7 +32,10 @@ function person(
 		},
 	};
 }
-async function setup(guest?: GuestInvited["person"]) {
+async function setup(
+	guest?: GuestInvited["person"],
+	loadInvitations?: () => Promise<typeof import("./sheets/invitations.tsx")>,
+) {
 	const server = spaceServer();
 	const answer: SharesView = {
 		people: [
@@ -64,7 +67,9 @@ async function setup(guest?: GuestInvited["person"]) {
 		<ConfigContext.Provider
 			value={{ title: "App", panes: [], timeZone: "UTC" }}
 		>
+			{loadInvitations && <input data-draft="" />}
 			<ShareSheet
+				{...(loadInvitations && { loadInvitations })}
 				open
 				book={book}
 				space={space}
@@ -74,11 +79,40 @@ async function setup(guest?: GuestInvited["person"]) {
 			<Notices />
 		</ConfigContext.Provider>,
 	);
-	await f.until(() => f.find(".space-sharing.invite"), "the invitation sheet");
-	expect(f.text()).toContain("Member");
+	if (!loadInvitations) {
+		await f.until(
+			() => f.find(".space-sharing.invite"),
+			"the invitation sheet",
+		);
+		expect(f.text()).toContain("Member");
+	}
 	return server;
 }
 const press = (name: string) => f.page.click(f.button(name));
+test("a failed invitation import retries the chunk without losing another draft", async () => {
+	let calls = 0;
+	const first =
+		Promise.withResolvers<typeof import("./sheets/invitations.tsx")>();
+	const server = await setup(person(), () =>
+		++calls === 1 ? first.promise : import("./sheets/invitations.tsx"),
+	);
+	await f.until(() => calls === 1, "load invitations");
+	await f.type("[data-draft]", "still writing");
+	await f.page.act(() =>
+		first.reject(new Error("Failed to fetch dynamically imported module")),
+	);
+	await f.until(
+		() => f.text().includes("This list could not be read."),
+		"retry in the sheet",
+	);
+	await press("Try again");
+	await f.until(() => f.text().includes("Reader"), "invitations loaded");
+	expect(calls).toBe(2);
+	expect(
+		server.calls.filter(({ path }) => path.endsWith("/shares")),
+	).toHaveLength(1);
+	expect(f.find<HTMLInputElement>("[data-draft]")?.value).toBe("still writing");
+});
 test("a lost invitation reuses its request, and only the owner sends the address and common link", async () => {
 	const server = await setup();
 	if (!f.find("input[type=email]")) await press("Invite someone");
