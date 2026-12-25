@@ -13,6 +13,7 @@ export interface Toast {
 
 let toasts: readonly Toast[] = [];
 let next = 1;
+let reminder: number | undefined;
 const { emit, use } = signal();
 const TOAST_MS = 5200;
 
@@ -27,7 +28,7 @@ export function toast(
 	if (until?.aborted) return;
 	const id = next++;
 	toasts = [
-		...toasts.slice(-2),
+		...toasts.filter((one) => one.id !== reminder).slice(-2),
 		{ id, text, tone, ...(action ? { action } : {}), ...(full && { full }) },
 	];
 	emit();
@@ -39,6 +40,16 @@ export function toast(
 	setTimeout(() => {
 		if (!toasts.some((one) => one.id === id && one.expanded)) dismiss();
 	}, TOAST_MS);
+}
+
+/** Temporary press feedback has its own slot, never one of the three notices with an undo. */
+export function remind(text: string): void {
+	if (toasts.some((one) => one.id === reminder)) return;
+	const id = next++;
+	reminder = id;
+	toasts = [...toasts, { id, text, tone: "info" }];
+	emit();
+	setTimeout(() => dismissToast(id), TOAST_MS);
 }
 
 export function expandToast(id: number): void {

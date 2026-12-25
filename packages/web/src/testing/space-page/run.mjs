@@ -125,15 +125,28 @@ async function open(actor, space) {
 			await inPage(
 				'document.querySelector("iframe").scrollIntoView({ block: "center" })',
 			);
-			// The page takes no press for one that was aimed while the part has just moved.
-			await sleep(700);
-			const [left, top] = await inPage(
-				'(() => { const box = document.querySelector("iframe").getBoundingClientRect(); return [box.x, box.y]; })()',
-			);
-			const [x, y] = await inPart(
-				middle(`document.querySelector(${JSON.stringify(selector)})`),
-			);
-			await click([left + x, top + y]);
+			// The compositor can still hit the outer box after the hold ended in the DOM.
+			// Move the pointer first and wait for the actual control in the frame to own it.
+			const target = `document.querySelector(${JSON.stringify(selector)})`;
+			const point = await until(`pointer over ${selector}`, async () => {
+				const frame = await inPage(`(() => {
+					const frame = document.querySelector(".space-custom iframe");
+					if (!frame || frame.closest("[data-aim]")) return;
+					const { x, y } = frame.getBoundingClientRect();
+					return [x, y];
+				})()`);
+				const inside = frame && (await inPart(middle(target)));
+				if (!inside) return;
+				const x = frame[0] + inside[0],
+					y = frame[1] + inside[1];
+				await browser.send(
+					"Input.dispatchMouseEvent",
+					{ type: "mouseMoved", x, y },
+					page.sessionId,
+				);
+				if (await inPart(`${target}?.matches(":hover")`)) return [x, y];
+			});
+			await click(point);
 		},
 		/** Presses a button of the page by its words. */
 		async button(words) {
@@ -154,6 +167,10 @@ async function open(actor, space) {
 				'[...document.querySelectorAll(".toast")].map((one) => one.innerText).join("\\n")',
 			),
 		asked: () => inPage('!!document.querySelector("dialog.space-ask[open]")'),
+		canAnswer: () =>
+			until("the end of the question's hold", () =>
+				inPage("performance.now() - globalThis.askedAt >= 500"),
+			),
 		focus: () => inPage("document.activeElement?.tagName"),
 		close: () => page.close(),
 	};
@@ -167,8 +184,10 @@ const saw = {};
 	);
 	const before = await one.rows();
 	await one.press("#add");
-	const notice = await one.until("the notice", one.notice);
-	await sleep(1_000);
+	const notice = await one.until("the recorded notice", async () => {
+		const text = await one.notice();
+		return text?.includes("Recorded") && text;
+	});
 	const added = await one.rows();
 	await one.until("the new row in the part", async () =>
 		(await one.part('document.querySelector("#chosen").textContent')).includes(
@@ -186,24 +205,24 @@ const saw = {};
 		await one.until("the question", one.asked);
 		await one.button("Leave it as it is");
 		early.ms = await one.page("performance.now() - globalThis.askedAt");
-		await sleep(50);
 		early.asked = await one.asked();
 	}
 	const question = await one.page(
 		'document.querySelector("dialog.space-ask")?.innerText',
 	);
-	await sleep(700);
+	await one.canAnswer();
 	await one.button("Leave it as it is");
 	await one.until("the page without it", async () => !(await one.asked()));
-	await sleep(500);
 	const left = { rows: await one.rows(), focus: await one.focus() };
 	await one.press("#twice");
 	await one.until("the question again", one.asked);
-	await sleep(700);
+	await one.canAnswer();
 	await one.button("Change it");
 	await one.until("the page after it", async () => !(await one.asked()));
-	await sleep(1_000);
-	const changed = await one.rows();
+	const changed = await one.until("the saved change", async () => {
+		const rows = await one.rows();
+		return rows?.some((row) => row.version === 2) && rows;
+	});
 	saw.owner = { before, notice, added, question, early, left, changed };
 	saw.owner.focus = await one.focus();
 	await one.close();
@@ -220,8 +239,9 @@ const saw = {};
 	const asked = await one.asked();
 	const after = await one.rows();
 	await one.press("#add");
-	await one.until("the notice", one.notice);
-	await sleep(500);
+	await one.until("the recorded notice", async () =>
+		(await one.notice())?.includes("Recorded"),
+	);
 	saw.guest = { can, said, asked, before, after, added: await one.rows() };
 	await one.close();
 }

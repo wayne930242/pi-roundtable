@@ -15,7 +15,7 @@ import { draftKey } from "../kept-parts.ts";
 import { bridge } from "./bridge.ts";
 import { ChangeSheet, isOfKind } from "./change-sheet.tsx";
 import type { CustomView } from "./custompart.tsx";
-import { heightLimit, partMoved, watchPlace } from "./held-press.ts";
+import { partMoved, watchPlace } from "./held-press.ts";
 import { lookOf, watchLook } from "./look.ts";
 import { watchSight } from "./sight.ts";
 import type { PartWrites } from "./writes.ts";
@@ -73,7 +73,6 @@ export function PartFrame(props: FrameOf) {
 		if (!element) return;
 		const { loads } = bridge;
 		const draft = draftKey(space.view?.def, el);
-		const resize = heightLimit();
 		let fault = false;
 		loads.begin(space.id, el);
 		let opened = false;
@@ -102,8 +101,12 @@ export function PartFrame(props: FrameOf) {
 				loads.opened(space.id, el);
 			},
 			onHeight(px) {
-				if (px === latest.current.height || !resize()) return;
-				if (box.current) partMoved(box.current);
+				if (
+					px === latest.current.height ||
+					!box.current ||
+					!partMoved(box.current, true)
+				)
+					return;
 				latest.current.onHeight(px);
 			},
 			onKeep: (text) => space.kept.keep(draft, text),

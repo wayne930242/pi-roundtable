@@ -161,7 +161,8 @@ export function watchPage(
 				return undefined;
 			return middleOf(button);
 		},
-		stillMs: () => performance.now() - movedAt,
+		stillMs: () =>
+			document.querySelector("[data-aim]") ? 0 : performance.now() - movedAt,
 		inside: (el) =>
 			document.activeElement?.tagName === "IFRAME" &&
 			elOf(document.activeElement) === el,
