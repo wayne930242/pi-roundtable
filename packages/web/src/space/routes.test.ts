@@ -48,8 +48,11 @@ describe("the host option", () => {
 			check: async () => {},
 			run: async () => new Uint8Array(),
 		};
-		expect(options({ checker }).spaces?.checker).toBe(checker);
-		expect(options({}).spaces).not.toHaveProperty("checker");
+		expect(options({ checker }).spaces?.check).toMatchObject({
+			browser: checker,
+			look: "modern",
+		});
+		expect(options({}).spaces).not.toHaveProperty("check");
 		for (const [spaces, said] of [
 			[true, "spaces must be an object"],
 			[{ sources: watch }, "spaces.sources must be a list"],

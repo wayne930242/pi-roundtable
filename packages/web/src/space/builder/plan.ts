@@ -12,6 +12,7 @@ import type {
 } from "../api-types.ts";
 import { whenOf } from "../clock.ts";
 import type { Id, SpaceDef } from "../types.ts";
+import type { Brief } from "./reply.ts";
 
 /** What `web_space_turns` holds of a plan, and what the page gets of it. */
 
@@ -49,6 +50,8 @@ export interface Planned {
 	def: SpaceDef;
 	show: Id;
 	fresh: Id[];
+	/** The custom parts whose code his press has written, by their ids. */
+	custom?: Record<Id, Brief>;
 	drawing: PlanDrawing;
 	/** Of this drawing alone: a press says which one it is about. */
 	mark: string;
@@ -86,12 +89,16 @@ export interface TurnRow {
 	body: { text: string } & PlanBody;
 }
 
-/**
- * The steps this host takes with a build. `write` and `try` belong to custom parts and the
- * isolated browser (slice C1): until a host has one, no build lists them.
- */
-export const STEPS = ["join", "swap"] as const satisfies readonly BuildStep[];
-export type Step = (typeof STEPS)[number];
+/** The steps that a build of this plan takes on a host with an isolated browser, or without one. */
+export const stepsOf = (
+	{ custom }: Pick<Planned, "custom">,
+	checker: boolean,
+): BuildStep[] => [
+	...(custom && checker ? ["write" as const] : []),
+	"join",
+	...(checker ? ["try" as const] : []),
+	"swap",
+];
 
 /** Another version is live than the one it was drawn on, so what it would put live is out of date. */
 export const outdated = ({ base, cur }: Pick<TurnRow, "base" | "cur">) =>

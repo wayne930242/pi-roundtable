@@ -1,5 +1,7 @@
+import { checkDirOf } from "./assets.ts";
 import { fail } from "./options-common.ts";
 import type { ResolvedOptions, WebConsoleOptions } from "./options-types.ts";
+import type { PageLook } from "./page-colors.ts";
 import { LIMITS } from "./space/limits.ts";
 import type { SeriesInfo, SpaceSource } from "./space/types.ts";
 
@@ -44,6 +46,7 @@ function checkSource(source: SpaceSource, index: number): void {
 /** The host's Spaces, if it wants them, with what they may read by its id. */
 export function checkSpaces(
 	spaces: WebConsoleOptions["spaces"],
+	page: { assetDir: string | undefined; look: PageLook },
 ): ResolvedOptions["spaces"] {
 	if (spaces === undefined) return undefined;
 	if (typeof spaces !== "object" || spaces === null)
@@ -73,6 +76,12 @@ export function checkSpaces(
 	return {
 		sources: byId,
 		...(model !== undefined && { builder: { model } }),
-		...(checker && { checker }),
+		...(checker && {
+			check: {
+				browser: checker,
+				built: checkDirOf(page.assetDir),
+				look: page.look,
+			},
+		}),
 	};
 }

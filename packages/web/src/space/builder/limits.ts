@@ -4,10 +4,12 @@ export const BUILDER = {
 	callMs: 120_000,
 	/** The longest a plan thinks, or is built. */
 	runMs: 600_000,
-	/** How often an answer that is no plan is asked for again. */
+	/** How often an answer that is no plan, or no code of a part, is asked for again. */
 	reshapes: 2,
 	/** How often a plan that fails the checks is sent back. */
 	repairs: 2,
+	/** How often a build has code repaired that failed when it was tried. */
+	rounds: 3,
 	/** Requests of one owner in an hour. */
 	hourly: 20,
 	/** How long a run belongs to its process without a word from it, and how often it gives one. */

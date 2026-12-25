@@ -194,7 +194,7 @@ describeDb("a build with a custom part", () => {
 		call.answer(written({ html: '<a href="#">Out</a>', tests: [] }));
 		const again = await model.next();
 		const { wrong } = JSON.parse(again.text);
-		expect(wrong.join(" ")).toMatch(/<a>.*`tests`/s);
+		expect(wrong.join(" ")).toMatch(/`tests` is a list.*<a>/s);
 		again.answer(written({ js: "for (" }));
 		expect(await host.settled(id, "failed")).toMatchObject({ why: "no_idea" });
 		expect(checker.jobs).toHaveLength(0);

@@ -5,16 +5,29 @@ import type { OwnerAppOptions } from "../../app/app-options.ts";
 import { teamOf } from "../../pocket/access.ts";
 import { errorKind } from "../../pocket/error-kind.ts";
 import type { SpaceAccess } from "../access.ts";
-import type { PlanFault } from "../api-types.ts";
+import type { BuildStep, PlanFault } from "../api-types.ts";
 import type { Definitions } from "../definitions.ts";
 import { SpaceStore } from "../store.ts";
 import type { SpaceSync } from "../sync.ts";
+import { CustomBuild } from "./custom-build.ts";
 import { faultOf, fitting, runQueries } from "./fitness.ts";
 import { BUILDER } from "./limits.ts";
 import { reopened } from "./login.ts";
-import { PlanError, RowGone, STEPS, type Step, type TurnRow } from "./plan.ts";
+import {
+	PlanError,
+	type Planned,
+	RowGone,
+	stepsOf,
+	type TurnRow,
+} from "./plan.ts";
 import { askedOf, type Base, baseOf, think } from "./think.ts";
-import { HeldTurn, lockTalk, replaceOthers, takeCut } from "./turns.ts";
+import {
+	HeldTurn,
+	lockTalk,
+	replaceOthers,
+	takeCut,
+	wordsBefore,
+} from "./turns.ts";
 import { untried } from "./untried.ts";
 import { worldOf } from "./world.ts";
 
@@ -196,11 +209,7 @@ export class BuilderRuns {
 			model: options.builder?.model ?? this.#model(),
 			presentation: app.presentation,
 			signal,
-			failed: (kind) =>
-				app.logger.warn(
-					{ ...kind, plan: turn.id },
-					"the Builder's model gave no answer",
-				),
+			failed: (kind) => this.#noAnswer(kind, turn),
 		});
 		await access.recheck();
 		await this.#sql.begin(async (tx) => {
@@ -225,34 +234,84 @@ export class BuilderRuns {
 	/** The id of the Space that has it now. */
 	async #build(work: Work): Promise<string> {
 		const { turn, row, access, signal } = work;
+		const { plan, steps } = row.body;
+		if (!plan) throw new Error("there is no plan to build");
+		// One that was cut off begins at its first step again, whichever it had come to.
+		let { step: told } = row;
+		const at = async (step: BuildStep) => {
+			signal.throwIfAborted();
+			if (step === told) return;
+			await turn.step(this.#sql, step);
+			told = step;
+			this.host.sync.talked(turn.scope.owner, row.space);
+		};
+		const custom = await this.#custom(work, plan, at);
 		let made = "";
-		const take: Record<Step, () => Promise<void>> = {
-			join: () => this.#join(work),
+		const take: Record<BuildStep, () => Promise<void>> = {
+			write: async () => custom?.write(),
+			join: () => this.#join(work, plan),
+			try: async () => custom?.try(),
 			swap: async () => {
 				await access.recheck();
 				const store = new SpaceStore(this.#sql, access, this.host.definitions);
-				const live = await store.save(row.space, { do: "swap", turn });
+				const tried = custom?.tried ?? [];
+				const live = await store.save(row.space, { do: "swap", turn, tried });
 				made = live.space;
 			},
 		};
-		// One that was cut off begins at its first step again, whichever it had come to.
-		let { step: told } = row;
-		for (const step of STEPS) {
-			signal.throwIfAborted();
-			if (step !== told) {
-				await turn.step(this.#sql, step);
-				told = step;
-				this.host.sync.talked(turn.scope.owner, row.space);
-			}
+		for (const step of steps ?? stepsOf(plan, !!custom)) {
+			await at(step);
 			await take[step]();
 		}
 		return made;
 	}
+	/** Undefined where the host has no browser to try a plan in. */
+	async #custom(
+		{ turn, row, access, signal }: Work,
+		plan: Planned,
+		at: (step: BuildStep) => Promise<void>,
+	): Promise<CustomBuild | undefined> {
+		const { app, definitions, completions, options } = this.host;
+		const { check, builder } = options;
+		if (!check) return undefined;
+		const base = await this.#drawnOn(access, definitions, row, plan.from);
+		const words = await wordsBefore(
+			this.#sql,
+			{ ...turn.scope, space: row.space },
+			turn.id,
+		);
+		const world = await worldOf(app, turn.scope.owner);
+		return new CustomBuild(plan, base?.def, world, words.text, {
+			sql: this.#sql,
+			scope: turn.scope,
+			completions,
+			model: builder?.model ?? this.#model(),
+			signal,
+			check,
+			locale: app.presentation?.locale,
+			at,
+			failed: (kind) => this.#noAnswer(kind, turn),
+			told: (page, of) =>
+				app.logger[of.broken ? "warn" : "info"](
+					{ plan: turn.id, page, ...of },
+					of.broken
+						? "the check of a page could not run"
+						: "a page was tried in the sealed browser",
+				),
+		});
+	}
+	#noAnswer(kind: object, { id }: HeldTurn): void {
+		this.host.app.logger.warn(
+			{ ...kind, plan: id },
+			"the Builder's model gave no answer",
+		);
+	}
 
 	/** Layer A once more, on the host as it is now. */
-	async #join({ turn, row, access, signal }: Work): Promise<void> {
-		const { plan } = row.body;
-		if (!plan) throw new Error("there is no plan to build");
+	async #join(
+		{ turn, row, access, signal }: Work,
+		plan: Planned,
+	): Promise<void> {
 		const { app, definitions } = this.host;
 		const world = await worldOf(app, turn.scope.owner);
 		const base = await this.#drawnOn(access, definitions, row, plan.from);

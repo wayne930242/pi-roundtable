@@ -1,11 +1,5 @@
 import type { SQL } from "bun";
-import {
-	type Completions,
-	ConfigError,
-	type ThinkingLevel,
-} from "pi-roundtable";
 import { type ConsolePresentation, message } from "../../features.ts";
-import { errorKind } from "../../pocket/error-kind.ts";
 import type { SpaceAccess } from "../access.ts";
 import type { Cloth } from "../api-types.ts";
 import type { Definitions } from "../definitions.ts";
@@ -14,6 +8,7 @@ import { readKinds } from "../rules/kinds.ts";
 import { Reader } from "../rules/reader.ts";
 import { sampleState } from "../sample.ts";
 import type { SpaceDef } from "../types.ts";
+import { askModel, type ModelHost } from "./ask-model.ts";
 import { asLive, changesOf } from "./changes.ts";
 import { draw } from "./draw.ts";
 import { fitting, runQueries } from "./fitness.ts";
@@ -27,7 +22,6 @@ import { type Plan, readReply } from "./reply.ts";
 import { drawnIn, saidBefore, type Talk, wordsBefore } from "./turns.ts";
 import type { World } from "./world.ts";
 
-const THINKING: ThinkingLevel = "medium";
 /** The cover of a new Space whose plan names none. */
 const CLOTH: Cloth = "pine";
 
@@ -86,14 +80,9 @@ export async function askedOf(
 }
 
 export type Thought = { say: string } | { plan: Planned };
-interface Thinking {
+interface Thinking extends ModelHost {
 	sql: SQL;
-	completions: Completions;
-	model: string;
 	presentation: ConsolePresentation | undefined;
-	signal: AbortSignal;
-	/** A call ended without an answer: what kind of error it was. */
-	failed(kind: ReturnType<typeof errorKind>): void;
 }
 
 /** Asks until an answer is a question, or a plan that passes the checks and can be drawn. */
@@ -106,7 +95,10 @@ export async function think(
 	let left = { shape: BUILDER.reshapes, repair: BUILDER.repairs };
 	let empty = false;
 	for (;;) {
-		const answer = await complete(messageOf(asked, retry), host);
+		const answer = await askModel(
+			{ system: INSTRUCTIONS, text: messageOf(asked, retry) },
+			host,
+		);
 		const again = (wrong: string[]): Retry => {
 			if (!left.shape) throw new PlanError("no_idea");
 			left = { ...left, shape: left.shape - 1 };
@@ -176,28 +168,6 @@ const changesNothing = (
 	(cloth ?? base.cloth) === base.cloth &&
 	asLive(def, base.def);
 
-async function complete(
-	text: string,
-	{ completions, model, signal, failed }: Thinking,
-): Promise<string> {
-	const late = AbortSignal.timeout(BUILDER.callMs);
-	try {
-		return await completions.complete({
-			system: INSTRUCTIONS,
-			text,
-			model,
-			thinking: THINKING,
-			signal: AbortSignal.any([signal, late]),
-		});
-	} catch (error) {
-		signal.throwIfAborted();
-		failed(errorKind(error));
-		throw new PlanError(
-			error instanceof ConfigError ? "no_model" : "no_answer",
-		);
-	}
-}
-
 function planned(
 	{
 		will,
@@ -206,6 +176,7 @@ function planned(
 		notes,
 		drops,
 		also,
+		custom,
 		...named
 	}: Plan & Pick<ReturnType<typeof changesOf>, "also">,
 	def: SpaceDef,
@@ -241,6 +212,7 @@ function planned(
 		drawing,
 		mark: crypto.randomUUID(),
 		drops,
+		...(Object.keys(custom).length && { custom }),
 		also: {
 			...also,
 			here: hereOf({

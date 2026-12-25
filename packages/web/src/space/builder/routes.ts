@@ -25,8 +25,8 @@ import { heldOf } from "./login.ts";
 import {
 	isAs,
 	outdated,
-	STEPS,
 	seenOf,
+	stepsOf,
 	type TurnRow,
 	toldTurn,
 } from "./plan.ts";
@@ -267,7 +267,7 @@ export class BuilderApi {
 		}
 		await startRun(tx, scope, id, {
 			state: "building",
-			steps: STEPS,
+			steps: stepsOf(body.plan, !!this.host.options.check),
 			login,
 			by,
 		});

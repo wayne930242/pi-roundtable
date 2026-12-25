@@ -2,6 +2,8 @@ import type { SQL, TransactionSQL } from "bun";
 import { missing } from "../app/task-http.ts";
 import type { OpenSpace, SpaceAccess } from "./access.ts";
 import type { PlanLive, VersionUsed } from "./api-types.ts";
+import { type TriedPart, wasTried, withCode } from "./builder/custom-build.ts";
+import { same } from "./builder/fitness.ts";
 import type { VersionAct } from "./builder/input.ts";
 import { PlanError, type Planned } from "./builder/plan.ts";
 import {
@@ -10,7 +12,7 @@ import {
 	moveTalk,
 	replaceOthers,
 } from "./builder/turns.ts";
-import { untried } from "./builder/untried.ts";
+import { type CustomPart, untried } from "./builder/untried.ts";
 import type { Definitions } from "./definitions.ts";
 import { LIMITS } from "./limits.ts";
 import { leaveReceipt, markOf, receiptOf } from "./receipts.ts";
@@ -29,7 +31,7 @@ export async function countSpaces(
 
 /** What is done to a Space itself: a plan goes live, a version that was there does again, or he names it. */
 export type SpaceCommand =
-	| { do: "swap"; turn: HeldTurn }
+	| { do: "swap"; turn: HeldTurn; tried?: readonly TriedPart[] }
 	| ({ do: "use" } & VersionAct)
 	| ({ do: "name" } & NameAsk);
 export interface SpaceDone {
@@ -67,7 +69,7 @@ export class SpaceStore {
 		space: OpenSpace | undefined,
 		command: SpaceCommand,
 	): Promise<SpaceDone[SpaceCommand["do"]]> {
-		if (command.do === "swap") return this.#swap(tx, space, command.turn);
+		if (command.do === "swap") return this.#swap(tx, space, command);
 		return command.do === "use"
 			? this.#use(tx, space, command)
 			: this.#name(tx, space, command);
@@ -76,18 +78,25 @@ export class SpaceStore {
 	async #swap(
 		tx: TransactionSQL,
 		space: OpenSpace | undefined,
-		turn: HeldTurn,
+		{ turn, tried = [] }: Extract<SpaceCommand, { do: "swap" }>,
 	): Promise<PlanLive> {
 		const { base, body } = await turn.read(tx, true);
-		const { plan } = body;
-		if (!plan) throw new Error("a plan without a drawing cannot go live");
+		const drawn = body.plan;
+		if (!drawn) throw new Error("a plan without a drawing cannot go live");
 		if (space?.archivedAt) throw new PlanError("archived");
 		if (space && space.cur !== base) throw new PlanError("moved");
 		if (!space && (await countSpaces(tx, this.access)) >= LIMITS.spaces)
 			throw new PlanError("too_many");
 		const live = space && (await this.definitions.live(tx, space)).def;
 		// The one place where a version goes live, so whatever else went wrong ends here.
-		if (untried(plan.def, live).length) throw new PlanError("no_tester");
+		const isTried = ({ el, props }: CustomPart) =>
+			tried.some(
+				(one) => one.el === el && same(one.planned, props) && wasTried(one),
+			);
+		if (!untried(drawn.def, live).every(isTried))
+			throw new PlanError("no_tester");
+		await this.#keepCode(tx, tried);
+		const plan = { ...drawn, def: withCode(drawn.def, tried) };
 		const made = space
 			? await this.#append(tx, space, plan, turn.id)
 			: await this.#create(tx, plan, turn.id);
@@ -100,6 +109,14 @@ export class SpaceStore {
 		await turn.reach(tx, "live", { live: done });
 		await replaceOthers(tx, { ...turn.scope, space: made.space }, turn.id);
 		return done;
+	}
+
+	async #keepCode(tx: TransactionSQL, tried: readonly TriedPart[]) {
+		const { team, me } = this.access;
+		for (const { hash, code, tests } of tried)
+			await tx`INSERT INTO web_space_code (team_id, owner_id, hash, html, css, js, tests)
+				VALUES (${team}, ${me}, ${hash}, ${code.html}, ${code.css}, ${code.js}, ${JSON.stringify(tests)}::text::jsonb)
+				ON CONFLICT (team_id, owner_id, hash) DO UPDATE SET tests = excluded.tests`;
 	}
 
 	async #append(

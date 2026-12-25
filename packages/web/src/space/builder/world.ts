@@ -35,6 +35,6 @@ export async function worldOf(host: Host, owner: string): Promise<World> {
 			title,
 		})),
 		...(name && { coordinator: name }),
-		...(host.spaces?.checker && { checker: true as const }),
+		...(host.spaces?.check && { checker: true as const }),
 	};
 }

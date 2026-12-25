@@ -466,7 +466,8 @@ export interface ResolvedOptions {
 	spaces?: {
 		sources: Readonly<Record<string, SpaceSource>>;
 		builder?: { model: string };
-		checker?: SpaceChecker;
+		/** Where a plan is tried: the browser, the page made for it, and how the console's own looks. */
+		check?: { browser: SpaceChecker; built: string; look: PageLook };
 	};
 	legacyNavigation: boolean;
 	relayNotes: readonly string[];

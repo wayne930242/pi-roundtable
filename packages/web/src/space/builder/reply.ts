@@ -9,6 +9,8 @@ export const REPLY = {
 	say: 600,
 	will: 300,
 	did: 80,
+	/** What a custom part shows and does: all that whoever writes its code is told of it. */
+	does: 1500,
 	/** Remarks beside a drawing, and the Chinese characters that fit in a line of one. */
 	notes: 6,
 	line: 8,
@@ -20,6 +22,13 @@ export interface Note {
 	el: Id;
 	lines: string[];
 }
+/** What a custom part is to be, whose code is written once he has agreed. */
+export interface Brief {
+	does: string;
+}
+/** Stands in a plan for the hash of code that is not written yet. No code has it. */
+export const UNWRITTEN = "0".repeat(64);
+
 /** What a plan makes of a Space. Its definition has not been checked yet. */
 export interface Plan {
 	will: string;
@@ -29,6 +38,8 @@ export interface Plan {
 	def: Raw;
 	show: Id;
 	notes: Note[];
+	/** The custom parts whose code is to be written, by their ids. */
+	custom: Record<Id, Brief>;
 	/** The names of the pages that are live and would be gone. */
 	drops: string[];
 }
@@ -50,6 +61,7 @@ const KEYS = [
 	"kinds",
 	"queries",
 	"pages",
+	"custom",
 	"drop",
 	"show",
 	"notes",
@@ -92,7 +104,8 @@ export function readReply(answer: string, base: SpaceDef | undefined): Read {
 	const cloth = CLOTHS.find((one) => one === raw.cloth);
 	if (raw.cloth !== undefined && !cloth)
 		r.say(`\`cloth\` is one of ${CLOTHS.join(", ")}`);
-	const { pages, drops } = pagesOf(r, raw, base);
+	const { pages: given, drops } = pagesOf(r, raw, base);
+	const { pages, custom } = customOf(r, raw, given, base);
 	const show = pages.find(({ id }) => id === raw.show);
 	if (!show) r.say("`show` is the id of a page that will be there");
 	const plan = {
@@ -108,6 +121,7 @@ export function readReply(answer: string, base: SpaceDef | undefined): Read {
 		},
 		show: String(show?.id),
 		notes: notesOf(r, raw, show),
+		custom,
 		drops,
 	};
 	return r.wrong.length ? wrong(...r.wrong) : { is: "plan", plan };
@@ -126,14 +140,17 @@ class Words {
 					`there is no key ${JSON.stringify(key.slice(0, 64))} ${where}`,
 				);
 	}
-	text(raw: Raw, key: string, max: number): string | undefined {
+	text(raw: Raw, key: string, max: number, lines = false): string | undefined {
 		const value = raw[key];
 		if (typeof value !== "string" || !value.trim())
 			this.say(`\`${key}\` is required and is text`);
 		else if ([...value].length > max)
 			this.say(`\`${key}\` has at most ${max} characters`);
-		else if (!value.isWellFormed() || /\p{Cc}/u.test(value))
-			this.say(`\`${key}\` is one line of plain text`);
+		else if (
+			!value.isWellFormed() ||
+			/\p{Cc}/u.test(lines ? value.replaceAll("\n", " ") : value)
+		)
+			this.say(`\`${key}\` is ${lines ? "" : "one line of "}plain text`);
 		else return value.trim();
 		return undefined;
 	}
@@ -182,6 +199,63 @@ function pagesOf(
 			there.has(id) ? [] : [name],
 		),
 	};
+}
+
+/**
+ * The custom parts of the pages with the hash of their code. An answer never holds code or a hash of
+ * its own: a part keeps the code it has, or its words in `custom` say what is to be written.
+ */
+function customOf(
+	r: Words,
+	raw: Raw,
+	pages: readonly Raw[],
+	base: SpaceDef | undefined,
+): { pages: Raw[]; custom: Record<Id, Brief> } {
+	const { custom: given = {} } = raw;
+	const custom: Record<Id, Brief> = {};
+	if (!isObject(given)) {
+		r.say("`custom` is an object: what each part shows and does, by its id");
+		return { pages: [...pages], custom };
+	}
+	const live = new Map(
+		base?.pages.flatMap((page) => Object.entries(page.els)) ?? [],
+	);
+	const codeOf = (id: Id, code: unknown): string | undefined => {
+		const brief = Object.hasOwn(given, id) ? given[id] : undefined;
+		if (brief !== undefined) {
+			if (!isObject(brief)) r.say(`\`custom\` \`${id}\` is { "does": text }`);
+			else {
+				r.only(brief, ["does"], `in \`custom\` \`${id}\``);
+				const does = r.text(brief, "does", REPLY.does, true);
+				if (does) custom[id] = { does };
+			}
+			return UNWRITTEN;
+		}
+		const was = live.get(id);
+		const kept = was?.type === "Custom" ? `${was.props.code}` : undefined;
+		if (kept && (code === undefined || code === kept)) return kept;
+		r.say(
+			`the Custom part \`${id}\` has no code yet: say in \`custom\` what it shows and does, and leave \`code\` out`,
+		);
+		return undefined;
+	};
+	const kept = new Set<unknown>(base?.pages);
+	const read = pages.map((page) => {
+		if (kept.has(page) || !isObject(page.els)) return page;
+		const els = Object.entries(page.els).map(([id, el]) => {
+			if (!isObject(el) || el.type !== "Custom" || !isObject(el.props))
+				return [id, el];
+			const code = codeOf(id, el.props.code);
+			return [id, { ...el, props: { ...el.props, ...(code && { code }) } }];
+		});
+		return { ...page, els: Object.fromEntries(els) };
+	});
+	for (const id of Object.keys(given))
+		if (!Object.hasOwn(custom, id) && !r.wrong.length)
+			r.say(
+				`\`custom\` names ${JSON.stringify(id.slice(0, 64))}, which is no Custom part on a page that you wrote out`,
+			);
+	return { pages: read, custom };
 }
 
 /** The live kinds, with those of the answer in their places and the new ones behind. */
