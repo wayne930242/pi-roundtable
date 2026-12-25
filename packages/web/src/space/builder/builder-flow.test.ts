@@ -181,8 +181,13 @@ describeDb("a Space through its Builder", () => {
 			host.sql`INSERT INTO web_space_shares (team_id,owner_id,space_id,person_id) VALUES (${host.team},${OWNER},${space},${OTHER})`;
 		await share();
 		const plan = await host.made(
-			"Keep today",
-			{ will: "Only today", did: "Only today", pages: [{ keep: "today" }] },
+			"Weight and a shorter log",
+			onePageMore({
+				queries: {
+					kg_all: { from: "kg", pick: "rows" },
+					all_bp: { from: "bp", pick: "rows", limit: 1 },
+				},
+			}),
 			space,
 		);
 		const name = plan.seenBy.people[0]!;
@@ -190,7 +195,7 @@ describeDb("a Space through its Builder", () => {
 		const earlier = async () =>
 			(await host.versions(space)).versions.find((v) => v.n === 1);
 		const warning = expect.arrayContaining([
-			expect.stringContaining(health.kinds[1]!.name),
+			expect.stringContaining(health.kinds[0]!.name),
 		]);
 		expect(plan.live).toMatchObject({ undoDisclosure: warning });
 		expect(await earlier()).toMatchObject({ disclosure: warning });
