@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	AGENTS,
+	type HttpRoute,
 	IDENTITY,
 	type RoundtablePlugin,
 	TASK_LEDGER,
@@ -86,6 +87,8 @@ export async function spaceHost({
 		writeFileSync(join(assetDir, "check", "run.mjs"), "");
 		writeFileSync(join(assetDir, "index.html"), "<html>app</html>");
 	}
+	// testHost has one real listener. Capture the separate guest handler in memory.
+	let guestRoute: HttpRoute | undefined;
 	const state = { gated: false, refused: false };
 	const turns: TurnRequest[] = [];
 	const web = webConsole({
@@ -158,8 +161,30 @@ export async function spaceHost({
 			...(ledger ? [taskLedger()] : []),
 			{
 				...web,
-				setup: (context) =>
-					web.setup(Object.create(context, { logger: { value: log.logger } })),
+				async setup(context) {
+					const guest = spaces?.guests;
+					const built = await web.setup(
+						Object.create(context, {
+							logger: { value: log.logger },
+							...(guest && {
+								listener: {
+									value: (id: string) =>
+										id === guest.listener
+											? { socketPath: join(dataDir, "guests.sock") }
+											: context.listener(id),
+								},
+							}),
+						}),
+					);
+					if (!guest || !built.http) return built;
+					guestRoute = built.http.find(
+						(route) => route.listener === guest.listener,
+					);
+					return {
+						...built,
+						http: built.http.filter((route) => route !== guestRoute),
+					};
+				},
 			},
 			{
 				name: "space-probe",
@@ -222,6 +247,7 @@ export async function spaceHost({
 	}
 	return {
 		team,
+		guestRoute,
 		state,
 		log: log.lines,
 		services,
