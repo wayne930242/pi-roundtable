@@ -34,7 +34,7 @@ function markOf(text: string): string {
  */
 export class Device extends DeviceCopies<unknown> {
 	/** A person edited a draft, not a late save response or a copy arriving from another tab. */
-	onEdit?: () => void;
+	onEdit?: (source: "entry" | "custom") => void;
 	constructor(owner: string, storage = local()) {
 		super(owner, storage, SPACES);
 	}
