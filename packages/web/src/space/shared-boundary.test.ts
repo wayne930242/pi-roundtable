@@ -152,9 +152,17 @@ describeDb("the shared response", () => {
 		}
 	});
 	test("a receipt for a form no longer offered carries neither values nor words", async () => {
-		const id = await create({
-			form: { type: "Entry", props: { title: "Add", kinds: ["note"] } },
-		});
+		// The kind itself remains visible through a table, but not as a form.
+		const id = await create(
+			{
+				form: { type: "Entry", props: { title: "Add", kinds: ["note"] } },
+				table: {
+					type: "Table",
+					props: { queries: ["all"], columns: ["text"] },
+				},
+			},
+			{ all: { from: "note", pick: "rows" } },
+		);
 		const body = entry({ what: "PRIVATE" }, "note");
 		const save = () =>
 			host.ok<RecordSaved>(

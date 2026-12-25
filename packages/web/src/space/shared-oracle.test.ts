@@ -29,7 +29,7 @@ import type {
 const S = ["a", "b", "c"];
 const N = [1, 2, 3];
 // Comparisons only name integers from 1 through 3. Include the open intervals too.
-const grid = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6];
+const grid = [-1, 0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6];
 const words = [...S, "ab", "zz"];
 const places: Record<UiPath, Literal[]> = {
 	"/ui/on": [true, false],
@@ -411,7 +411,7 @@ test("a shared page sends only reachable parts and keeps every reachable line op
 		checked++;
 		const f = def.kinds[0]?.fields.find((f) => f.id === "much");
 		const numbers = grid.filter(
-			(x) => x >= (f?.min ?? 0) && x <= (f?.max ?? 9),
+			(x) => x >= (f?.min ?? -1) && x <= (f?.max ?? 9),
 		);
 		const rows = new Map<string, QueryRow[]>();
 		for (const page of def.pages)
