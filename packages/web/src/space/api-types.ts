@@ -236,6 +236,8 @@ export type SpaceRefusalCode =
 	| "reused"
 	/** 409: the Space holds as many records as it can. */
 	| "full"
+	/** 409: someone it is shared with has added as many entries as he can today. */
+	| "enough"
 	/** 409: an archived Space takes no entry and no press. */
 	| "archived"
 	/** 409, as all below: nothing came of the press, for the knight or the schedule it names is not there. */

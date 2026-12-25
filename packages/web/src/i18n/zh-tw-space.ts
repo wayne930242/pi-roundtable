@@ -216,6 +216,8 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"It was deleted elsewhere meanwhile.": "這一筆剛才在別處刪掉了。",
 	"That did not go through. Press again.": "沒有存成，再按一次。",
 	"This Space holds as many records as it can.": "這個空間的紀錄已經滿了。",
+	"You added {count} entries here today. You can go on tomorrow.":
+		"今天在這裡記了 {count} 筆，明天可以再記。",
 	"The sign-in has ended. Reload the page to sign in again.":
 		"登入已經結束。重新載入頁面再登入。",
 	"That could not be saved.": "這個存不進去。",

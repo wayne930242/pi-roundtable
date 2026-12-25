@@ -120,17 +120,23 @@ export class RecordStore {
 
 	async #add(
 		tx: TransactionSQL,
-		{ id, owner }: OpenSpace,
+		{ id, owner, right }: OpenSpace,
 		def: SpaceDef,
 		act: Extract<RecordAct, { do: "add" }>,
 	): Promise<Stored> {
 		const { team } = this.access;
 		const { id: by, name, via } = this.writer;
 		const vals = fitting(kindOf(def, act.kind), act.vals);
-		const [{ n }]: [{ n: number }] =
-			await tx`SELECT count(*)::int AS n FROM web_space_records
+		const { zone } = this.telling;
+		// The Space is locked, so that of several at once each one counts those before it.
+		const [{ n, today }]: [{ n: number; today: number }] =
+			await tx`SELECT count(*)::int AS n, (count(*) FILTER (WHERE by_id = ${by} AND made_at >=
+				date_trunc('day', clock_timestamp() AT TIME ZONE ${zone}) AT TIME ZONE ${zone}))::int AS today
+			FROM web_space_records
 			WHERE team_id = ${team} AND owner_id = ${owner} AND space_id = ${id}`;
 		if (n >= LIMITS.records) throw new SpaceError("full");
+		if (right === "shared" && today >= LIMITS.sharedDay)
+			throw new SpaceError("enough");
 		const [row]: Stored[] = await tx`INSERT INTO web_space_records
 			(team_id, owner_id, space_id, id, kind, at, vals, by_id, by_name, via)
 			VALUES (${team}, ${owner}, ${id}, ${crypto.randomUUID()}, ${act.kind},

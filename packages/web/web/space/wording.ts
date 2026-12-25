@@ -1,4 +1,5 @@
 import type { ValueFault } from "../../src/api-types.ts";
+import { LIMITS } from "../../src/space/limits.ts";
 import type { Field, Id, Kind } from "../../src/space/types.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { Refused } from "./writes.ts";
@@ -18,6 +19,13 @@ export function refusalText({ code }: Pick<Refused, "code">): string {
 			return t("That did not go through. Press again.");
 		case "full":
 			return t("This Space holds as many records as it can.");
+		case "enough":
+			return t(
+				"You added {count} entries here today. You can go on tomorrow.",
+				{
+					count: LIMITS.sharedDay,
+				},
+			);
 		case "archived":
 			return t("This Space is archived. It takes no entry.");
 		case "gone":
