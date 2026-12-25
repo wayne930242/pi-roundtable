@@ -25,7 +25,7 @@ afterAll(() => f.close());
 const guest: ConfigView = {
 	...config,
 	tier: "member",
-	panes: ["settings"],
+	panes: ["profile"],
 	app: config.app && {
 		surface: config.app.surface,
 		protocol: config.app.protocol,
@@ -77,12 +77,13 @@ for (const width of [390, 1280])
 		await f.page.click(await f.shown('.steady-nav [data-root="more"]'));
 		const rows = [...page.querySelectorAll(".more-rows a")];
 		expect(rows.map((one) => one.getAttribute("href"))).toEqual([
+			"/app/profile",
 			"/app/settings",
 			"/app/notices",
 		]);
-		await f.page.click(rows[0] ?? null);
+		await f.page.click(rows[1] ?? null);
 		await until(() => window.location.pathname === "/app/settings", "settings");
-		await f.shown(".steady-pane[data-shown] .page");
+		await f.shown("form[action='auth/logout'] button", "Log out");
 	});
 
 test("when the last one is stopped the shelf says so, and shows none of it", async () => {

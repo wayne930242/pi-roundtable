@@ -1,5 +1,5 @@
 import { type ReactNode, Suspense, useRef } from "react";
-import { ThemeButton } from "./app-chrome.tsx";
+import { type NavItem, ThemeButton } from "./app-chrome.tsx";
 import { ErrorBoundary } from "./components/boundary.tsx";
 import { Icon } from "./components/icons.tsx";
 import { type NavRoot, SteadyNav } from "./components/steady-nav.tsx";
@@ -20,13 +20,34 @@ import {
 } from "./lib/space-live.ts";
 import { SHELF } from "./lib/steady-pages.ts";
 import type { ShellProps } from "./page-shell.tsx";
+import { PANE_ICONS } from "./pages/more.tsx";
 import { PaneBody } from "./pane-body.tsx";
 import { waitingPage } from "./steady-page.tsx";
 import moreCss from "./styles/steady-more.css" with { type: "text" };
 import css from "./styles/steady-shell.css" with { type: "text" };
 
 /** Pages beside the panes that he has too: of his own account, and of the host. */
-const PAGES: ReadonlySet<string> = new Set(["notices", "onboarding", "p"]);
+const PAGES: ReadonlySet<string> = new Set([
+	"settings",
+	"notices",
+	"onboarding",
+	"p",
+]);
+
+/** The pages under More. His settings are always there: without rooms nothing else may let him log out. */
+function pagesOf(items: readonly NavItem[]): NavItem[] {
+	const pages = items.filter(({ pane }) => pane !== SHELF && pane !== "rooms");
+	return pages.some(({ pane }) => pane === "settings")
+		? pages
+		: [
+				...pages,
+				{
+					pane: "settings",
+					label: t("Settings"),
+					icon: PANE_ICONS.settings,
+				},
+			];
+}
 
 /**
  * The shell of someone who is no owner and whom a Space is shared with: the Spaces, and under More
@@ -128,7 +149,7 @@ export function SharedShell(shell: ShellProps) {
 
 function More({ shell: { items, config } }: { shell: ShellProps }) {
 	const { badge } = useNotices();
-	const rows = items.filter(({ pane }) => pane !== SHELF && pane !== "rooms");
+	const rows = pagesOf(items);
 	return (
 		<div className="steady-more">
 			<header className="steady-head">
@@ -164,7 +185,7 @@ function Page({ shell }: { shell: ShellProps }) {
 	const { pane, key } = route;
 	const at = pane === "p" ? `p/${key}` : pane;
 	const title =
-		items.find((item) => item.pane === at)?.label ??
+		pagesOf(items).find((item) => item.pane === at)?.label ??
 		config.pages?.find((page) => pane === "p" && page.id === key)?.label ??
 		(pane === "notices" ? t("Notices") : "");
 	return (
