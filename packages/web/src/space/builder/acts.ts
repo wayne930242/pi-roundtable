@@ -84,9 +84,12 @@ function pressText(
 	switch (press.do) {
 		case "task":
 			return fill(
-				say("Pressing “{button}” starts a task for {knight}: {words}"),
+				say(
+					"Pressing “{button}” starts the task “{title}” for {knight}: {words}",
+				),
 				{
 					button,
+					title: sent(press.title),
 					knight:
 						world.knights.find(({ id }) => id === press.agent)?.name ??
 						press.agent,

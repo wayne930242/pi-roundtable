@@ -68,7 +68,9 @@ describeDb("a plan that changes more than its drawing shows", () => {
 				kinds: [],
 				// On whichever page they stand: what a press would send or start, and what a form records.
 				here: [
-					expect.stringMatching(/^Pressing “.+” starts a task for .+: ./),
+					expect.stringMatching(
+						/^Pressing “.+” starts the task “.+” for .+: ./,
+					),
 					expect.stringMatching(/^On “.+”: Pressing “.+” asks .+: ./),
 					expect.stringMatching(/^On “.+”: “.+” records: “.+”$/),
 				],

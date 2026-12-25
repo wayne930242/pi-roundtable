@@ -68,8 +68,8 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 		"按「{button}」會請 {knight}：{words}",
 	"Pressing “{button}” sends in your name: {words}":
 		"按「{button}」會用你的名義送出：{words}",
-	"Pressing “{button}” starts a task for {knight}: {words}":
-		"按「{button}」會交給 {knight} 一個任務：{words}",
+	"Pressing “{button}” starts the task “{title}” for {knight}: {words}":
+		"按「{button}」會交給 {knight} 一個任務「{title}」：{words}",
 	"Pressing “{button}” opens the page “{page}”":
 		"按「{button}」會打開「{page}」這一頁",
 	"Pressing “{button}” fetches the newest numbers: {source}":
@@ -81,22 +81,29 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"On “{page}”: {said}": "「{page}」：{said}",
 	"{names} and {count} more": "{names}和另外 {count} 項",
 	"This goes from the page: {parts}": "這一頁不再有{parts}",
+	"Without this heading from then on: {parts}": "{parts}這個標題會拿掉",
 	"“{form}” records: {kinds}": "「{form}」記的是{kinds}",
 	"“{form}” records this too: {kinds}": "「{form}」也會記{kinds}",
 	"“{form}” does not record any more: {kinds}": "「{form}」不再記{kinds}",
 	"The goal of “{part}” will be {value}": "「{part}」的目標改成 {value}",
 	"The limit of “{part}” will be {value}": "「{part}」的界線改成 {value}",
+	"“{part}” has no goal any more": "「{part}」不再有目標",
+	"“{part}” has no limit any more": "「{part}」不再有界線",
 	"Only there at times: {parts}": "{parts}只在某些時候出現",
 	"There at other times than now: {parts}": "{parts}出現的時機跟現在不同",
 	"Always there from then on: {parts}": "{parts}以後會一直在",
 	"Seen by you alone: {parts}": "{parts}只有你看得到",
 	"Seen by others too from then on: {parts}": "{parts}以後別人也看得到",
 	"Seen by others and not by you: {parts}": "{parts}別人看得到，你看不到",
+	"Seen by nobody from then on: {parts}": "{parts}以後誰都看不到",
+	"There once for each record: {parts}": "{parts}每筆紀錄各出現一次",
+	"There only once from then on: {parts}": "{parts}以後只出現一次",
 	"Days that “{part}” covers now: {count}": "「{part}」改成看 {count} 天",
 	"Going by other records or numbers than now: {parts}":
 		"{parts}看的紀錄或算法跟現在不同",
 	"There too, though the drawing does not show it: {parts}":
 		"還有{parts}，設計圖上沒畫出來",
+	"Another kind of part than now: {parts}": "{parts}換成另一種東西",
 	"In another place on the page: {parts}": "{parts}換了位置",
 	"Changed as well: {parts}": "{parts}有改動",
 	"The Space will be called “{name}”": "空間會改名叫「{name}」",
@@ -178,6 +185,10 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"Some of this does not fit its field.": "有些內容不符合欄位。",
 	"That is too long to keep.": "內容太長，存不下。",
 	"This page has just changed. Press again.": "這一頁剛換過，再按一次。",
+	"An entry was saved here from another page. Look before you save.":
+		"剛才從另一個分頁記了一筆。先看一下再存。",
+	"This was changed on another page. Look at it, then save it.":
+		"這裡的字在另一個分頁改過了。先看一下再存。",
 	"It was changed elsewhere meanwhile.": "這一筆剛才在別處改過。",
 	"It was deleted elsewhere meanwhile.": "這一筆剛才在別處刪掉了。",
 	"That did not go through. Press again.": "沒有存成，再按一次。",

@@ -12,7 +12,8 @@ export class Names {
 		private readonly say: Say,
 	) {}
 
-	#title(id: Id): string | undefined {
+	/** Its own; none for what only arranges others. */
+	title(id: Id): string | undefined {
 		const el = this.page.els[id];
 		const title = el && titleOf(el, this.pen);
 		return title === "…" ? undefined : title;
@@ -20,10 +21,10 @@ export class Names {
 	/** By its title; what only holds others by theirs. */
 	one(id: Id): string {
 		const { page, say } = this;
-		const title = this.#title(id);
+		const title = this.title(id);
 		if (title !== undefined) return title;
 		const inside = idsIn(page, page.els[id]?.children ?? []).flatMap(
-			(id) => this.#title(id) ?? [],
+			(id) => this.title(id) ?? [],
 		);
 		if (inside.length) return shortly([...new Set(inside)], say);
 		return page.els[id]?.type === "Divider"
@@ -35,7 +36,7 @@ export class Names {
 		const all = (id: Id): boolean => {
 			const { children = [] } = this.page.els[id] ?? {};
 			return (
-				this.#title(id) === undefined &&
+				this.title(id) === undefined &&
 				children.length > 0 &&
 				children.every((id) => ids.includes(id) || all(id))
 			);

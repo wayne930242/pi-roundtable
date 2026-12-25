@@ -268,12 +268,11 @@ describe("a sentence that would not be so is not told", () => {
 				when("bp_entry", visible),
 			);
 		const free = when("bp_entry", undefined);
-		expect(await hereOf(box(until(40)), "bp", [hello("bp"), free])).toEqual([
-			`There at other times than now: ${named("bp_entry")}`,
-		]);
-		expect(await hereOf(box(mine), "bp", [hello("bp"), free])).toEqual([
-			`Changed as well: ${named("bp_entry")}`,
-		]);
+		// It comes and goes with its box, as it did.
+		for (const visible of [until(40), mine])
+			expect(await hereOf(box(visible), "bp", [hello("bp"), free])).toEqual([
+				`Changed as well: ${named("bp_entry")}`,
+			]);
 	});
 
 	test("a part that only got a box around it is in the same place", async () => {
@@ -358,11 +357,10 @@ describe("what the drawing shows too little of", () => {
 		).toEqual([`The goal of ${named("sleep_week")} will be 7 h 10 min`]);
 	});
 
-	test("one that is not touched, or goes from the picture, is not told", async () => {
+	test("one that is not touched is not told", async () => {
 		const chart = (more: object) =>
 			hereOf(health, "bp", [hello("bp"), props("bp_chart", more)]);
 		expect(await chart({ title: "Lines" })).toEqual([]);
-		expect(await chart({ limit: undefined })).toEqual([]);
 	});
 
 	test("a box that repeats, or stands in other columns, is named", async () => {
@@ -392,19 +390,20 @@ describe("what the drawing shows too little of", () => {
 			def.queries.some_bp = { from: "bp", pick: "rows", limit: 20 };
 			elOf(def, "stack").repeat = { query: "some_bp" };
 		};
-		for (const [live, change] of [
-			[text2, repeated],
+		for (const [live, change, said] of [
+			[text2, repeated, "There once for each record"],
 			[
 				changed(text2, repeated),
 				(def: SpaceDef) => {
 					delete elOf(def, "stack").repeat;
 				},
+				"There only once from then on",
 			],
-			[text2, props("stack", { dir: "across" })],
+			[text2, props("stack", { dir: "across" }), "Changed as well"],
 		] as const)
-			expect((await hereOf(live, "bp", [hello("bp"), change])).join()).toBe(
-				"Changed as well: “Rules”",
-			);
+			expect(await hereOf(live, "bp", [hello("bp"), change])).toEqual([
+				`${said}: “Rules”`,
+			]);
 	});
 
 	test("a part that came out of its box, or got one of its own, is named", async () => {
@@ -426,11 +425,11 @@ describe("what the drawing shows too little of", () => {
 		]);
 		const own = boxed("bp", "box", {}, "bp_entry", "bp_high");
 		expect(await hereOf(health, "bp", [hello("bp"), own])).toEqual([
-			`Changed as well: “${[named("bp_entry"), named("bp_high")].join(", ").replace(/[“”]/g, "")}”`,
+			`Changed as well: ${named("bp_entry")}, ${named("bp_high")}`,
 		]);
 	});
 
-	test("a box is named beside a part of it, unless all in it are", async () => {
+	test("of a box without a heading each part is named that comes and goes otherwise", async () => {
 		const live = changed(
 			health,
 			boxed("bp", "box", {}, "bp_entry", "bp_high"),
@@ -445,9 +444,7 @@ describe("what the drawing shows too little of", () => {
 		).toEqual([`There at other times than now: ${entry}`]);
 		expect(
 			await hereOf(live, "bp", [hello("bp"), ...less("box", "bp_entry")]),
-		).toEqual([
-			`There at other times than now: “${`${entry}, ${high}`.replace(/[“”]/g, "")}”, ${entry}`,
-		]);
+		).toEqual([`There at other times than now: ${entry}, ${high}`]);
 		expect(
 			await hereOf(live, "bp", [
 				hello("bp"),
@@ -522,10 +519,10 @@ describe("words and names", () => {
 			);
 		const box = [hello("bp"), when("box", until(40))];
 		expect(await hereOf(live(5), "bp", box)).toEqual([
-			"Only there at times: “Part 0, Part 1, Part 2, Part 3, Part 4”",
+			"Only there at times: “Part 0”, “Part 1”, “Part 2”, “Part 3”, “Part 4”",
 		]);
 		expect(await hereOf(live(30), "bp", box)).toEqual([
-			"Only there at times: “Part 0, Part 1, Part 2, Part 3, Part 4 and 25 more”",
+			"Only there at times: “Part 0”, “Part 1”, “Part 2”, “Part 3”, “Part 4” and 25 more",
 		]);
 		const each = Array.from({ length: 7 }, (_, at) =>
 			when(`part_${at}`, until(40)),

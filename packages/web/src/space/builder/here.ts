@@ -3,6 +3,7 @@ import type { Cloth } from "../api-types.ts";
 import type { El, Id, Page, SpaceDef } from "../types.ts";
 import { actsOf } from "./acts.ts";
 import { outOfOrder, renumbered } from "./compare.ts";
+import { unsaid } from "./defaults.ts";
 import { elementsOf, same } from "./fitness.ts";
 import { Names } from "./names.ts";
 import { type Compared, OnPage } from "./on-page.ts";
@@ -21,7 +22,13 @@ const liveOf = (page: Page, base: SpaceDef | undefined): Page | undefined => {
 	const live = base?.pages.find(({ id }) => id === page.id);
 	return live && renumbered(live, page);
 };
-export function hereOf(all: Compared): string[] {
+export function hereOf(compared: Compared): string[] {
+	const { base: live } = compared;
+	const all: Compared = {
+		...compared,
+		def: unsaid(compared.def),
+		...(live && { base: { ...live, def: unsaid(live.def) } }),
+	};
 	const { def, base, show, say } = all;
 	const drawn = def.pages.find(({ id }) => id === show);
 	if (!drawn) throw new Error("the page to tell of is not there");

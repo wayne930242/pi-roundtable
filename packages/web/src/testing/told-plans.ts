@@ -1,3 +1,4 @@
+import { unsaid } from "../space/builder/defaults.ts";
 import { same } from "../space/builder/fitness.ts";
 import type { Id, SpaceDef } from "../space/types.ts";
 import {
@@ -103,8 +104,9 @@ export class Plans {
 		const without = await this.#without(drawn);
 		for (const make of ways) {
 			const alone = await this.with(drawn, { make });
-			// What is kept of the live one anyway, such as a kind left out, is no change.
-			if (alone && !same(alone.def, without?.def)) return { make, alone };
+			// What is kept of the live one anyway, such as a kind left out, is no change; nor is a default.
+			if (alone && !(without && same(unsaid(alone.def), unsaid(without.def))))
+				return { make, alone };
 		}
 		return undefined;
 	}

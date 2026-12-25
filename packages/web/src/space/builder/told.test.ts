@@ -143,8 +143,10 @@ describe("what would go live beside it", () => {
 			},
 		]);
 		expect(here).toEqual([
-			expect.stringMatching(/^Only there at times: “To read, .+”, “Word, .+”$/),
-			expect.stringMatching(/^Changed as well: “.+”$/),
+			"Only there at times: “To read”, “Book”, “Word”, “At least”, “Mood” and 2 more",
+			expect.stringMatching(
+				/^Going by other records or numbers than now: “.+”$/,
+			),
 		] as never);
 	});
 
@@ -192,7 +194,7 @@ describe("what would go live beside it", () => {
 			on: { press },
 		});
 		expect(await hereOf(health, "today", [press("ask_health", task)])).toEqual([
-			`Pressing ${named("ask_health")} starts a task for Librarian: ${task.text.replace("\n", " ").trim()}`,
+			`Pressing ${named("ask_health")} starts the task “Look” for Librarian: ${task.text.replace("\n", " ").trim()}`,
 		]);
 		for (const [act, said] of [
 			[{ do: "ask", text: "Why?" }, "Pressing “Go” asks Guide: Why?"],
@@ -252,10 +254,12 @@ describe("what would go live beside it", () => {
 			here: acts,
 		});
 		const fresh = await planOf(wholeAnswer(changed(health, go), "today"));
+		const { press: starts } = elOf(health, "ask_health").on ?? {};
+		const title = starts?.do === "task" ? starts.title : "";
 		expect(fresh.also.here).toHaveLength(6);
 		expect(fresh.also.here.slice(-2)).toEqual(acts);
 		expect(fresh.also.here[0]).toStartWith(
-			`Pressing ${named("ask_health")} starts a task for Nurse: `,
+			`Pressing ${named("ask_health")} starts the task “${title}” for Nurse: `,
 		);
 		expect(fresh.also.here[1]).toContain("“Every morning” can be paused");
 		expect(fresh.drawing.svg).not.toContain('class="old"');

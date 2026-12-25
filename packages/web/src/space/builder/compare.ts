@@ -72,67 +72,6 @@ export function outOfOrder(was: readonly Id[], now: readonly Id[]): Id[] {
 	return kept.filter((id) => !still.includes(id));
 }
 
-/** What holds others and only sets them out: a part in it stands where it stood without it. */
-const isPlain = ({ type }: El): boolean =>
-	["Stack", "Grid", "Section"].includes(type);
-
-interface Stand {
-	/** Beside what, and behind which presses, by the ids of what holds it. */
-	under: string;
-	holder: Id | undefined;
-}
-function standsOn(page: Page): { at: Map<Id, Stand>; columns: Id[][] } {
-	const at = new Map<Id, Stand>();
-	const walk = (ids: readonly Id[], under: string, holder?: Id): Id[] =>
-		ids.flatMap((id) => {
-			const el = page.els[id];
-			if (!el) return [];
-			at.set(id, { under, holder });
-			const inside = isPlain(el) ? under : `${under}/${id}`;
-			return [id, ...walk(el.children ?? [], inside, id)];
-		});
-	return { at, columns: [walk(page.main, "main"), walk(page.side, "side")] };
-}
-
-/**
- * The elements that are on both pages and stand elsewhere now: `moved`, without what only went along
- * with its box; and `boxed`, whose box is another one in the very same place.
- */
-export function movedOn(page: Page, live: Page): { moved: Id[]; boxed: Id[] } {
-	const [now, was] = [standsOn(page), standsOn(live)];
-	const turned = new Set(
-		now.columns.flatMap((ids, n) => outOfOrder(was.columns[n] ?? [], ids)),
-	);
-	const both = [...now.at].flatMap(([id, stand]) => {
-		const before = was.at.get(id);
-		return before ? [{ id, stand, before }] : [];
-	});
-	const moved = new Set(
-		both.flatMap(({ id, stand, before }) =>
-			turned.has(id) || stand.under !== before.under ? id : [],
-		),
-	);
-	const along = ({ id, stand, before }: (typeof both)[number]) =>
-		moved.has(id) &&
-		stand.holder !== undefined &&
-		stand.holder === before.holder &&
-		moved.has(stand.holder);
-	return {
-		moved: both.flatMap((one) =>
-			moved.has(one.id) && !along(one) ? one.id : [],
-		),
-		// A box that is new, or gone, is told of itself.
-		boxed: both.flatMap(({ id, stand: { holder }, before }) =>
-			!moved.has(id) &&
-			holder !== before.holder &&
-			(!holder || was.at.has(holder)) &&
-			(!before.holder || now.at.has(before.holder))
-				? id
-				: [],
-		),
-	};
-}
-
 /** The page without an element and what is in it. */
 export function without(page: Page, id: Id): Page {
 	const left = (ids: readonly Id[]) => ids.filter((one) => one !== id);
@@ -179,9 +118,9 @@ export function renumbered(live: Page, page: Page): Page {
 	};
 }
 
-/** The queries that an element goes by, each at the place where it names it. */
+/** The queries whose answers a part shows or hands on, each at the place where it names it. */
 export function readsOf(
-	{ type, props, repeat, visible, on }: El,
+	{ type, props, on }: El,
 	{ queries }: Pick<SpaceDef, "queries">,
 ): Map<string, Id> {
 	const reads = new Map<string, Id>();
@@ -197,7 +136,6 @@ export function readsOf(
 			for (const [n, id] of (value as Id[]).entries())
 				add(["props", key, n], id);
 	}
-	add(["repeat", "query"], repeat?.query);
 	const press = on?.press;
 	if (press?.do === "task")
 		for (const [n, id] of press.reads.entries())
@@ -211,7 +149,7 @@ export function readsOf(
 		} else if (isHeld(value))
 			for (const key of Object.keys(value)) walk(value[key], [...at, key]);
 	};
-	walk({ props, visible }, []);
+	walk({ props }, []);
 	return reads;
 }
 
