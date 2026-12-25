@@ -86,6 +86,12 @@ export async function spaceHost({
 		mkdirSync(join(assetDir, "check"), { recursive: true });
 		writeFileSync(join(assetDir, "check", "run.mjs"), "");
 		writeFileSync(join(assetDir, "index.html"), "<html>app</html>");
+		if (spaces?.guests) {
+			const guest = join(dataDir, "dist-guest");
+			mkdirSync(join(guest, "assets"), { recursive: true });
+			writeFileSync(join(guest, "index.html"), "<html>shared spaces</html>");
+			writeFileSync(join(guest, "assets", "entry.js"), "'guest page';");
+		}
 	}
 	// testHost has one real listener. Capture the separate guest handler in memory.
 	let guestRoute: HttpRoute | undefined;
