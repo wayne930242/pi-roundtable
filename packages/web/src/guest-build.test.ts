@@ -54,7 +54,7 @@ test("the published guest page ships alone, with only its own words and no owner
 		const all = files.map(text).join("\n");
 		expect(
 			all.match(
-				/.{0,45}(?:rooms|approval|coordinator|\/talk|\/plans|\/press|\/shares|\.serviceWorker|WebSocket).{0,45}/gi,
+				/.{0,45}(?:rooms|approval|coordinator|a knight|the Helper|\/talk|\/plans|\/press|\/shares|\.serviceWorker|WebSocket).{0,45}/gi,
 			),
 		).toBeNull();
 		const allowed = new Set(Object.values(guestMessages));
