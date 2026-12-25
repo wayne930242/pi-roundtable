@@ -134,4 +134,26 @@ describeDb("the page's talk with a real Builder", () => {
 			false,
 		);
 	}, 40_000);
+
+	test("“try again” on a page that has not heard of the drawing does not build it", async () => {
+		const other = new SpacesBook({ owner });
+		const [here, there] = [book.talks.of(null), other.talks.of(null)];
+		await here.load();
+		await there.load();
+		here.write("Keep my blood pressure");
+		await here.send();
+		for (let n = 0; n < 3; n++) (await host.model.next()).answer("nonsense");
+		const failed = await until(here, "failed");
+		await until(there, "failed");
+		await there.press(failed.id, "build");
+		(await host.model.next()).answer(JSON.stringify(answerFor(starter)));
+		await until(there, "open");
+		expect(last(here)).toMatchObject({ state: "failed" });
+		await here.press(failed.id, "build");
+		expect(last(here)).toMatchObject({ state: "open", id: failed.id });
+		expect(here.note?.text).toContain("Look again");
+		await here.press(failed.id, "build");
+		await until(here, "live");
+		other.close();
+	}, 40_000);
 });

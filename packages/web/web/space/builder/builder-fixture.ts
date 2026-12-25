@@ -4,6 +4,7 @@ import type {
 	BuilderRefusalCode,
 	BuildStep,
 	PlanFault,
+	PlanSeen,
 	PlanTurn,
 	SpaceVersion,
 	TalkAsk,
@@ -112,6 +113,9 @@ export function builderServer(
 		receipts.set(id, () => answer);
 		return Response.json(answer);
 	};
+	/** The plan is what stood on the page that was pressed or spoken at. */
+	const isAs = (turn: PlanTurn, { state, mark }: Partial<PlanSeen>) =>
+		turn.state === state && turn.mark === mark;
 	const atWork = (space: string) =>
 		rows(space).some(
 			(turn) =>
@@ -156,7 +160,11 @@ export function builderServer(
 					turn.id !== id &&
 					["open", "failed", "stopped"].includes(turn.state)
 				) {
-					const { drawing: _drawing, ...old } = put(turn.id, {
+					const {
+						drawing: _drawing,
+						mark: _mark,
+						...old
+					} = put(turn.id, {
 						state: "replaced",
 					});
 					const [turns, at] = place(turn.id);
@@ -167,6 +175,7 @@ export function builderServer(
 				may: "build",
 				will: "There will be a page for your walks.",
 				did: "Has a page for walks now",
+				mark: `drawing ${++made}`,
 				drawing: {
 					svg: SVG,
 					width: 340,
@@ -264,6 +273,10 @@ export function builderServer(
 			}
 			return once(body, () => {
 				if (atWork(space)) return refuse("busy");
+				const last = rows(space).findLast((turn) => turn.kind === "plan");
+				const saw = body.saw as TalkAsk["saw"];
+				if (last?.id !== saw?.plan || (last && saw && !isAs(last, saw)))
+					return refuse("changed");
 				const turn = b.ask(String(body.text), space);
 				return { me: rows(space).at(-2), turn };
 			});
@@ -279,7 +292,8 @@ export function builderServer(
 			const turn = turns[at] as PlanTurn;
 			if (method === "GET") return Response.json(turn);
 			return once(body, () => {
-				if (turn.kind !== "plan" || turn.may !== act) return refuse("changed");
+				if (turn.kind !== "plan" || !isAs(turn, body) || turn.may !== act)
+					return refuse("changed");
 				if (act === "stop")
 					return put(turn.id, { state: "stopped", may: "build" });
 				if (atWork(space)) return refuse("busy");
