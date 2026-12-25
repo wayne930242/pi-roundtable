@@ -68,6 +68,19 @@ export async function guestFixture(port: number): Promise<never> {
 	const html = await files.get("/index.html")?.text();
 	if (!html) throw new Error("No guest page");
 	const pages = new Map<number, ReturnType<typeof samples>>();
+	// The owner controls are served only by the fixture and never built into dist-guest.
+	let owner: Promise<Blob> | undefined;
+	async function ownerScript() {
+		const result = await Bun.build({
+			entrypoints: [join(import.meta.dir, "../web/guest/owner-fixture.tsx")],
+			target: "browser",
+			minify: true,
+			define: { "process.env.NODE_ENV": '"production"' },
+		});
+		const main = result.outputs.find((out) => out.path.endsWith(".js"));
+		if (!main) throw new Error("No owner fixture");
+		return main;
+	}
 	const server = Bun.serve({
 		port,
 		hostname: "127.0.0.1",
@@ -80,7 +93,18 @@ export async function guestFixture(port: number): Promise<never> {
 					: URL.parse(request.headers.get("referer") ?? "")
 				)?.searchParams.get("state") ?? 58,
 			);
+			if (path === "/owner-fixture.js") {
+				owner ??= ownerScript();
+				return new Response(await owner, {
+					headers: { "content-type": "text/javascript" },
+				});
+			}
 			if (path === "/") {
+				if (state >= 49 && state <= 57)
+					return new Response(
+						html.replace(/\/assets\/main-[^"']+\.js/, "/owner-fixture.js"),
+						{ headers: { "content-type": "text/html;charset=utf-8" } },
+					);
 				const gate = gates[state - 58];
 				if (gate)
 					return guestPage(
