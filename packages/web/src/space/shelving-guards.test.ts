@@ -3,9 +3,10 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { ScheduleStore } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
 import { until } from "../testing/app-fixture.ts";
+import { ofType } from "../testing/e-host.ts";
 import { personOf } from "../testing/shared-space.ts";
 import { shelfOf } from "../testing/shelf-host.ts";
-import { type SpaceHost, spaceHost } from "../testing/space-host.ts";
+import { pressing, type SpaceHost, spaceHost } from "../testing/space-host.ts";
 import { SWEEP } from "./limits.ts";
 import type { SpaceShelved } from "./share-types.ts";
 
@@ -130,6 +131,104 @@ describeDb("what guards an archive and its undo", () => {
 				paused: [],
 				going: ["Stubborn look"],
 			});
+	});
+
+	test("a schedule paused by hand in the very moment of the undo stands still", async () => {
+		const id = await shelf.scheduled("Steady look");
+		const space = await shelf.showing(id);
+		const act = shelf.once();
+		await shelf.archive(space, act);
+		// The undo has found it as the archive left it, and is about to let it go on.
+		shelf.store.update = async (room, one, change) => {
+			for (const paused of [false, true])
+				await update.call(shelf.store, room, one, { paused });
+			return update.call(shelf.store, room, one, change);
+		};
+		expect((await shelf.restore(space, act.requestId)).paused).toEqual([
+			"Steady look",
+		]);
+		expect(await shelf.paused(id)).toBe(true);
+	});
+
+	test("a schedule that a press resumes after the archive has paused it, and before that is noted, is paused again", async () => {
+		const id = await shelf.scheduled("Late press");
+		const space = await shelf.showing(id);
+		const [resuming, pausing] = [
+			Promise.withResolvers<void>(),
+			Promise.withResolvers<void>(),
+		];
+		const [asked, paused] = [
+			Promise.withResolvers<void>(),
+			Promise.withResolvers<void>(),
+		];
+		shelf.store.update = async (room, one, change) => {
+			if (change.pausedFor === undefined) {
+				asked.resolve();
+				await resuming.promise;
+				return update.call(shelf.store, room, one, change);
+			}
+			const after = await update.call(shelf.store, room, one, change);
+			paused.resolve();
+			await pausing.promise;
+			return after;
+		};
+		const pressed = host.press(space, pressing("recovery", { act: "resume" }));
+		await asked.promise;
+		const archived = shelf.archive(space);
+		await paused.promise;
+		resuming.resolve();
+		// The press is noted, and waits for the archive to be done with the schedules.
+		await until(async () => {
+			const [{ stopped }] =
+				await host.sql`SELECT stopped FROM web_spaces WHERE id = ${space}`;
+			return stopped.schedules[0]?.anew || undefined;
+		});
+		pausing.resolve();
+		await Promise.all([archived, pressed]);
+		expect(await shelf.paused(id)).toBe(true);
+	});
+
+	test("an archive whose schedules fail keeps the next one from nothing", async () => {
+		const [bad, good] = [
+			await shelf.scheduled(),
+			await shelf.scheduled("Good"),
+		];
+		const [first, second] = [
+			await shelf.showing(bad),
+			await shelf.showing(good),
+		];
+		const reached = Promise.withResolvers<void>();
+		const go = Promise.withResolvers<void>();
+		shelf.store.update = async () => {
+			shelf.store.update = update;
+			reached.resolve();
+			await go.promise;
+			return failing();
+		};
+		const fails = ask(first, "archive", shelf.once());
+		await reached.promise;
+		const waits = ask(second, "archive", shelf.once());
+		// It is off the shelf, and its schedules wait for those of the first one.
+		await until(async () => (await archivedAt(second)) ?? undefined);
+		await Bun.sleep(50);
+		go.resolve();
+		expect((await fails).status).toBe(500);
+		expect(await (await waits).json()).toMatchObject({ paused: ["Good"] });
+		expect(await shelf.paused(good)).toBe(true);
+	});
+
+	test("his open pages hear of an archive at once, and once more when its schedules stand still", async () => {
+		const id = await shelf.scheduled();
+		const space = await shelf.showing(id);
+		const page = await host.page();
+		const held = holds();
+		const archived = ask(space, "archive", shelf.once());
+		await held.reached;
+		expect(await page.take(ofType("spaces"))).toMatchObject({ ids: [space] });
+		expect(await page.sees(ofType("spaces"), 150)).toBe(false);
+		held.go();
+		expect((await archived).status).toBe(200);
+		expect(await page.take(ofType("spaces"))).toMatchObject({ ids: [space] });
 	});
 
 	test("nothing is shared, put away or brought back by a login that ends while it waits", async () => {

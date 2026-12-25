@@ -1,5 +1,5 @@
 // An archive that fell over half way: who finishes it, and what is told until then.
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import type { ScheduleStore } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
 import { until } from "../testing/app-fixture.ts";
@@ -7,6 +7,9 @@ import { ofType } from "../testing/e-host.ts";
 import { shelfOf } from "../testing/shelf-host.ts";
 import { type SpaceHost, spaceHost } from "../testing/space-host.ts";
 import { SWEEP } from "./limits.ts";
+import { Shelving } from "./shelving.ts";
+
+const ROOM = "app:agent.health";
 
 describeDb("a half-done archive", () => {
 	const real = { ...SWEEP };
@@ -110,34 +113,29 @@ describeDb("a half-done archive", () => {
 		]);
 	});
 
-	test("a store that keeps no word of what a pause was for leaves one in doubt standing still, and that is told", async () => {
-		const older = () => {
-			shelf.store.update = (room, id, { pausedFor: _, ...change }) =>
-				update.call(shelf.store, room, id, change);
+	test("a store that keeps no word of what a pause was for leaves every one in doubt standing still, and that is told", async () => {
+		const id = await shelf.scheduled("Plain");
+		// Its next time is the one a resume gives it again, so that alone tells of no change.
+		await update.call(shelf.store, ROOM, id, { paused: true });
+		await update.call(shelf.store, ROOM, id, { paused: false });
+		shelf.store.update = (room, id, { pausedFor: _, ...change }) =>
+			update.call(shelf.store, room, id, change);
+		const byHand = async () => {
+			await shelf.store.update(ROOM, id, { paused: false });
+			await shelf.store.update(ROOM, id, { paused: true });
 		};
-		const plain = await shelf.scheduled("Plain");
-		const doubt = await shelf.scheduled("Doubt");
-		older();
-		const [first, second] = [
-			await shelf.showing(plain),
-			await shelf.showing(doubt),
-		];
-		const [one, two] = [shelf.once(), shelf.once()];
-		await shelf.archive(first, one);
-		expect((await shelf.restore(first, one.requestId)).paused).toEqual([]);
-		expect(await shelf.paused(plain)).toBe(false);
-
-		shelf.store.update = async (room, id, { pausedFor: _, ...change }) => {
-			await update.call(shelf.store, room, id, change);
-			throw new Error("the store fell over");
-		};
-		expect((await archive(second, two)).status).toBe(500);
-		older();
-		expect((await shelf.archive(second, two)).paused).toEqual(["Doubt"]);
-		expect((await shelf.restore(second, two.requestId)).paused).toEqual([
-			"Doubt",
-		]);
-		expect(await shelf.paused(doubt)).toBe(true);
+		for (const meanwhile of [async () => undefined, byHand]) {
+			const space = await shelf.showing(id);
+			const act = shelf.once();
+			await shelf.archive(space, act);
+			await meanwhile();
+			expect((await shelf.restore(space, act.requestId)).paused).toEqual([
+				"Plain",
+			]);
+			expect(await shelf.paused(id)).toBe(true);
+			await shelf.store.update(ROOM, id, { paused: false });
+			await shelf.archive(space);
+		}
 	});
 });
 
@@ -174,5 +172,26 @@ describeDb("a host that looks for half-done archives", () => {
 		await until(async () => ((await shelf.paused(id)) ? true : undefined));
 		await fails("restore", { ...shelf.once(), undo: act.requestId });
 		await until(async () => ((await shelf.paused(id)) ? undefined : true));
+	});
+
+	test("looks once at a time, however long one look takes", async () => {
+		const reached = Promise.withResolvers<void>();
+		const go = Promise.withResolvers<void>();
+		const look = spyOn(Shelving.prototype, "finishAll").mockImplementation(
+			() => {
+				reached.resolve();
+				return go.promise;
+			},
+		);
+		try {
+			await reached.promise;
+			await Bun.sleep(6 * SWEEP.ms);
+			expect(look).toHaveBeenCalledTimes(1);
+			go.resolve();
+			await until(async () => look.mock.calls.length > 1 || undefined);
+		} finally {
+			go.resolve();
+			look.mockRestore();
+		}
 	});
 });
