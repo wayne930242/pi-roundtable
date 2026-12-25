@@ -60,6 +60,10 @@ describeDb("the owner's guest list", () => {
 		expect(first.id).toStartWith("guest:");
 		expect(first.sees).toBeUndefined();
 		expect(first.guest.state).toBe("waiting");
+		expect(first.guest).toMatchObject({
+			spaces: ["Book"],
+			cloths: [(await host.view(id)).cloth],
+		});
 		expect(first.guest.link).toBe(
 			"https://shared.example.test/?openExternalBrowser=1",
 		);
