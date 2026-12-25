@@ -91,6 +91,103 @@ test("a part ending after six height requests still holds the next press", async
 		clock.mockRestore();
 	}
 });
+for (const [name, sequence] of [
+	[
+		"error before the final end",
+		[
+			[0, "height"],
+			[510, "height"],
+			[510, "height"],
+			[510, "height"],
+			[510, "height"],
+			[510, "error"],
+			[510, "end"],
+		],
+	],
+	[
+		"overlapping layout holds",
+		[
+			[0, "layout"],
+			[1, "layout"],
+			[200, "layout"],
+			[499, "layout"],
+			[500, "layout"],
+			[600, "layout"],
+		],
+	],
+	[
+		"layout and faults do not freeze heights",
+		[
+			[0, "layout"],
+			[500, "layout"],
+			[510, "layout"],
+			[600, "layout"],
+			[510, "error"],
+			[510, "height"],
+			[0, "layout"],
+			[50, "end"],
+		],
+	],
+	[
+		"only admitted heights move",
+		[
+			[0, "height"],
+			[500, "height"],
+			[500, "height"],
+			[500, "height"],
+			[500, "height"],
+			[500, "frozen"],
+			[600, "frozen"],
+			[0, "layout"],
+			[480, "end"],
+		],
+	],
+] as const)
+	test(`each move holds the next 500 ms: ${name}`, async () => {
+		await start();
+		const box = document.querySelector(".space-custom")!;
+		let at = Math.ceil(performance.now());
+		const clock = spyOn(performance, "now").mockImplementation(() => at);
+		try {
+			let height = 200;
+			for (const [gap, cause] of sequence) {
+				at += gap;
+				const before = f.height();
+				if (cause === "layout") partMoved(box);
+				else if (cause === "end") await f.end("stuck");
+				else if (cause === "error")
+					await f.page.act(() => f.last().options.onError?.("error", 3));
+				else {
+					await resize(++height);
+					if (cause === "frozen") {
+						expect(f.height()).toBe(before);
+						continue;
+					}
+					expect(f.height()).toContain(`${height}px`);
+				}
+				const blocked = (ms: number) => {
+					at += ms;
+					const down = new PointerEvent("pointerdown", {
+						bubbles: true,
+						cancelable: true,
+						detail: 1,
+					});
+					f.button("After").dispatchEvent(down);
+					at -= ms;
+					return down.defaultPrevented;
+				};
+				expect([cause, blocked(0), blocked(499), blocked(500)]).toEqual([
+					cause,
+					true,
+					true,
+					false,
+				]);
+			}
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
 test("the window moving for three seconds does not spend the height budget", async () => {
 	await start();
 	const box = document.querySelector(".space-custom")!;
