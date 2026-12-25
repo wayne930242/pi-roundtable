@@ -1,10 +1,10 @@
 import type { SpaceCard, SpacesView } from "../../src/api-types.ts";
 import type { GuestMe, GuestSignedOut } from "../../src/guests/api-types.ts";
 import { ApiFailure } from "../lib/api-failure.ts";
-import { keyOf, keysOf, local, SPACES } from "../lib/pocket-device.ts";
 import { signal } from "../lib/signal.ts";
-import { Device } from "../space/device.ts";
+import type { Device } from "../space/device.ts";
 import { OpenSpace } from "../space/open-space.ts";
+import { discard, openDevice, remaining } from "./drafts.ts";
 
 export type RequestPage = (
 	path: string,
@@ -27,6 +27,8 @@ export class Visit {
 	cards?: SpaceCard[];
 	space?: OpenSpace;
 	endedBy?: string;
+	unsaved = "";
+	#discarding = false;
 	expired = false;
 	away = false;
 	stopped = false;
@@ -45,7 +47,10 @@ export class Visit {
 		this.revision++;
 		this.#signal.emit();
 	}
-	#drop() {
+	#drop(clear = false) {
+		this.#device?.close();
+		if (clear && this.me) discard(this.me.id);
+		this.#discarding = false;
 		this.#generation++;
 		this.#session.abort();
 		this.#session = new AbortController();
@@ -77,14 +82,15 @@ export class Visit {
 			const code = (answer as GuestSignedOut | undefined)?.code;
 			if (code === "ended") {
 				this.endedBy = me?.ownerName ?? "";
-				this.#drop();
+				this.unsaved = remaining(this.#open.values(), this.#device);
+				this.#drop(true);
 				mark();
 			} else if (code === "expired" && me) {
 				this.#identifying = false;
 				this.expired = true;
 				this.away = false;
 			} else if (path === "/api/me" && !this.expired) {
-				this.#drop();
+				this.#drop(this.#discarding);
 				this.left = true;
 				mark();
 			} else if (!this.expired) {
@@ -126,7 +132,7 @@ export class Visit {
 			}
 			this.#identifying = false;
 			this.me = me;
-			this.#device = new Device(me.id);
+			this.#device = openDevice(me.id);
 			this.#emit();
 			await this.#shelf();
 		} catch {
@@ -229,19 +235,7 @@ export class Visit {
 		this.#emit();
 	}
 	preview() {
-		for (const space of this.#open.values())
-			for (const key of space.held()) {
-				const [, part, el] = key.split("/");
-				if (part !== "words" || !el) continue;
-				const words = space.words(el);
-				for (const id of words.kinds()) {
-					const text = Object.values(words.typed(id))
-						.filter(Boolean)
-						.join(" / ");
-					if (text) return `${space.kind(id)?.name ?? ""} ${text}`;
-				}
-			}
-		return undefined;
+		return remaining(this.#open.values(), this.#device, true);
 	}
 	hasWords() {
 		return (
@@ -252,17 +246,12 @@ export class Visit {
 	async logout() {
 		const me = this.me;
 		if (!me) return;
+		this.#discarding = true;
 		await this.#read("/auth/logout", "POST");
 		if (me !== this.me) return;
-		const storage = local();
-		this.#drop();
+		this.#drop(true);
 		this.left = true;
 		mark();
-		if (storage) {
-			const prefix = keyOf(me.id, "", SPACES);
-			for (const key of keysOf(storage))
-				if (key.startsWith(prefix)) storage.removeItem(key);
-		}
 		this.#emit();
 	}
 	watch() {

@@ -130,6 +130,22 @@
 	flex: none;
 	width: 196px;
 }
+.guest-ended section {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.guest-unsaved {
+	margin-block: 16px;
+}
+.guest-unsaved p + p,
+.guest-account p:first-child {
+	white-space: pre-wrap;
+	user-select: text;
+	color: var(--text);
+}
+.guest-unsaved button {
+	min-height: 44px;
+}
 #guest .guest-ended h1 {
 	font-size: 1.6875rem;
 	line-height: 1.35;

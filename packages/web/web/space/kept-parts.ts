@@ -9,6 +9,14 @@ interface Kept {
 	beside?: string[];
 }
 
+/** Text still on the device, including copies outside the open Space. */
+export function unreadPartText(device: Device, name: string): string[] {
+	const copies = device.read(name, true) as (Kept | null)[];
+	return copies.flatMap((copy) =>
+		copy ? [copy.text, ...(copy.beside ?? [])].filter(Boolean) : [],
+	);
+}
+
 /** Device copies use a colon to separate two tabs. A legacy id alone matches no reading. */
 export function draftKey(def: SpaceDef | undefined, id: Id): string {
 	const part = def?.pages.find((page) => page.els[id]?.type === "Custom")?.els[
@@ -79,6 +87,12 @@ export class KeptParts {
 			return isThere(el) || !text
 				? others
 				: [{ key: el, text, letGo: () => this.keep(el, "") }, ...others];
+		});
+	}
+	texts(): string[] {
+		return this.#els().flatMap((el) => {
+			const { text, beside = [] } = this.#of(el);
+			return [text, ...beside].filter(Boolean);
 		});
 	}
 	held(): string[] {
