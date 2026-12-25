@@ -137,6 +137,15 @@ test("partial ranges say so until the next update, with or without a refresh con
 	}
 });
 
+test("a passed-over day is unavailable, not a day promised to arrive", async () => {
+	await open(pageOf({ chart }));
+	await watch({ incomplete: true });
+	expect(f.text()).toContain("some older days are unavailable");
+	expect(f.text()).not.toContain("older days are still coming");
+	await watch({});
+	expect(f.find(".space-copy")).toBeNull();
+});
+
 test("numbers of a source that cannot be reached say so in their place, once on a page", async () => {
 	await open(pageOf({ bp, nums: numbers(), chart }));
 	expect(saying()).toEqual([]);

@@ -21,6 +21,7 @@ export const systemClock: SourceClock = {
 interface Pending {
 	chosen: Map<string, number>;
 	cancel?: () => void;
+	after?: string;
 }
 const keyOf = ({ team, owner }: Scope, id: Id) =>
 	JSON.stringify([team, owner, id]);
@@ -52,7 +53,10 @@ export class SourceFills {
 			chosen: new Map<string, number>(),
 		};
 		const at = JSON.stringify([range.space, range.version]);
-		fill.chosen.set(at, Math.max(days, fill.chosen.get(at) ?? 0));
+		if (days > (fill.chosen.get(at) ?? 0)) {
+			fill.chosen = new Map(fill.chosen);
+			fill.chosen.set(at, days);
+		}
 		this.#pending.set(key, fill);
 	}
 
@@ -73,16 +77,20 @@ export class SourceFills {
 
 	pause(whose: Scope, id: Id, after: string) {
 		const key = keyOf(whose, id);
-		const fill: Pending = this.#pending.get(key) ?? { chosen: new Map() };
-		if (this.#stopped || fill.cancel) return;
+		const prior = this.#pending.get(key);
+		if (this.#stopped || prior?.after === after || prior?.after === "open")
+			return;
+		prior?.cancel?.();
+		const fill: Pending = { chosen: prior?.chosen ?? new Map(), after };
 		this.#pending.set(key, fill);
 		fill.cancel = this.clock.later(PAUSE_MS, async () => {
 			const tick = async () => {
+				const chosen = fill.chosen;
 				const days = await neededDays(
 					this.host.database,
 					whose,
 					id,
-					fill.chosen,
+					chosen,
 					this.host.logger,
 				);
 				if (this.#pending.get(key) !== fill) return;
@@ -91,7 +99,8 @@ export class SourceFills {
 					: undefined;
 				if (this.#pending.get(key) !== fill || result === "taken") return;
 				this.end(whose, id);
-				if (result === "busy") {
+				// A range chosen while we checked the old one still needs a turn.
+				if (result === "busy" || chosen !== fill.chosen) {
 					this.#pending.set(key, { chosen: fill.chosen });
 					this.pause(whose, id, after);
 				}

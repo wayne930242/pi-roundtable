@@ -11,14 +11,14 @@ import type {
 	SpaceDef,
 } from "../../../src/space/types.ts";
 import { useSpace } from "../space-context.ts";
-import { CopyLine, filling } from "./source-copy.tsx";
+import { CopyLine, partial } from "./source-copy.tsx";
 
 /** Reports failed or incomplete reads below a part if no control on the page does. */
 export function FailedCopies({ el }: { el: Id }) {
 	const space = useSpace();
 	const { owner, page, sources, view } = space;
 	const incomplete = Object.keys(sources).filter(
-		(id) => (sources[id]?.failed && !sources[id].busy) || filling(space, id),
+		(id) => (sources[id]?.failed && !sources[id].busy) || partial(space, id),
 	);
 	if (!view || !page || !incomplete.length) return null;
 	const told = toldAt(view.def, page, owner);
