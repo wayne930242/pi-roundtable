@@ -112,16 +112,17 @@ export const DRAW: { readonly [T in PartType]: Draw<T> } = {
 			rect(x + w - 25, y + 9, 22, 12, "gold", 6),
 		h: 30,
 	}),
-	// Its title and its height are certain; what is dashed is only what it will roughly look like.
+	// Fit the dashed box to the square sketch. Without one, show the part's actual proportions.
 	Custom(el, pen, x, y, w) {
 		const { title, height } = el.props;
-		const h = Math.max(height * SCALE, 55);
+		const shapes = pen.outline(el);
+		const h = shapes.length ? w - 4 : Math.max(height * SCALE, 55);
 		return {
 			svg:
 				box(x, y, w, h + 35) +
 				small(x + 3, y + 18, title, w - 6, "b") +
 				rect(x + 2, y + 27, w - 4, h, "rough", 6) +
-				outlined(pen.outline(el), x + 6, y + 31, w - 12, h - 8),
+				outlined(shapes, x + 6, y + 31, w - 12, h - 8),
 			h: h + 35,
 		};
 	},

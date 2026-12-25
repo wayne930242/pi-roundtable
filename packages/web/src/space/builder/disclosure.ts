@@ -63,16 +63,19 @@ function fieldsOf(
 	old: Kind | undefined,
 	ids: Id[],
 	say: Say,
+	omit?: string,
 ) {
 	if (!kind) return "";
 	return listed(
-		[...new Set(ids)].map((id) =>
-			renamed(
-				old?.fields.find((f) => f.id === id)?.name,
-				kind.fields.find((f) => f.id === id)?.name ?? id,
-				say,
-			),
-		),
+		[...new Set(ids)]
+			.map((id) =>
+				renamed(
+					old?.fields.find((f) => f.id === id)?.name,
+					kind.fields.find((f) => f.id === id)?.name ?? id,
+					say,
+				),
+			)
+			.filter((label) => label !== omit),
 		say,
 	);
 }
@@ -127,12 +130,13 @@ export function readings(
 	mode: "shared" | "part" | "removed" | "new" = "shared",
 ): string[] {
 	const name = (from: Id) => origin(def, from, sources, say, live);
-	const fields = (from: Id, ids: Id[]) =>
+	const fields = (from: Id, ids: Id[], omit?: string) =>
 		fieldsOf(
 			def.kinds.find((k) => k.id === from),
 			live?.kinds.find((k) => k.id === from),
 			ids,
 			say,
+			omit,
 		);
 	if (mode === "new") {
 		const kinds = now.flatMap(({ query: q }) =>
@@ -167,7 +171,8 @@ export function readings(
 		if (!added.length) continue;
 		const group = lines.get(q.from) ?? { ids: [], details: new Set<string>() };
 		group.ids.push(...added.flatMap(([, ids]) => ids));
-		const parts = [measure(q, say)];
+		const parts =
+			mode !== "shared" && q.pick === "last" ? [] : [measure(q, say)];
 		if (mode === "shared" && !covering.length) parts.push(span(q, prior, say));
 		const by = (one: Query) => {
 			const filters = [...(one.all ?? []), ...(one.any ?? [])].map((c) => c.f);
@@ -209,7 +214,11 @@ export function readings(
 	}
 	return [...lines].map(([from, group]) => {
 		const record = name(from);
-		const labels = fields(from, group.ids);
+		const labels = fields(
+			from,
+			group.ids,
+			mode === "shared" ? undefined : record,
+		);
 		const heading = labels
 			? fill(say("{record} ({fields})"), { record, fields: labels })
 			: record;
