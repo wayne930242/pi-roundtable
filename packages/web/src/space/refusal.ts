@@ -18,6 +18,7 @@ const SAID: Record<
 	stale: [409, "This record has changed."],
 	reused: [409, "That request ID has already done something else."],
 	full: [409, "This Space holds as many records as it can."],
+	enough: [409, "That is as many entries as he can add in a day."],
 	archived: [409, "This Space is archived."],
 	gone: [409, "What this part names is not there any more."],
 	running: [409, "It is running already."],

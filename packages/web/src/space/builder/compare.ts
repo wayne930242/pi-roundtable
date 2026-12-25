@@ -72,6 +72,18 @@ export function outOfOrder(was: readonly Id[], now: readonly Id[]): Id[] {
 	return kept.filter((id) => !still.includes(id));
 }
 
+/** What an element is beside its place, its conditions, its rows and its press, which have words of their own. */
+export function restOf({
+	children: _c,
+	visible: _v,
+	repeat: _r,
+	on,
+	...el
+}: El): object {
+	const { press: _p, ...others } = on ?? {};
+	return { ...el, ...(Object.keys(others).length && { on: others }) };
+}
+
 /** The page without an element and what is in it. */
 export function without(page: Page, id: Id): Page {
 	const left = (ids: readonly Id[]) => ids.filter((one) => one !== id);
@@ -89,13 +101,16 @@ export function without(page: Page, id: Id): Page {
 }
 
 /** The live page with the ids that the new one gives to the very same parts. */
-export function renumbered(live: Page, page: Page): Page {
+export function renumbered(
+	live: Page,
+	page: Page,
+	now = new Map<Id, Id>(),
+): Page {
 	const gone = Object.keys(live.els).filter(
 		(id) => !Object.hasOwn(page.els, id),
 	);
 	if (!gone.length) return live;
 	const alone = ({ children, ...el }: El) => ({ el, holds: !!children });
-	const now = new Map<Id, Id>();
 	for (const [id, el] of Object.entries(page.els)) {
 		if (Object.hasOwn(live.els, id)) continue;
 		const was = gone.find(

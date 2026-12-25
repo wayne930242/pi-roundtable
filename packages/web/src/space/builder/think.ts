@@ -3,15 +3,16 @@ import { type ConsolePresentation, message } from "../../features.ts";
 import type { SpaceAccess } from "../access.ts";
 import type { Cloth } from "../api-types.ts";
 import type { Definitions } from "../definitions.ts";
-import { placed } from "../parts.ts";
+import { entryKinds } from "../parts.ts";
 import { readKinds } from "../rules/kinds.ts";
 import { Reader } from "../rules/reader.ts";
-import { sampleState } from "../sample.ts";
+import { sharedView } from "../shared-view.ts";
 import type { Id, SpaceDef } from "../types.ts";
 import { askModel, type ModelHost } from "./ask-model.ts";
 import { asLive, changesOf } from "./changes.ts";
 import { comparedWith } from "./disclosure.ts";
 import { draw } from "./draw.ts";
+import { drawingState } from "./draw-samples.ts";
 import { fitting, runQueries } from "./fitness.ts";
 import { hereOf } from "./here.ts";
 import { instructionsFor } from "./instructions.ts";
@@ -100,7 +101,7 @@ export async function think(
 		const answer = await askModel(
 			{
 				system: instructionsFor(asked.world.checker === true),
-				text: messageOf(asked, retry),
+				text: messageOf(asked, retry, host.presentation),
 			},
 			host,
 		);
@@ -191,9 +192,7 @@ function planned(
 ): Planned {
 	const { name = base?.name ?? "", cloth = base?.cloth ?? CLOTH } = named;
 	const say = (words: string) => message(presentation, words);
-	const state = sampleState(bothIn(def, base?.def), {
-		sources: world.sources,
-	});
+	const state = drawingState(bothIn(def, base?.def), world);
 	const { fresh, ...drawing } = draw({
 		name,
 		def,
@@ -205,7 +204,7 @@ function planned(
 		state,
 		say,
 	});
-	const page = def.pages.find(({ id }) => id === show);
+	const page = sharedView(def).def.pages.find(({ id }) => id === show);
 	const disclosure =
 		base && comparedWith(base.def, world, say, presentation?.locale)(def);
 	return {
@@ -236,7 +235,7 @@ function planned(
 				say,
 			}),
 		},
-		entry: !!page && placed(page).some(({ type }) => type === "Entry"),
+		entry: !!page && entryKinds(page).length > 0,
 		from: base?.from ?? null,
 	};
 }

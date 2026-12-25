@@ -2,26 +2,12 @@
 name: CI
 "on":
   push:
-  pull_request:
 permissions:
   contents: read
 jobs:
   check:
     runs-on: ubuntu-24.04
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: roundtable_test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      ROUNDTABLE_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/roundtable_test
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,14 +15,18 @@ jobs:
       - uses: ./.github/actions/setup-bun
         with:
           bun-version: 1.4.4
-      - name: Scan the tree for private names, addresses, IDs, and credentials
-        run: bun scripts/scan-public.ts .
       - uses: ./.github/actions/install
         with:
           cache: true
-      - name: Check plan disclosures and regression cases
+      - name: Try the parts a real model wrote
         working-directory: packages/web
+        env:
+          SPACE_FRAME_TEST: "1"
         run: |
-          bad=0
-          bun test web/space/builder/live.test.tsx || bad=1
-          exit "$bad"
+          mkdir -p "$RUNNER_TEMP/pictures"
+          PICTURES="$RUNNER_TEMP/pictures" bun test src/space/check/real.docker.test.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/pictures

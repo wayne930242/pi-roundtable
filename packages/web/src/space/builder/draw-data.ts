@@ -12,6 +12,7 @@ import {
 	titled,
 	usual,
 } from "./draw-kit.ts";
+import { worded } from "./draw-samples.ts";
 import { dot, line, path, rect } from "./svg.ts";
 
 /** The parts of a drawing that show records, or take one. */
@@ -102,12 +103,12 @@ function mostlyUnder(values: number[], limit: number | undefined): number[] {
 		? values
 		: values.map((value) => value + limit - second);
 }
-/** Samples hold both limits of a field, which would flatten the rest: a drawing leaves them out. */
+/** Clamp extreme test samples without dropping their days from the drawing. */
 function usualRange(values: number[]): number[] {
 	if (values.length < 6) return values;
 	const sorted = values.toSorted((a, b) => a - b);
 	const [least, most] = [sorted[1] ?? 0, sorted.at(-2) ?? 0];
-	return values.filter((value) => value >= least && value <= most);
+	return values.map((value) => Math.max(least, Math.min(value, most)));
 }
 
 export function table(
@@ -129,7 +130,10 @@ export function table(
 				)
 			: { svg: "", h: 0 };
 	const kind = def.kinds.find(({ id }) => id === def.queries[first]?.from);
-	const rows = usual(state.data[first]?.rows ?? [], 3, kind?.fields);
+	const rows = worded(
+		kind,
+		usual(state.data[first]?.rows ?? [], 3, kind?.fields),
+	);
 	const each = w / props.columns.length;
 	const cell = (row: QueryRow, column: string): string => {
 		if (column === "when") return row.when.split(" ")[0] ?? "";
@@ -188,9 +192,13 @@ export function entry(
 			small(x + 3, y + 17, props.title, w - 6, "b") +
 			choice.svg +
 			rows
-				.map(({ name, unit }, i) =>
-					field(name, x + 3, top + i * 24, w - 6, unit),
-				)
+				.map(({ name, unit, type }, i) => {
+					const at = top + i * 24;
+					return type === "check"
+						? rect(x + 3, at + 4, 12, 12, "field", 2) +
+								small(x + 21, at + 15, name, w - 24)
+						: field(name, x + 3, at, w - 6, unit);
+				})
 				.join("") +
 			button(say("Save it"), x + w - 1, top + rows.length * 24),
 		h,

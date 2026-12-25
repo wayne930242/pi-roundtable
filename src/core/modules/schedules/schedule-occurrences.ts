@@ -47,6 +47,28 @@ export const pauseMigration: Migration = {
 	},
 };
 
+/**
+ * What a pause was made for. It is no part of the definition, and goes with the pause also where a
+ * host from before this column ends it.
+ */
+export const pausedForMigration: Migration = {
+	name: "schedules-paused-for",
+	async up(sql) {
+		await sql`ALTER TABLE schedules ADD COLUMN IF NOT EXISTS paused_for text`;
+		await sql`CREATE OR REPLACE FUNCTION schedule_definition_changed() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN
+ IF NOT NEW.paused THEN NEW.paused_for := NULL; END IF;
+ IF (to_jsonb(OLD) - ARRAY['next_run','last_run','last_status','paused','paused_for']) IS DISTINCT FROM
+ (to_jsonb(NEW) - ARRAY['next_run','last_run','last_status','paused','paused_for'])
+ OR (NEW.next_run IS DISTINCT FROM OLD.next_run AND NEW.last_run IS NOT DISTINCT FROM OLD.last_run
+ AND NOT (OLD.paused AND NOT NEW.paused)) THEN
+ NEW.definition_id := gen_random_uuid();
+ END IF;
+ RETURN NEW;
+ END $$`;
+	},
+};
+
 const versions = new WeakMap<Schedule, string>();
 export function versioned(schedule: Schedule, version: string) {
 	versions.set(schedule, version);

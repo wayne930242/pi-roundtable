@@ -160,6 +160,7 @@ test("a refusal is worded, and the words stay for another try with an id of its 
 	await fill();
 	for (const [code, said] of [
 		["full", "holds as many records as it can"],
+		["enough", "You added 200 entries here today. You can go on tomorrow."],
 		["changed", "has just changed"],
 		["archived", "is archived"],
 		["reused", "Press again"],
@@ -170,7 +171,7 @@ test("a refusal is worded, and the words stay for another try with an id of its 
 		expect(value("sys")).toBe("121");
 	}
 	const ids = server.writes().map(({ body }) => body.requestId);
-	expect(new Set(ids).size).toBe(4);
+	expect(new Set(ids).size).toBe(5);
 	server.refuse = Response.json(
 		{ error: "x", code: "values", fields: { dia: "too_large" } },
 		{ status: 400 },

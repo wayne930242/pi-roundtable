@@ -55,6 +55,67 @@ const added = (def: SpaceDef, query: Query) => {
 	def.pages[0]!.els.plan!.props.reads = ["waters", "entries", "extra"];
 };
 
+test("only reachable rows disclose their fields, never the parts seen by the owner alone", async () => {
+	const live = before();
+	const next = before();
+	next.queries.rows = {
+		from: "diary",
+		pick: "rows",
+		limit: 10,
+		all: [{ f: "score", op: "lte", v: 10 }],
+	};
+	const page = next.pages[0]!;
+	page.side.push("minimum", "cards");
+	page.els.minimum = {
+		type: "NumberField",
+		props: { at: "/ui/min", label: "Minimum", min: 1, max: 8 },
+	};
+	page.els.cards = {
+		type: "Stack",
+		props: {},
+		children: ["low", "high", "middle"],
+		repeat: {
+			query: "rows",
+			where: [{ f: "score", op: "gte", at: "/ui/min" }],
+		},
+		visible: { $state: "/ui/min", gt: 5 },
+	};
+	const score = "/data/rows/row/score";
+	page.els.low = {
+		type: "Text",
+		props: { text: { $state: "/data/rows/row/words" } },
+		visible: { $state: score, lte: 5 },
+	};
+	page.els.high = {
+		type: "Text",
+		props: { text: "Over ten" },
+		visible: { $state: score, gt: 10 },
+	};
+	page.els.middle = {
+		type: "Text",
+		props: { text: { $state: "/data/rows/row/mood" } },
+		visible: { $state: score, gt: 6 },
+	};
+	const limited = structuredClone(next);
+	limited.pages[0]!.els.minimum!.props.max = 5;
+	expect(sharedView(limited).def.queries.rows).toBeUndefined();
+	expect((await draw(live, limited)).disclosure).toBeUndefined();
+	const shared = sharedView(next);
+	expect(shared.def.pages[0]?.els.cards?.children).toEqual(["middle"]);
+	expect(shared.def.queries.rows).not.toHaveProperty("all");
+	const turn = told(await draw(live, next));
+	expect(turn.also.disclosures).toBe(1);
+	const first = turn.also.here[0];
+	for (const name of ["Ann", "Diary", "Score", "Mood"])
+		expect(first).toContain(name);
+	for (const hidden of ["Words", "Over ten"])
+		expect(first).not.toContain(hidden);
+	const alone = turn.also.here.filter((line) =>
+		line.includes("Seen by you alone"),
+	);
+	expect(alone.join().match(/Over ten/g)).toHaveLength(1);
+});
+
 test("adding rows behind a count names every new field, including names before a rename", async () => {
 	const live = before(),
 		next = before();
@@ -72,9 +133,10 @@ test("adding rows behind a count names every new field, including names before a
 		"Words",
 		"Plant",
 		"Score",
-		"50",
+		"more records",
 	])
 		expect(first).toContain(word);
+	expect(first).not.toMatch(/50|newest first|oldest first/);
 	expect(first).not.toContain("Watering days");
 	expect(lines(plan, [])).toEqual(plan.also.here);
 	expect(lines(plan, []).join()).toContain("Words");
@@ -104,7 +166,12 @@ test("a ready text binds an extra last record, not the model's alias", async () 
 });
 
 for (const [name, from, to, want] of [
-	["limit", { pick: "rows", limit: 1 }, { pick: "rows", limit: 50 }, "50"],
+	[
+		"limit",
+		{ pick: "rows", limit: 1 },
+		{ pick: "rows", limit: 50 },
+		"more records",
+	],
 	["days", { pick: "rows", days: 1 }, { pick: "rows" }, "all dates"],
 	["last", { pick: "last" }, { pick: "rows" }, "records"],
 	[
@@ -144,11 +211,17 @@ for (const [name, from, to, want] of [
 		next.pages[0]!.els.hello = { type: "Text", props: { text: "Hi" } };
 		next.pages[0]!.main.push("hello");
 		const plan = await draw(live, next);
-		for (const words of [lines(plan)[0]!, lines(plan, []).join()]) {
-			expect(words).toContain("Diary");
-			expect(words).toContain(want);
-		}
-		expect(lines(plan)[0]).toContain("Ann");
+		const shared = lines(plan)[0]!;
+		for (const word of ["Ann", "Diary", want]) expect(shared).toContain(word);
+		expect(shared).not.toMatch(/50|newest first|oldest first/);
+		const own = lines(plan, []).join();
+		expect(own).toContain("On “Other”");
+		expect(own).toContain(
+			name === "last"
+				? "Another kind of part"
+				: "Going by other records or numbers",
+		);
+		expect(own).not.toMatch(/50|newest first|oldest first/);
 	});
 
 test("no new disclosure for fewer rows or another name for the same reading", async () => {

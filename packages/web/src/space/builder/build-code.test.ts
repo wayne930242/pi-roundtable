@@ -4,6 +4,8 @@ import {
 	beforeAll,
 	beforeEach,
 	expect,
+	type Mock,
+	spyOn,
 	test,
 } from "bun:test";
 import { describeDb } from "pi-roundtable/testing";
@@ -13,6 +15,7 @@ import {
 	balconySteps,
 	POTS,
 } from "../../../scripts/fixture-balcony.ts";
+import { until } from "../../testing/app-fixture.ts";
 import {
 	answerFor,
 	type BuilderHost,
@@ -21,6 +24,7 @@ import {
 } from "../../testing/builder-host.ts";
 import { FakeChecker, failedAt } from "../../testing/fake-checker.ts";
 import { FakeModel } from "../../testing/fake-completions.ts";
+import { personOf, shareWith } from "../../testing/shared-space.ts";
 import { OWNER } from "../../testing/space-host.ts";
 import { seedCode, seedSpace } from "../../testing/space-seed.ts";
 import { hashOfCode } from "../code.ts";
@@ -53,10 +57,14 @@ describeDb("a build with a custom part", () => {
 	const checker = new FakeChecker();
 	const real = { ...BUILDER };
 	let host: BuilderHost;
+	let ahead = 0;
+	let clock: Mock<typeof Date.now>;
 	const start = async () => {
 		host = await builderHost({ team, spaces: { checker } }, model);
 	};
 	beforeAll(async () => {
+		const now = Date.now.bind(Date);
+		clock = spyOn(Date, "now").mockImplementation(() => now() + ahead);
 		Object.assign(BUILDER, { sweepMs: 100 });
 		await start();
 	}, 30_000);
@@ -71,6 +79,7 @@ describeDb("a build with a custom part", () => {
 		await host.sql`UPDATE web_space_turns SET at = at - interval '2 hours'`;
 	});
 	afterAll(async () => {
+		clock.mockRestore();
 		Object.assign(BUILDER, real);
 		await host?.stop();
 	});
@@ -93,6 +102,99 @@ describeDb("a build with a custom part", () => {
 		const { def, version } = await host.view(space);
 		return { version, part: def.pages[0]?.els.plan as El };
 	};
+
+	test("a plan names only current readers of a custom part and tells when they can add", async () => {
+		const space = await seeded();
+		const guest = await personOf(host, "guest");
+		for (const person of [guest, await personOf(host, "member")])
+			await shareWith(host.sql, { team, space, person });
+		const plan = await host.drawn(
+			"Read the total too and show up to 100 records",
+			planned(
+				{ reads: ["waters", "week"] },
+				{
+					queries: {
+						...balcony.queries,
+						waters: { ...balcony.queries.waters, limit: 100 },
+					},
+				},
+			),
+			space,
+		);
+		expect(plan.also.here.join()).toContain(`“${declared.title}” now reads:`);
+		expect(plan.seenBy.people.toSorted()).toEqual(["guest", "member"]);
+		expect(plan.also.disclosures).toBe(1);
+		const water = balcony.kinds[0]!;
+		for (const word of [
+			"guest",
+			"member",
+			water.name,
+			...water.fields.map((f) => f.name),
+			"more records",
+		])
+			expect(plan.also.here[0]).toContain(word);
+		expect(plan.also.here[0]).not.toContain("100");
+		await host.sql`UPDATE principals SET disabled_at=now() WHERE id=${guest}`;
+		ahead += 31_000;
+		try {
+			const later = await host.turn(plan.id);
+			expect(later).toMatchObject({
+				seenBy: { people: ["member"], entry: true },
+			});
+			if (later.kind !== "plan") throw new Error("not a plan");
+			expect(later.also.here[0]).toMatch(/member.*more records/);
+			expect(later.also.here[0]).not.toContain("100");
+			expect(later.also.here.join()).not.toContain("guest");
+		} finally {
+			await host.sql`UPDATE principals SET disabled_at=NULL WHERE id=${guest}`;
+			ahead += 31_000;
+		}
+	});
+
+	test("an archive or a disabled owner in the checker queue prevents the swap", async () => {
+		const run = checker.run.bind(checker);
+		for (const why of ["archived", "signed_out"]) {
+			const space = await seeded();
+			await host.sql`UPDATE web_space_code SET tests = ${JSON.stringify(balconySteps)}::text::jsonb
+				WHERE team_id = ${team} AND hash = ${hashOfCode(balconyCode)}`;
+			const queued = Promise.withResolvers<void>();
+			checker.run = async (job) => {
+				job.onQueue?.(true);
+				if (why === "archived")
+					await host.sql`UPDATE web_spaces SET archived_at=now() WHERE id=${space}`;
+				else {
+					await host.sql`UPDATE principals SET disabled_at=now() WHERE id=${OWNER}`;
+					// Let the identity service's 30-second cache expire before the swap.
+					ahead += 31_000;
+				}
+				queued.resolve();
+				job.onQueue?.(false);
+				return run(job);
+			};
+			try {
+				const { id } = await pressed(
+					planned({ title: "Another" }, { custom: undefined }),
+					space,
+				);
+				await queued.promise;
+				const result = await until(async () => {
+					const [row] =
+						await host.sql`SELECT state, why FROM web_space_turns WHERE id=${id} AND state IN ('live','failed')`;
+					return row;
+				});
+				expect(result).toMatchObject({ state: "failed", why });
+				const [saved] =
+					await host.sql`SELECT cur FROM web_spaces WHERE id=${space}`;
+				expect(saved.cur).toBe(1);
+				if (why === "signed_out")
+					expect((await host.request(`/plans/${id}`)).ok).toBe(false);
+			} finally {
+				checker.run = run;
+				await host.sql`UPDATE principals SET disabled_at=NULL WHERE id=${OWNER}`;
+				ahead += 31_000;
+			}
+		}
+	});
 
 	test("writes the code, tries it, and puts it up", async () => {
 		const { id, building } = await pressed();

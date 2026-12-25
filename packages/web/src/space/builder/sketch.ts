@@ -1,7 +1,8 @@
 import type { El, Id, Page, SpaceDef, SpaceState } from "../types.ts";
 import { MOST_NAMES, paragraph } from "./draw-kit.ts";
-import { DRAW, type Drawn, type Pen, titleOf } from "./draw-parts.ts";
+import { DRAW, type Drawn, type Pen } from "./draw-parts.ts";
 import { idsIn, isFolded, isSeen, seenOn } from "./draw-seen.ts";
+import { Names } from "./names.ts";
 import type { Brief } from "./reply.ts";
 import { fill, listed, type Say } from "./say.ts";
 import { text } from "./svg.ts";
@@ -55,11 +56,9 @@ export function sketch({
 	const at = new Map<Id, { y: number; h: number }>();
 	const seen = seenOn(page, state);
 	const ids = new Map(Object.entries(page.els).map(([id, el]) => [el, id]));
+	const names = new Names(page, { state, schedule }, say);
 	const titles = (ids: readonly Id[]) =>
-		ids.flatMap((id) => {
-			const el = page.els[id];
-			return (el && titleOf(el, pen)) ?? [];
-		});
+		ids.flatMap((id) => names.title(id) ?? []);
 	const named = (ids: readonly Id[]) => listed([...new Set(titles(ids))], say);
 	const pen: Pen = {
 		def,
@@ -108,7 +107,7 @@ export function sketch({
 		),
 	);
 	const absent = all.filter((id) => !seen.has(id) || atTimes.has(id));
-	const missing = named(absent);
+	const missing = Names.atTimes(titles(absent), say);
 	const last =
 		missing && fill(say("Not always there: {parts}"), { parts: missing });
 	for (const id of pen.here([...page.main, ...page.side])) {

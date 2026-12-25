@@ -154,7 +154,19 @@ describe.skipIf(!enabled)("the check of a page in a browser", () => {
 	}
 
 	test("one that can hardly be used fails for each reason", async () => {
-		const report = await check("awkward", awkward, [{ see: "wide" }]);
+		// The checker presses even an unmentioned control. The small button works:
+		// account for its write so only the faults of the layout and script remain.
+		const report = await check("awkward", awkward, [
+			{ see: "wide" },
+			{ press: { role: "button", name: "Water" } },
+			{
+				recorded: {
+					do: "add",
+					kind: "water",
+					vals: { pot: POTS[0], litres: 1 },
+				},
+			},
+		]);
 		expect(checksOf(report).sort()).toEqual([
 			"error",
 			"no_name",

@@ -1,3 +1,4 @@
+import { holds } from "../reach.ts";
 import { inRow } from "../rules/paths.ts";
 import type { El, Id, Page, QueryRow, SpaceState } from "../types.ts";
 
@@ -19,20 +20,13 @@ function valueAt(path: string, state: SpaceState, row?: QueryRow): unknown {
 	);
 }
 
-/** Whether an element is on the page while it holds these answers. The renderer decides the same way. */
+/** Whether an element is on the page while it holds these answers. */
 export function isSeen(
 	{ visible }: El,
 	state: SpaceState,
 	row?: QueryRow,
 ): boolean {
-	if (!visible) return true;
-	const value = valueAt(visible.$state, state, row);
-	if ("eq" in visible) return value === visible.eq;
-	if ("ne" in visible) return value !== visible.ne;
-	if (typeof value !== "number") return false;
-	if ("gt" in visible) return value > visible.gt;
-	if ("gte" in visible) return value >= visible.gte;
-	return "lt" in visible ? value < visible.lt : value <= visible.lte;
+	return !visible || holds(visible, valueAt(visible.$state, state, row));
 }
 
 /** The rows for each of which an element's children are drawn; one without a row where nothing repeats. */

@@ -19,7 +19,7 @@ const having = (props: Loose, { keepCode = false } = {}): SpaceDef => {
 };
 const live = having({}, { keepCode: true });
 const water = balcony.kinds[0]!;
-const rows = `${water.name} · ${water.fields.map((f) => f.name).join(", ")} · up to 60 records, all dates, newest first`;
+const rows = `${water.name} (${water.fields.map((f) => f.name).join(", ")})`;
 const planned = (def: SpaceDef, base?: SpaceDef, more: object = { custom }) =>
 	planOf(
 		{ ...wholeAnswer(def, "pots", base && { base }), ...more },
@@ -32,11 +32,15 @@ describe("a plan with a custom part", () => {
 		const { also, custom: briefs, sketched, def } = await planned(having({}));
 		expect(also.here).toEqual([
 			`“${TITLE}” records: “${balcony.kinds[0]?.name}”`,
-			`“${TITLE}” reads: ${rows}`,
+			`“${TITLE}” reads: ${water.name}`,
 		]);
 		expect(briefs).toEqual(custom);
 		expect(sketched).toEqual({ drawn: true, parts: [TITLE] });
 		expect(def.pages[0]?.els.plan?.props.code).toBe(UNWRITTEN);
+	});
+	test("only a custom part that adds makes this an entry page for another person", async () => {
+		expect((await planned(having({}))).entry).toBe(true);
+		expect((await planned(having({ adds: undefined }))).entry).toBe(false);
 	});
 	test("tells that an old one changes when its code alone is new", async () => {
 		const { also, sketched } = await planned(having({}), live);
@@ -46,7 +50,7 @@ describe("a plan with a custom part", () => {
 	test("tells what an old one reads and records more, and less", async () => {
 		const more = await planned(having({ reads: ["waters", "week"] }), live);
 		expect(more.also.here).toContain(
-			`“${TITLE}” now reads: ${water.name} · ${water.fields[1]?.name} · sum, last 7 days`,
+			`“${TITLE}” now reads: ${water.name} (${water.fields[1]?.name}) · sum`,
 		);
 		const less = await planned(
 			having({ reads: [], adds: undefined, changes: undefined }),

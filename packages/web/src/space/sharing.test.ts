@@ -103,18 +103,65 @@ describeDb("sharing a Space", () => {
 			).toMatchObject({ status: 409, code: "gone" });
 	});
 
-	test("one request gives it once, and what he stopped since stays stopped", async () => {
+	test("one request gives it or takes it once, and every answer to it tells who sees the Space by then", async () => {
 		const space = await seeded();
-		const path = `/${space}/shares/${await personOf(host, "member")}`;
-		const give = shelf.once();
-		const first = await host.ok(host.request(path, "PUT", give));
-		expect(await host.ok(host.request(path, "PUT", give))).toEqual(first);
-		await host.ok(host.request(path, "DELETE", shelf.once()));
-		expect(await host.ok(host.request(path, "PUT", give))).toEqual(first);
+		const [member, guest] = [
+			await personOf(host, "member"),
+			await personOf(host, "guest"),
+		];
+		const set = (method: string, body = shelf.once(), person = member) =>
+			host.ok(host.request(`/${space}/shares/${person}`, method, body));
+		const [give, stop] = [shelf.once(), shelf.once()];
+		const now = (sees: boolean, people: string[]) => ({
+			rev: expect.any(Number),
+			archived: false,
+			sees,
+			people,
+		});
+		const first = await set("PUT", give);
+		expect(first).toEqual(now(true, ["member"]));
+		expect(await set("PUT", give)).toEqual(first);
+		expect(await set("DELETE", stop)).toEqual(now(false, []));
+		// He was stopped since, and stays so.
+		expect(await set("PUT", give)).toEqual(now(false, []));
 		expect(await shelf.reads(space, "member")).toBe(404);
+		await set("PUT");
+		expect(await set("PUT", shelf.once(), guest)).toEqual(
+			now(true, ["member", "guest"]),
+		);
+		// He was let in again since, and stays so.
+		expect(await set("DELETE", stop)).toEqual(now(true, ["member", "guest"]));
+		expect(await shelf.reads(space, "member")).toBe(200);
 		expect(
-			await host.refused(host.request(path, "DELETE", give)),
+			await host.refused(
+				host.request(`/${space}/shares/${member}`, "DELETE", give),
+			),
 		).toMatchObject({ code: "reused" });
+		await shelf.archive(space);
+		expect(await set("PUT", give)).toEqual({
+			...now(false, []),
+			archived: true,
+		});
+	});
+
+	test("an answer that waited for the Space tells who sees it after that wait", async () => {
+		const space = await seeded();
+		const member = await personOf(host, "member");
+		const path = `/${space}/shares/${member}`;
+		const stop = shelf.once();
+		await host.ok(host.request(path, "DELETE", stop));
+		const answer = await shelf.meanwhile(
+			space,
+			() => host.request(path, "DELETE", stop),
+			(
+				tx,
+			) => tx`INSERT INTO web_space_shares (team_id, owner_id, space_id, person_id)
+				VALUES (${host.team}, ${OWNER}, ${space}, ${member})`,
+		);
+		expect(await answer.json()).toMatchObject({
+			sees: true,
+			people: ["member"],
+		});
 	});
 
 	test("an entry under way when it is stopped is not kept", async () => {
@@ -174,6 +221,13 @@ describeDb("sharing a Space", () => {
 		expect(await quiet.sees(ofType("spaces"), 50)).toBe(false);
 	});
 
+	test("to stop one who never saw it tells him nothing, not even that there is such a Space", async () => {
+		const space = await seeded();
+		const page = await host.page("guest");
+		await shelf.share(space, "guest", "DELETE");
+		expect(await page.sees(ofType("spaces"), 200)).toBe(false);
+	});
+
 	test("an owner has his own Spaces first, and what is shared with him apart from them", async () => {
 		const [mine, theirs] = [
 			await seeded(OTHER, "Mine"),
@@ -218,7 +272,7 @@ describeDb("sharing a Space", () => {
 			VALUES (${host.team}, ${OWNER}, ${first}, ${away})`;
 		const there = async (space: string) =>
 			(await shares(space)).people.find(({ id }) => id === away);
-		expect(await there(first)).toMatchObject({ sees: true });
+		expect(await there(first)).toMatchObject({ resting: "disabled" });
 		expect(await there(second)).toBeUndefined();
 		const path = `/shares/${away}`;
 		expect(

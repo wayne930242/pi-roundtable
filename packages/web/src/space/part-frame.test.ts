@@ -1,5 +1,13 @@
 // The document of a custom part over a real host: who gets it, for which code, and with which headers.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	type Mock,
+	spyOn,
+	test,
+} from "bun:test";
 import { describeDb } from "pi-roundtable/testing";
 import {
 	balcony,
@@ -10,6 +18,7 @@ import {
 } from "../../scripts/fixture-balcony.ts";
 import { personOf, shareWith } from "../testing/shared-space.ts";
 import {
+	entry,
 	OTHER,
 	OWNER,
 	type SpaceHost,
@@ -21,6 +30,7 @@ import {
 	seedRecords,
 	seedSpace,
 } from "../testing/space-seed.ts";
+import type { RecordSaved, SpaceData, SpaceView } from "./api-types.ts";
 import { checkDef } from "./definition.ts";
 import { type FrameCode, frameDocument } from "./frame/document.ts";
 import type { TrialStart } from "./frame/trial-server.ts";
@@ -49,7 +59,12 @@ describeDb("the frame of a custom part over a real host", () => {
 	const mine = () => ({ team: host.team, owner: OWNER });
 	const made = (def: SpaceDef, owner = OWNER) =>
 		seedSpace(host.sql, { team: host.team, owner, defs: [def] });
+	let ahead = 0;
+	let clock: Mock<typeof Date.now>;
 	beforeAll(async () => {
+		// The identity service captures its clock at boot.
+		const now = Date.now.bind(Date);
+		clock = spyOn(Date, "now").mockImplementation(() => now() + ahead);
 		host = await spaceHost();
 		hash = await seedCode(host.sql, mine(), balconyCode);
 		space = await made(balcony);
@@ -57,7 +72,10 @@ describeDb("the frame of a custom part over a real host", () => {
 		const person = await personOf(host, "guest");
 		await shareWith(host.sql, { team: host.team, space, person });
 	}, 30_000);
-	afterAll(async () => host?.stop());
+	afterAll(async () => {
+		clock.mockRestore();
+		await host?.stop();
+	});
 
 	/** As a browser asks for the document of an `<iframe>`. */
 	const framed = (id: string, code: string, who = "owner", method = "GET") =>
@@ -83,6 +101,78 @@ describeDb("the frame of a custom part over a real host", () => {
 			delete given["content-length"];
 			expect(given).toEqual(headers);
 			expect(await response.text()).toBe(body);
+		}
+	});
+
+	test("the custom part alone grants its reads and adds, not a change or a writer's name", async () => {
+		const def = balconyWith(balconyCode);
+		const page = def.pages[0];
+		if (!page?.els.plan) throw new Error("no part");
+		page.side = [];
+		page.els = { plan: page.els.plan };
+		const id = await made(def);
+		const person = await personOf(host, "guest");
+		await shareWith(host.sql, { team: host.team, space: id, person });
+		const ask = (path: string, method = "GET", body?: object) =>
+			host.request(`/${id}${path}`, method, body, "guest");
+		const view = await host.ok<SpaceView>(ask(""));
+		const props = view.def.pages[0]?.els.plan?.props;
+		expect(props).toMatchObject({ reads: ["waters"], adds: ["water"] });
+		expect(props).not.toHaveProperty("changes");
+		expect(Object.keys(view.def.queries)).toEqual(["waters"]);
+		const vals = { pot: POTS[0], litres: 3, note: "First" };
+		const { record } = await host.ok<RecordSaved>(
+			ask("/records", "POST", entry(vals, "water")),
+		);
+		expect(record.vals).toEqual(vals);
+		await gone(
+			ask(`/records/${record.id}`, "PATCH", {
+				requestId: crypto.randomUUID(),
+				version: 1,
+				vals: { litres: 2 },
+			}),
+		);
+		const { answers } = await host.ok<SpaceData>(ask("/data"));
+		expect(Object.keys(answers)).toEqual(["waters"]);
+		expect(answers.waters?.rows).toMatchObject([{ vals, version: null }]);
+		expect(answers.waters?.rows[0]).not.toHaveProperty("by");
+	});
+
+	test("the frame and trial follow the only share as either account rests and the Space is archived", async () => {
+		const id = await made(balcony);
+		const person = await personOf(host, "member");
+		await shareWith(host.sql, { team: host.team, space: id, person });
+		const opens = async () => {
+			ahead += 31_000;
+			return [
+				(await framed(id, hash, "member")).ok,
+				(await host.request("/frame-test", "POST", undefined, "member")).ok,
+			];
+		};
+		try {
+			expect(await opens()).toEqual([true, true]);
+			for (const who of [person, OWNER]) {
+				await host.sql`UPDATE principals SET disabled_at=now() WHERE id=${who}`;
+				try {
+					expect(await opens()).toEqual([false, false]);
+				} finally {
+					await host.sql`UPDATE principals SET disabled_at=NULL WHERE id=${who}`;
+				}
+				expect(await opens()).toEqual([true, true]);
+			}
+			expect(
+				(
+					await host.request(`/${id}/archive`, "POST", {
+						requestId: crypto.randomUUID(),
+					})
+				).ok,
+			).toBe(true);
+			expect(await opens()).toEqual([false, false]);
+			// The owner may still look at an archived Space.
+			expect((await framed(id, hash)).ok).toBe(true);
+		} finally {
+			await host.sql`DELETE FROM web_space_shares WHERE space_id=${id} AND person_id=${person}`;
+			ahead += 31_000;
 		}
 	});
 

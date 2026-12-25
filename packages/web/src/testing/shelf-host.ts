@@ -1,5 +1,5 @@
 import { type NewSchedule, SCHEDULES } from "pi-roundtable";
-import type { SpaceArchived, SpaceReturned } from "../api-types.ts";
+import type { SpaceShelved } from "../api-types.ts";
 import { health } from "../space/example/health.ts";
 import { until } from "./app-fixture.ts";
 import { personOf } from "./shared-space.ts";
@@ -30,19 +30,24 @@ export function shelfOf(host: Omit<SpaceHost, "press">) {
 			});
 			return id;
 		},
-		/** A Space whose page shows this schedule. */
-		showing(schedule: number, owner = OWNER) {
+		/** A Space whose page shows this schedule, or these. */
+		showing(schedules: number | number[], owner = OWNER) {
 			const def = structuredClone(health);
-			const part = def.pages[0]?.els.recovery;
-			if (part) part.props = { schedule: String(schedule) };
+			const [page] = def.pages;
+			for (const [at, id] of [schedules].flat().entries()) {
+				const el = at ? `recovery_${at}` : "recovery";
+				if (at) page?.side.push(el);
+				if (page)
+					page.els[el] = { type: "Schedule", props: { schedule: `${id}` } };
+			}
 			return seedSpace(host.sql, { team: host.team, owner, defs: [def] });
 		},
 		paused: async (id: number) => Boolean((await store.get(id))?.paused),
 		archive: (space: string, body = once()) =>
-			post<SpaceArchived>(`/${space}/archive`, body),
+			post<SpaceShelved>(`/${space}/archive`, body),
 		/** With `undo`, the request that archived it. */
 		restore: (space: string, undo?: string, body = once()) =>
-			post<SpaceReturned>(`/${space}/restore`, {
+			post<SpaceShelved>(`/${space}/restore`, {
 				...body,
 				...(undo !== undefined && { undo }),
 			}),

@@ -1,11 +1,13 @@
 import type { FormEvent } from "react";
+import { recordText } from "../../../src/space/answers.ts";
 import { Segmented } from "../../components/segmented.tsx";
 import { composingKey } from "../../lib/ime.ts";
 import { translate as t } from "../../lib/messages.ts";
 import type { OpenSpace } from "../open-space.ts";
 import { useFollow, useSpace } from "../space-context.ts";
+import { readTyped } from "../typed.ts";
 import type { Words } from "../words.ts";
-import { PartHead } from "./bits.tsx";
+import { PartHead, time } from "./bits.tsx";
 import { Doubt } from "./doubt.tsx";
 import { RecordFields } from "./record-fields.tsx";
 import type { PartView } from "./registry.tsx";
@@ -20,12 +22,7 @@ export async function record(
 		? words.askAgain()
 		: words.save(kind));
 	if (!saved) return;
-	space.added(
-		saved,
-		kind === undefined
-			? t("It was saved, and only once.")
-			: t("Recorded {text}", { text: saved.text }),
-	);
+	space.added(saved, kind === undefined);
 }
 
 export function EntryPart({ el, title, kinds }: PartView<"Entry">) {
@@ -42,8 +39,13 @@ export function EntryPart({ el, title, kinds }: PartView<"Entry">) {
 	const doubt = words.doubt !== undefined && !words.sending;
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
-		if (space.preview) space.done(t("This is a preview. Nothing is recorded."));
-		else if (kind && !archived) void record(space, words, kind.id);
+		if (space.preview) {
+			const note = t("This is a preview. Nothing is recorded.");
+			const read = kind && readTyped(kind, words.typed(kind.id));
+			const text =
+				kind && read && "vals" in read && recordText(kind, read.vals, { time });
+			space.done(text ? `${note} ${text}` : note);
+		} else if (kind && !archived) void record(space, words, kind.id);
 	};
 	return (
 		<>

@@ -16,7 +16,7 @@ import type {
 import { whenOf } from "../clock.ts";
 import { isUuid } from "../input.ts";
 import { LIMITS } from "../limits.ts";
-import { nameOf, sharedWith } from "../people.ts";
+import { grantsOf, nameOf, sharedWith } from "../people.ts";
 import { leaveReceipt, markOf, receiptOf } from "../receipts.ts";
 import { SpaceError } from "../refusal.ts";
 import { countSpaces, SpaceStore } from "../store.ts";
@@ -118,12 +118,12 @@ export class BuilderApi {
 
 	/** Rows of one talk as the page gets them, with who else sees their Space. */
 	async #told(
-		{ team, me }: SpaceAccess,
+		access: SpaceAccess,
 		rows: readonly TurnRow[],
 	): Promise<TalkTurn[]> {
 		const { app } = this.host;
 		const space = rows.find((row) => row.space !== null)?.space;
-		const people = space ? await this.#people(team, space) : [];
+		const people = space ? await this.#people(access, space) : [];
 		const zone = app.timeZone ?? "UTC";
 		return Promise.all(
 			rows.map(async (row) => {
@@ -137,7 +137,7 @@ export class BuilderApi {
 					const { space: id, version, before } = turn.live;
 					Object.assign(
 						turn.live,
-						await this.#undo({ id, owner: me }, version, before, people),
+						await this.#undo({ id, owner: access.me }, version, before, people),
 					);
 				}
 				return turn;
@@ -294,9 +294,10 @@ export class BuilderApi {
 		return "begun";
 	}
 
-	async #people(team: string, space: string) {
+	async #people(access: SpaceAccess, space: string) {
 		const { app } = this.host;
-		const shared = await sharedWith(app.database, team, space);
+		const grants = await grantsOf(app.database, access.team, space);
+		const shared = await sharedWith(app, access, grants);
 		return Promise.all(shared.map((id) => nameOf(app, id)));
 	}
 
@@ -340,7 +341,7 @@ export class BuilderApi {
 		const space = await access.open(app.database, id);
 		const live = await definitions.live(app.database, space);
 		const { version } = live;
-		const people = await this.#people(access.team, id);
+		const people = await this.#people(access, id);
 		const compare = people.length
 			? await this.#compare(space.owner, live.def, people)
 			: undefined;
@@ -379,7 +380,7 @@ export class BuilderApi {
 		const store = new SpaceStore(app.database, access, definitions);
 		const { again, ...used } = await store.save(id, { do: "use", ...act });
 		if (!again) sync.changed([access.me], id);
-		const people = await this.#people(access.team, id);
+		const people = await this.#people(access, id);
 		return people.length
 			? {
 					...used,

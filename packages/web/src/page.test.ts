@@ -238,9 +238,9 @@ test("the Spaces are a lazy chunk with json-render in it, which a host without t
 	// all of it in a browser mended, make it 99.2 KB. With the way to a custom part joined to all this it
 	// is 100.3 KB; what stands around such a part is in the chunk below. All of it is code, wording and style of the
 	// Spaces: no library came in with it, and what draws a person's picture stays in its own chunk.
-	expect(
-		gzipSync(readFileSync(join(dir, space)), { level: 9 }).length,
-	).toBeLessThanOrEqual(101 * 1024);
+	const bytes = gzipSync(readFileSync(join(dir, space)), { level: 9 }).length;
+	console.info("Spaces chunk, gzip bytes:", bytes);
+	expect(bytes).toBeLessThanOrEqual(101 * 1024);
 	// What stands around a custom part is a chunk of its own, for the Spaces that hold one: neither the
 	// Spaces nor the first page carry the page's side of a frame.
 	const parts = scripts.filter((name) => name.startsWith("chunk-custompart-"));

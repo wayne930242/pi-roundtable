@@ -1,9 +1,16 @@
 import { answerHead, numberText } from "../answers.ts";
 import type { Cloth } from "../api-types.ts";
-import { sampleState } from "../sample.ts";
 import type { El, Id, Page, SpaceDef, SpaceState } from "../types.ts";
-import { asBefore, differing, readsOf, swapsOf, without } from "./compare.ts";
+import {
+	asBefore,
+	differing,
+	readsOf,
+	restOf,
+	swapsOf,
+	without,
+} from "./compare.ts";
 import { scheduleIn } from "./draw.ts";
+import { drawingState } from "./draw-samples.ts";
 import { idsIn } from "./draw-seen.ts";
 import { same } from "./fitness.ts";
 import { FORM_PLACES, formTexts, readTexts } from "./forms.ts";
@@ -45,17 +52,6 @@ export const bothIn = (
 	queries: { ...base?.queries, ...def.queries },
 });
 
-/** What an element is beside its place, its conditions, its rows and its press, which have words of their own. */
-function restOf({
-	children: _c,
-	visible: _v,
-	repeat: _r,
-	on,
-	...el
-}: El): object {
-	const { press: _p, ...others } = on ?? {};
-	return { ...el, ...(Object.keys(others).length && { on: others }) };
-}
 /** What a drawing only has samples of, so that it looks otherwise and still does not tell. */
 const SAMPLED: Partial<Record<El["type"], RegExp>> = {
 	Table: /^props\/columns\b/,
@@ -83,7 +79,8 @@ export class OnPage {
 		private readonly all: Compared,
 		private readonly page: Page,
 		/** The page as it is live, its parts under the ids that they have now. */
-		private readonly live: Page | undefined,
+		readonly live: Page | undefined,
+		private readonly newlyAlone: readonly Id[],
 	) {
 		this.#drawn = page.id === all.show;
 		this.#both = bothIn(all.def, all.base?.def);
@@ -91,10 +88,7 @@ export class OnPage {
 		this.#met = metOn(page, all.def, live);
 		const { base, world } = all;
 		if (live && base) {
-			const were = this.#namesOn(
-				live,
-				sampleState(base.def, { sources: world.sources }),
-			);
+			const were = this.#namesOn(live, drawingState(base.def, world));
 			this.#were = were;
 			// Another kind of part by another name is no more the live one, whatever its id.
 			const isStill = (id: Id) =>
@@ -137,10 +131,7 @@ export class OnPage {
 		return { ...this.page, els: { ...this.page.els, [id]: el } };
 	}
 
-	/**
-	 * Everything that differs from the live page and is not to be seen in the drawing, a sentence for
-	 * each. `acting`: the parts whose press has been told of.
-	 */
+	/** What the drawing misses. `acting` names the parts whose presses were already explained. */
 	told(acting: ReadonlySet<Id>): string[] {
 		const { page, live } = this;
 		const { say } = this.all;
@@ -148,7 +139,7 @@ export class OnPage {
 			at: [],
 			other: [],
 			always: [],
-			alone: [],
+			alone: this.newlyAlone.filter((id) => this.#met.get(id)?.who === "all"),
 			others: [],
 			nobody: [],
 			shared: [],
@@ -164,7 +155,7 @@ export class OnPage {
 		const days: string[] = [];
 		const reads = new Set<string>();
 		/** Where a sentence that says more than that something changed names a part already. */
-		const named = new Set<Id>();
+		const named = new Set<Id>(told.alone);
 		for (const [id, met] of this.#met) {
 			const el = page.els[id] as El;
 			const before = this.#before.get(id);
@@ -184,7 +175,7 @@ export class OnPage {
 			if (!was) {
 				// Its press, or what it records, says already that it is there.
 				if (!this.#drawn && (form.length || acting.has(id))) continue;
-				if (this.#isHidden(id)) told.hidden.push(id);
+				if (!met.times && this.#isHidden(id)) told.hidden.push(id);
 				continue;
 			}
 			if (el.type !== was.type) {
@@ -192,12 +183,12 @@ export class OnPage {
 					told.turned.push(id);
 				continue;
 			}
-			const other = this.#otherReads(id, el, was);
+			const other = this.#otherReads(id, el, was, !!form.length);
 			days.push(...other.days);
 			for (const name of other.names) reads.add(name);
 			const rest = this.#unseen(id, el, was, [
 				...other.places,
-				...(form.length ? FORM_PLACES : []),
+				...(form.length ? [...FORM_PLACES, "props/columns"] : []),
 			]);
 			marks.push(...rest.marks);
 			if (
@@ -214,6 +205,7 @@ export class OnPage {
 		told.moved = moved;
 		told.plain.push(...laid.filter((id) => !named.has(id)));
 		const names = (ids: readonly Id[]) => this.#together(ids);
+		const at = this.all.base && Names.atTimes(names(told.at), say, true);
 		const each = (words: string, parts: readonly string[]) =>
 			Names.each([...new Set(parts)], words, say);
 		return [
@@ -226,7 +218,7 @@ export class OnPage {
 				gone.headings.flatMap((id) => this.#were?.title(id) ?? []),
 			),
 			...forms,
-			...each(say("Only there at times: {parts}"), names(told.at)),
+			...(at ? [fill(say("Only there at times: {parts}"), { parts: at })] : []),
 			...each(say("There at other times than now: {parts}"), names(told.other)),
 			...each(say("Always there from then on: {parts}"), names(told.always)),
 			...each(say("Seen by you alone: {parts}"), names(told.alone)),
@@ -258,22 +250,22 @@ export class OnPage {
 			...each(say("Changed as well: {parts}"), names(told.plain)),
 		];
 	}
-	/** What the forms of a new page record. */
+	/** What a new page records, and what only he can see. */
 	forms(): string[] {
-		const { page } = this;
-		return idsIn(page, [...page.main, ...page.side]).flatMap((id) => {
-			const el = page.els[id];
-			return el ? this.#form(id, el) : [];
-		});
+		const { say } = this.all;
+		const alone = this.#together(this.newlyAlone);
+		return [
+			...[...this.#met.keys()].flatMap((id) =>
+				this.#form(id, this.page.els[id] as El),
+			),
+			...Names.each(alone, say("Seen by you alone: {parts}"), say),
+		];
 	}
 
 	#titleIn(names: Names | undefined, page: Page | undefined, id: Id) {
 		return page?.els[id]?.children && names?.title(id);
 	}
-	/**
-	 * The live boxes that have their heading no more, and those of this page that have it instead: one
-	 * of each that read the same is one heading, over another box.
-	 */
+	/** Match headings across boxes before counting any as lost. */
 	#headings(): { lost: Id[]; same: Id[] } {
 		const { page, live } = this;
 		const now = (id: Id) => this.#titleIn(this.#names, page, id);
@@ -323,7 +315,7 @@ export class OnPage {
 			if (!was) {
 				if (title === undefined) continue;
 				if (headings.same.includes(id)) told.plain.push(id);
-				else if (this.#isHidden(id)) told.hidden.push(id);
+				else if (!el.visible && this.#isHidden(id)) told.hidden.push(id);
 				continue;
 			}
 			if (headings.gone.includes(id)) continue;
@@ -387,14 +379,12 @@ export class OnPage {
 		const tell = was || !this.#drawn || el.type === "Custom";
 		return [
 			...(tell ? formTexts(name, now, before, say) : []),
-			...(base || el.type === "Custom"
-				? readTexts(name, now, before, world.sources, say)
-				: []),
+			...readTexts(name, now, before, world.sources, say),
 		];
 	}
 
 	/** Where an element goes by a query that asks something else than the live one at that place. */
-	#otherReads(id: Id, el: El, was: El) {
+	#otherReads(id: Id, el: El, was: El, told: boolean) {
 		const { base, def, say, world, state } = this.all;
 		const days: string[] = [];
 		const names: string[] = [];
@@ -424,7 +414,12 @@ export class OnPage {
 							count: asks.days,
 						}),
 					);
-				else names.push(part);
+				else if (
+					!told ||
+					asks.pick !== asked.pick ||
+					(asks.from === asked.from && asks.of === asked.of)
+				)
+					names.push(part);
 			}
 			const head = base && answerHead(base.def, asked, world.sources);
 			const answer = state.data[now];

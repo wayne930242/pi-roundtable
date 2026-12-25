@@ -16,6 +16,8 @@ const TOLD = 80;
 export class PartWrites {
 	/** An add whose answer is not known. */
 	#doubt: RecordAdd | undefined;
+	/** The desk calls added with this same receipt, even if the frame has since closed. */
+	readonly #repeated = new WeakSet<SpaceRecord>();
 	constructor(
 		private readonly space: OpenSpace,
 		private readonly wording: Wording,
@@ -66,7 +68,10 @@ export class PartWrites {
 			return { ok: false, say };
 		}
 		this.#doubt = undefined;
-		if (outcome.is === "saved") return { ok: true, saved: outcome.record };
+		if (outcome.is === "saved") {
+			if (isSame) this.#repeated.add(outcome.record);
+			return { ok: true, saved: outcome.record };
+		}
 		return { ok: false, say: this.#refused(outcome, kind) };
 	}
 	async #again(ask: Ask): Promise<void> {
@@ -79,7 +84,7 @@ export class PartWrites {
 			return;
 		}
 		if (this.#doubt?.requestId === ask.body.requestId) this.#doubt = undefined;
-		if (outcome.is === "saved") this.added(outcome.record);
+		if (outcome.is === "saved") this.added(outcome.record, true);
 		else this.space.say(this.wording.refusalText(outcome));
 	}
 	async #change({
@@ -107,14 +112,11 @@ export class PartWrites {
 	}
 
 	/** Tells what the server saved, whatever the part shows of it. */
-	readonly added = (record: SpaceRecord): void => {
-		const { short, all } = this.#text(record);
-		const said = (text: string) => t("Recorded {text}", { text });
-		this.space.added(
-			record,
-			said(short),
-			short === all ? undefined : said(all),
-		);
+	readonly added = (
+		record: SpaceRecord,
+		again = this.#repeated.has(record),
+	): void => {
+		this.space.added(record, again, this.#text(record));
 	};
 	/** Use the saved values, not the rounded numbers of a table or chart. */
 	#text({ kind: id, text, vals }: SpaceRecord) {

@@ -233,7 +233,6 @@ describe("a sentence that would not be so is not told", () => {
 		]);
 		// The table goes by it. The list has a field of that name.
 		expect(here).toEqual([
-			"“Book” now reads: Book · Title, Read · up to 3 records, all dates, newest first",
 			"Going by other records or numbers than now: “Book”",
 		]);
 	});
@@ -500,7 +499,7 @@ describe("words and names", () => {
 		]);
 	});
 
-	test("of many names five are told, and how many more there are", async () => {
+	test("of many names three are told, and how many more there are", async () => {
 		const many = (n: number): Change[] =>
 			Array.from({ length: n }, (_, at) => (def: SpaceDef) => {
 				const page = pageOf(def, "bp");
@@ -520,16 +519,16 @@ describe("words and names", () => {
 			);
 		const box = [hello("bp"), when("box", until(40))];
 		expect(await hereOf(live(5), "bp", box)).toEqual([
-			"Only there at times: “Part 0”, “Part 1”, “Part 2”, “Part 3”, “Part 4”",
+			"Only there at times: “Part 0”, “Part 1”, “Part 2” and 2 more",
 		]);
 		expect(await hereOf(live(30), "bp", box)).toEqual([
-			"Only there at times: “Part 0”, “Part 1”, “Part 2”, “Part 3”, “Part 4” and 25 more",
+			"Only there at times: “Part 0”, “Part 1”, “Part 2” and 27 more",
 		]);
 		const each = Array.from({ length: 7 }, (_, at) =>
 			when(`part_${at}`, until(40)),
 		);
 		expect(await hereOf(live(9), "bp", [hello("bp"), ...each])).toEqual([
-			"Only there at times: “Part 0”, “Part 1”, “Part 2”, “Part 3”, “Part 4” and 2 more",
+			"Only there at times: “Part 0”, “Part 1”, “Part 2” and 4 more",
 		]);
 	});
 });

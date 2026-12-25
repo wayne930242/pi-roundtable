@@ -43,6 +43,9 @@ describeDb("a Space as a whole, on the page", () => {
 	let sent: string[] = [];
 	/** The next write is done, and its answer lost on the way back. */
 	let lose = false;
+	/** Stands in the next answer to a write in place of what the host said there. */
+	let standing: object | undefined;
+	let resting: "disabled" | "login" | undefined;
 	beforeAll(async () => {
 		host = await spacePageHost();
 		f = await spacePage();
@@ -80,11 +83,25 @@ describeDb("a Space as a whole, on the page", () => {
 					init,
 					who,
 				);
+				if (resting && path.endsWith("/shares")) {
+					const person = await other();
+					return Response.json({
+						people: [{ id: person.id, name: person.name, resting }],
+					});
+				}
 				if ((init?.method ?? "GET") !== "GET") {
 					sent.push(`${init?.method} ${path.split(host.id)[1]}`);
 					if (lose) {
 						lose = false;
 						throw new TypeError("the answer was lost");
+					}
+					if (standing) {
+						const said = {
+							...((await response.json()) as object),
+							...standing,
+						};
+						standing = undefined;
+						return Response.json(said);
 					}
 				}
 				return response;
@@ -105,6 +122,18 @@ describeDb("a Space as a whole, on the page", () => {
 	const sheet = () => f.find("dialog[open]")?.textContent ?? "";
 	const press = (name: string, scope = "dialog[open]") =>
 		f.page.click(f.button(name, scope));
+	/** What he does on another device meanwhile. */
+	const elsewhere = async (path: string, method = "POST") => {
+		const answer = await host.answer(`api/spaces/${host.id}/${path}`, {
+			method,
+			body: JSON.stringify({ requestId: crypto.randomUUID() }),
+		});
+		expect(answer.status).toBe(200);
+	};
+	const undo = () => f.find(".toaster .toast-action");
+	/** The notice of a share: who sees the Space, and nothing else. */
+	const isSeen = (name: string) => says(`You and ${name} see it now`, toast);
+	const isAlone = () => says("Only you see it now", toast);
 	const choose = async (name: string) => {
 		await press("More", ".space-head");
 		await f.until(() => document.querySelector('[role="menuitem"]'), "menu");
@@ -122,14 +151,14 @@ describeDb("a Space as a whole, on the page", () => {
 		expect(sheet()).not.toContain("Pages you add later are seen too.");
 		await press(name);
 		expect(sheet()).toContain(
-			`${name} sees every page and can add an entry, but cannot press any other button or change this Space. Pages you add later are seen too.`,
+			`${name} sees every page and can add an entry, but cannot ask a knight, or change a schedule or this Space. Pages you add later are seen too.`,
 		);
 		expect(sent).toEqual([]);
 		await press(`Share with ${name}`);
-		await says(`${name} sees it now`, toast);
+		await isSeen(name);
 		await says(`You and ${name} see it`);
 		await press("Undo", ".toaster");
-		await says(`${name} does not see it any more`, toast);
+		await isAlone();
 		await says("Only you see it");
 		expect(sent.map((one) => one.split("/")[0])).toEqual(["PUT ", "DELETE "]);
 	});
@@ -141,7 +170,7 @@ describeDb("a Space as a whole, on the page", () => {
 		await says(name, sheet);
 		await press(name);
 		await press(`Share with ${name}`);
-		await says(`${name} sees it now`, toast);
+		await isSeen(name);
 
 		await as("member");
 		expect(f.find('.space-head [aria-label="More"]')).toBeNull();
@@ -158,6 +187,7 @@ describeDb("a Space as a whole, on the page", () => {
 		await f.type('[data-el="entry"] [name="dia"]', "77");
 		await press("Save it", '[data-el="entry"]');
 		await f.until(() => toast() !== "", "recorded");
+		const recorded = toast();
 		expect(f.find(".toaster .toast-action")).toBeNull();
 		expect(sent).toEqual(["POST /records"]);
 		await f.type('[data-el="entry"] [name="note"]', "half a thought");
@@ -175,8 +205,28 @@ describeDb("a Space as a whole, on the page", () => {
 		expect(f.find("[data-el]")).toBeNull();
 		// The notice of his own entry is all that may still be fading.
 		expect(f.find(".space-room")?.textContent).not.toContain("123/77");
+		expect(recorded).toContain("Recorded 123/77");
 	});
 
+	test("a shared person asking again hears what was saved", async () => {
+		const { id } = await other();
+		const path = `shares/${encodeURIComponent(id)}`;
+		await elsewhere(path, "PUT");
+		try {
+			await as("member");
+			await f.type('[data-el="entry"] [name="sys"]', "124");
+			await f.type('[data-el="entry"] [name="dia"]', "80");
+			lose = true;
+			await press("Save it", '[data-el="entry"]');
+			await says("Not sure whether it was saved");
+			await press("Ask again", '[data-el="entry"]');
+			await says("only once", toast);
+			expect(toast()).toContain("124/80");
+			expect(sent).toEqual(["POST /records", "POST /records"]);
+		} finally {
+			await elsewhere(path, "DELETE");
+		}
+	});
 	test("the owner looks at it as the other one, and nothing he does there is kept", async () => {
 		await as("owner");
 		const { name } = await other();
@@ -184,7 +234,7 @@ describeDb("a Space as a whole, on the page", () => {
 		await says(name, sheet);
 		await press(name);
 		await press(`Share with ${name}`);
-		await says(`${name} sees it now`, toast);
+		await isSeen(name);
 		await choose("Who sees it");
 		await says("Sees it, and can add an entry", sheet);
 		sent = [];
@@ -199,6 +249,7 @@ describeDb("a Space as a whole, on the page", () => {
 		await f.type('[data-el="entry"] [name="dia"]', "99");
 		await press("Save it", '[data-el="entry"]');
 		await says("This is a preview. Nothing is recorded.", toast);
+		const preview = toast();
 		expect(sent).toEqual([]);
 		await press("Back to mine", ".space-seen");
 		await f.until(() => f.find('.space-head [aria-label="More"]'), "his own");
@@ -210,9 +261,36 @@ describeDb("a Space as a whole, on the page", () => {
 		await choose("Who sees it");
 		await says("Sees it, and can add an entry", sheet);
 		await press(`Stop sharing with ${name}`);
-		await says(`${name} does not see it any more`, toast);
+		await isAlone();
+		expect(preview).toContain("199/99");
 	});
 
+	for (const [reason, words] of [
+		["disabled", "Can't see it now: the account is disabled"],
+		["login", "Can't see it now: unable to sign in"],
+	] as const)
+		test(`the owner can stop a ${reason} grant without previewing it`, async () => {
+			await as("owner");
+			const { id, name } = await other();
+			await elsewhere(`shares/${encodeURIComponent(id)}`, "PUT");
+			resting = reason;
+			try {
+				await choose("Who sees it");
+				await f.until(
+					() => f.find(`dialog [aria-label="Stop sharing with ${name}"]`),
+					"the grant",
+				);
+				expect(sheet()).toContain(words);
+				expect(sheet()).toContain("Only you see it now");
+				expect(f.find(`dialog [aria-label="As ${name} sees it"]`)).toBeNull();
+				await press(`Stop sharing with ${name}`);
+				await isAlone();
+				expect(sent).toEqual([`DELETE /shares/${encodeURIComponent(id)}`]);
+			} finally {
+				resting = undefined;
+				await elsewhere(`shares/${encodeURIComponent(id)}`, "DELETE");
+			}
+		});
 	test("another name, and back to the one before", async () => {
 		await as("owner");
 		const before = f.find(".space-name h1")?.textContent ?? "";
@@ -238,8 +316,101 @@ describeDb("a Space as a whole, on the page", () => {
 		expect(sent).toEqual(["POST /archive", "POST /archive"]);
 		await f.until(() => f.book.cards?.length === 0, "off the shelf");
 		await press("Undo", ".toaster");
-		await says("is back as it was", toast);
+		await says("is back. Only you see it now", toast);
 		await f.until(() => f.book.cards?.length === 1, "on the shelf");
+	});
+
+	test("asked for again, he is told how it stands by then, and offered no undo of what does not stand", async () => {
+		await as("owner");
+		const { id, name } = await other();
+		lose = true;
+		await choose("Who sees it");
+		await says(name, sheet);
+		await press(name);
+		await press(`Share with ${name}`);
+		await says("Not sure whether that went through.", toast);
+		await elsewhere(`shares/${encodeURIComponent(id)}`, "DELETE");
+		await press("Ask again", ".toaster");
+		await isAlone();
+		expect(undo()).toBeNull();
+
+		await as("owner");
+		lose = true;
+		await choose("Archive");
+		await says("Not sure whether that went through.", toast);
+		await elsewhere("restore");
+		await press("Ask again", ".toaster");
+		await says("is back. Only you see it now", toast);
+		expect(toast()).not.toContain("Archived");
+		expect(undo()).toBeNull();
+		expect(window.location.hash).toBe(`#/space/${host.id}`);
+	});
+
+	test("the notice names the schedules that stand still or go on, and no more than those", async () => {
+		await as("owner");
+		standing = { paused: ["Evening look"], going: ["Morning look"] };
+		await choose("Archive");
+		await says(
+			"”. Paused: Evening look. This still runs by itself: Morning look. Only you see it now",
+			toast,
+		);
+		standing = { paused: ["Weekly look", "Late look"] };
+		await press("Undo", ".toaster");
+		await says(
+			"is back. Still paused: Weekly look, Late look. Only you see it now",
+			toast,
+		);
+	});
+
+	test("the undo of a share goes when the Space is archived; the undo of that tells who sees it", async () => {
+		await as("owner");
+		const { id, name } = await other();
+		const undos = () =>
+			[...f.page.container.querySelectorAll(".toaster .toast-action")].length;
+		await choose("Who sees it");
+		await says(name, sheet);
+		await press(name);
+		await press(`Share with ${name}`);
+		await isSeen(name);
+		expect(undos()).toBe(1);
+		await choose("Archive");
+		await says("Archived “", toast);
+		expect(toast()).not.toContain(`${name} see it now`);
+		expect(undos()).toBe(1);
+		// On another device he stops it all the same.
+		const stopped = await host.answer(
+			`api/spaces/${host.id}/shares/${encodeURIComponent(id)}`,
+			{
+				method: "DELETE",
+				body: JSON.stringify({ requestId: crypto.randomUUID() }),
+			},
+		);
+		expect(stopped.status).toBe(200);
+		await press("Undo", ".toaster");
+		await says("is back. Only you see it now", toast);
+		await f.until(() => f.book.cards?.length === 1, "on the shelf");
+	});
+
+	test("it goes as well when the Space was archived somewhere else", async () => {
+		await as("owner");
+		const { name } = await other();
+		await choose("Who sees it");
+		await says(name, sheet);
+		await press(name);
+		await press(`Share with ${name}`);
+		await isSeen(name);
+		const requestId = crypto.randomUUID();
+		const ask = (path: string, body: object) =>
+			host.answer(`api/spaces/${host.id}/${path}`, {
+				method: "POST",
+				body: JSON.stringify(body),
+			});
+		expect((await ask("archive", { requestId })).status).toBe(200);
+		await f.page.act(() => f.book.load());
+		expect(toast()).not.toContain(`${name} see it now`);
+		expect(
+			(await ask("restore", { requestId: crypto.randomUUID() })).status,
+		).toBe(200);
 	});
 
 	test("later on it is put back from the list of the archived ones", async () => {
@@ -251,7 +422,6 @@ describeDb("a Space as a whole, on the page", () => {
 		await f.until(() => f.find(".space-put-away button"), "the list");
 		await press("Put it back");
 		await says("is back", toast);
-		expect(toast()).not.toContain("as it was");
 		await f.until(() => f.book.cards?.length === 1, "on the shelf");
 	});
 });

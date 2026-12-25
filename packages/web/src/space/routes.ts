@@ -24,9 +24,11 @@ import {
 	type RecordAct,
 	touchInput,
 } from "./input.ts";
+import { SWEEP } from "./limits.ts";
 import { OwnerRoutes } from "./owner-routes.ts";
 import { partFrame } from "./part-frame.ts";
 import { sourcesOf } from "./parts.ts";
+import { restingFor } from "./people.ts";
 import { type PressDesk, Presses } from "./press.ts";
 import { RecordStore, type Telling } from "./records.ts";
 import { SpaceError } from "./refusal.ts";
@@ -50,6 +52,8 @@ export class SpaceApi {
 	readonly #desk: PressDesk;
 	readonly #views: SpaceViews;
 	readonly #owners: OwnerRoutes;
+	#sweeper: ReturnType<typeof setInterval> | undefined;
+	#sweeping: Promise<void> | undefined;
 	constructor(
 		private readonly host: OwnerAppOptions,
 		private readonly options: NonNullable<OwnerAppOptions["spaces"]>,
@@ -105,8 +109,10 @@ export class SpaceApi {
 
 	/** Whether someone shares a Space with this person. */
 	async seenBy(person: string): Promise<boolean> {
-		const reach = { own: false, shared: true };
-		const spaces = spacesOf(teamOf(this.host) ?? "", person, reach);
+		const team = teamOf(this.host) ?? "";
+		const resting = await restingFor(this.host, { team, me: person });
+		const reach = { own: false, shared: { resting: () => resting } };
+		const spaces = spacesOf(team, person, reach);
 		return (await spaces.shared(this.host.database)).length > 0;
 	}
 
@@ -124,19 +130,34 @@ export class SpaceApi {
 		});
 	}
 
-	/** What the Builder does goes on without a request, and after a restart. */
+	/** What was begun goes on without a request, and after a restart. */
 	start(): void {
 		this.builder.runs.start();
-		const { logger } = this.host;
-		this.#desk.shelving
-			.finishAll(teamOf(this.host) ?? "")
-			.catch((error: unknown) =>
-				logger.warn(errorKind(error), "archived Spaces were not seen to"),
-			);
+		this.#sweep();
+		this.#sweeper = setInterval(() => this.#sweep(), SWEEP.ms);
 	}
-	stop(): Promise<void> {
+	async stop(): Promise<void> {
+		clearInterval(this.#sweeper);
 		this.#desk.sources.stop();
-		return this.builder.runs.stop();
+		await Promise.all([this.#sweeping, this.builder.runs.stop()]);
+	}
+	/** Sees to what a request left undone, and to what nobody tells of; one look at a time. */
+	#sweep(): void {
+		if (this.#sweeping) return;
+		const team = teamOf(this.host) ?? "";
+		const looks = [this.#desk.shelving.finishAll(team), this.sync.rests(team)];
+		this.#sweeping = Promise.all(
+			looks.map((look) =>
+				look.catch((error: unknown) =>
+					this.host.logger.warn(
+						errorKind(error),
+						"a look at the Spaces failed",
+					),
+				),
+			),
+		).then(() => {
+			this.#sweeping = undefined;
+		});
 	}
 
 	/** Tells every Space of this person that shows numbers of the source. */

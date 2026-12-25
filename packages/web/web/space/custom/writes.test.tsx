@@ -2,6 +2,7 @@
 // only after his press on the page's own sheet.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { ActionMenuHost } from "../../components/action-menu.tsx";
+import { share } from "../acts.ts";
 import { serverOf, spaceOf } from "../parts/extra/parts-fixture.tsx";
 import { uuid } from "../space-fixture.ts";
 import {
@@ -159,6 +160,59 @@ test("without an answer the page says that it is not sure, and the same words ar
 	expect(
 		new Set(f.server.writes().map(({ body }) => body.requestId)).size,
 	).toBe(2);
+});
+
+test("a shared reader can add but not change, and a repeated press tells what was saved once", async () => {
+	const server = serverOf(mapped());
+	server.space().view = { ...server.space().view, by: "Ada" };
+	await start(server);
+	expect((await done(f.ask(await changing({ far: 19 })))).ok).toBe(false);
+	expect(server.writes()).toHaveLength(0);
+	server.lose = 1;
+	expect((await done(f.ask(adding()))).ok).toBe(false);
+	expect((await done(f.ask(adding()))).ok).toBe(true);
+	expect(notices().at(-1)).toContain("It was saved, and only once.");
+	expect(notices().at(-1)).toContain(place.name);
+	expect(notices().at(-1)).not.toContain("Undo");
+});
+
+test("a receipt with no words cannot repeat a form that is no longer shared", async () => {
+	const server = serverOf(mapped());
+	server.space().view = { ...server.space().view, by: "Ada" };
+	await start(server);
+	server.more = (method) =>
+		method === "POST"
+			? Response.json({
+					rev: 2,
+					record: {
+						id: uuid(3),
+						kind: "place",
+						text: "",
+						vals: {},
+						version: 1,
+					},
+				})
+			: undefined;
+	expect((await done(f.ask(adding()))).ok).toBe(true);
+	expect(notices().at(-1)).toBe("It was saved after all.");
+});
+
+test("sharing and recording in a custom part leave only the newest undo", async () => {
+	await start();
+	f.server.more = (method) =>
+		method === "PUT"
+			? Response.json({ sees: true, people: ["Ann"] })
+			: undefined;
+	await done(share(f.book, uuid(1), { id: "ann", name: "Ann" }, true));
+	expect(notices().at(-1)).toContain("You and Ann see it now");
+	await done(f.ask(adding()));
+	expect(notices().filter((text) => text.includes("Undo"))).toHaveLength(1);
+	expect(notices().join(" ")).not.toContain("You and Ann");
+	// A late receipt that leaves nothing to undo also replaces the previous notice.
+	f.server.more = (method) =>
+		method === "PUT" ? Response.json({ sees: false, people: [] }) : undefined;
+	await done(share(f.book, uuid(1), { id: "ann", name: "Ann" }, true));
+	expect(notices()).toEqual(["Only you see it now"]);
 });
 
 test("a refusal goes to the part as one sentence", async () => {

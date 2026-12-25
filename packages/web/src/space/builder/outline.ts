@@ -1,5 +1,5 @@
 import { dot, line, rect, text } from "./svg.ts";
-import { cut } from "./widths.ts";
+import { cut, widthOf } from "./widths.ts";
 
 /**
  * What a custom part will roughly look like, as the Builder gives it: a few shapes, placed in
@@ -49,7 +49,8 @@ export function outlined(
 ): string {
 	const x = (n: number) => left + (n / 100) * w;
 	const y = (n: number) => top + (n / 100) * h;
-	return shapes
+	const labels: string[] = [];
+	const marks = shapes
 		.map((shape) => {
 			if ("rect" in shape) {
 				const [at, down, wide, high] = shape.rect;
@@ -78,9 +79,18 @@ export function outlined(
 				);
 			}
 			const [at, down] = shape.text;
-			const room = ((100 - at) / 100) * w;
-			const words = cut(shape.say, room / 12);
-			return text(x(at), Math.max(y(down), top + 10), words, "dim");
+			// Paint labels last on the same ground as the box, even when the model
+			// puts a stroke through a digit or supplies the legend before the lines.
+			const words = cut(shape.say, Math.max(1, (w - 4) / 10));
+			const width = widthOf(words) * 10 + 4;
+			const start = Math.max(left, Math.min(x(at) - 2, left + w - width));
+			const baseline = Math.max(top + 10, Math.min(y(down), top + h - 3));
+			labels.push(
+				rect(start, baseline - 10, width, 13, "box", 1) +
+					text(start + 2, baseline, words, "key"),
+			);
+			return "";
 		})
 		.join("");
+	return marks + labels.join("");
 }
