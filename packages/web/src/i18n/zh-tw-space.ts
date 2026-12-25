@@ -129,6 +129,7 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"“{form}” reads: {queries}": "「{form}」會讀{queries}",
 	"“{form}” now reads: {queries}": "「{form}」改讀{queries}",
 	"{names} will also see: {what}": "{names}也會看到：{what}",
+	"{name} ({address})": "{name}（{address}）",
 	"Schedule: {title}": "排程：{title}",
 	"If you undo this: {what}": "如果復原：{what}",
 	"{before} (now {name})": "{before}（改名為{name}）",

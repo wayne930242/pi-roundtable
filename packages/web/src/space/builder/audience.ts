@@ -2,12 +2,14 @@ import type { SQL, TransactionSQL } from "bun";
 import type { OwnerAppOptions } from "../../app/app-options.ts";
 import { message } from "../../features.ts";
 import type { SpaceAccess } from "../access.ts";
+import { isGuest } from "../guests/store.ts";
 import { LIMITS } from "../limits.ts";
 import { nameOf } from "../people.ts";
 import { markOf } from "../receipts.ts";
 import { SpaceError } from "../refusal.ts";
 import type { Query, SpaceDef } from "../types.ts";
 import { addressed, comparedWith } from "./disclosure.ts";
+import { fill } from "./say.ts";
 import { worldOf } from "./world.ts";
 
 /** One opaque mark per drawing or version transition. The remaining pieces
@@ -39,8 +41,8 @@ function covered(
 export const transition = (space: string, from: number, to: number) =>
 	markOf(space, from, to);
 
-/** Count grants, not successful sign-ins. A missing principal is not evidence of
- * disability. Lock existing principals in id order, including disabled ones. */
+/** Count grants, not successful sign-ins. Only an explicit disability or End
+ * rules a holder out. Lock each set in id order, including those ruled out. */
 async function holders(
 	sql: SQL | TransactionSQL,
 	team: string,
@@ -48,13 +50,23 @@ async function holders(
 	lock = false,
 ) {
 	if (!space) return [];
-	const rows: { person: string; enabled: boolean; stamp: string | null }[] =
-		await sql`
-		WITH grants AS (SELECT person_id FROM web_space_shares WHERE team_id=${team} AND space_id=${space}),
+	const rows: {
+		person: string;
+		enabled: boolean;
+		stamp: string | null;
+		name: string | null;
+		address: string | null;
+	}[] = await sql`
+		WITH grants AS (SELECT person_id, person_id LIKE 'guest:%' AS guest
+			FROM web_space_shares WHERE team_id=${team} AND space_id=${space}),
 		people AS (SELECT id, disabled_at, xmin::text AS stamp FROM principals
-			WHERE id IN (SELECT person_id FROM grants) ORDER BY id ${lock ? sql`FOR SHARE` : sql``})
-		SELECT s.person_id AS person, p.disabled_at IS NULL AS enabled, p.stamp
-		FROM grants s LEFT JOIN people p ON p.id=s.person_id
+			WHERE id IN (SELECT person_id FROM grants WHERE NOT guest) ORDER BY id ${lock ? sql`FOR SHARE` : sql``}),
+		guests AS (SELECT id, name, address, ended_at, xmin::text AS stamp FROM web_space_guests
+			WHERE team_id=${team} AND id IN (SELECT person_id FROM grants WHERE guest)
+			ORDER BY id ${lock ? sql`FOR SHARE` : sql``})
+		SELECT s.person_id AS person, CASE WHEN s.guest THEN g.ended_at IS NULL ELSE p.disabled_at IS NULL END AS enabled,
+			coalesce(p.stamp, g.stamp) AS stamp, g.name, g.address
+		FROM grants s LEFT JOIN people p ON p.id=s.person_id LEFT JOIN guests g ON g.id=s.person_id
 		ORDER BY s.person_id`;
 	return rows;
 }
@@ -68,9 +80,19 @@ export async function audience(
 	snapshot?: Awaited<ReturnType<typeof holders>>,
 ) {
 	const grants = snapshot ?? (await holders(app.database, access.team, space));
-	const ids = grants.filter((r) => r.enabled).map((r) => r.person);
+	const enabled = grants.filter((r) => r.enabled);
+	const ids = enabled.map((r) => r.person);
 	const names = await Promise.all(
-		ids.map(async (id) => {
+		enabled.map(async ({ person: id, name: guest, address }) => {
+			if (isGuest(id)) {
+				const name = guest?.trim();
+				if (name && address)
+					return fill(message(app.presentation, "{name} ({address})"), {
+						name,
+						address,
+					});
+				return name || address || message(app.presentation, "Someone");
+			}
 			const name = await nameOf(app, id);
 			return name.trim() && name !== id
 				? name
