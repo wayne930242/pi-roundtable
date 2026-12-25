@@ -298,6 +298,46 @@ test("a repeat can only show children consistent with its active filter", () => 
 	expect(sharedView(fits(def)).def.pages[0]?.els.never).toBeUndefined();
 });
 
+test("row conditions must fit both a typed filter and the query's standing conditions", () => {
+	for (const op of ["eq", "gte"] as const) {
+		const els: Record<string, El> = {
+			field: { type: "NumberField", props: { label: "Far", at: "/ui/min" } },
+			rows: {
+				type: "Stack",
+				props: {},
+				repeat: { query: "ten", where: [{ f: "km", at: "/ui/min", op }] },
+				...at("min", { gt: 5 }),
+				children: ["low", "high", "ok"],
+			},
+			low: {
+				type: "Text",
+				props: { text: "low" },
+				visible: { $state: "/data/ten/row/km", lte: 5 },
+			},
+			high: {
+				type: "Text",
+				props: { text: "high" },
+				visible: { $state: "/data/ten/row/km", gt: 10 },
+			},
+			ok: {
+				type: "Text",
+				props: { text: "ok" },
+				visible: { $state: "/data/ten/row/km", gt: 6 },
+			},
+		};
+		const def = space(els, ["field", "rows"]);
+		def.queries.ten = {
+			from: "walk",
+			pick: "rows",
+			limit: 10,
+			all: [{ f: "km", op: "lte", v: 10 }],
+		};
+		expect(sharedView(fits(def)).def.pages[0]?.els.rows?.children).toEqual([
+			"ok",
+		]);
+	}
+});
+
 test("only a live filter on a shared list or repeat needs its field", () => {
 	const where = [
 		{ f: "secret", op: "eq", at: "/ui/word" as const, any: "all" } as const,
