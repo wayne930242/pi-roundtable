@@ -1,9 +1,9 @@
-import type { TransactionSQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import type { OwnerAppOptions } from "../../app/app-options.ts";
 import { message } from "../../features.ts";
 import type { SpaceAccess } from "../access.ts";
 import { LIMITS } from "../limits.ts";
-import { grantsOf, nameOf, readerStates, sharedWith } from "../people.ts";
+import { nameOf } from "../people.ts";
 import { markOf } from "../receipts.ts";
 import { SpaceError } from "../refusal.ts";
 import type { Query, SpaceDef } from "../types.ts";
@@ -39,18 +39,44 @@ export function covered(
 export const transition = (space: string, from: number, to: number) =>
 	markOf(space, from, to);
 
+/** Count grants, not successful sign-ins. A missing principal is not evidence of
+ * disability. Lock existing principals in id order, including disabled ones. */
+async function holders(
+	sql: SQL | TransactionSQL,
+	team: string,
+	space: string | null,
+	lock = false,
+) {
+	if (!space) return [];
+	const rows: { person: string; enabled: boolean; stamp: string | null }[] =
+		await sql`
+		WITH grants AS (SELECT person_id FROM web_space_shares WHERE team_id=${team} AND space_id=${space}),
+		people AS (SELECT id, disabled_at, xmin::text AS stamp FROM principals
+			WHERE id IN (SELECT person_id FROM grants) ORDER BY id ${lock ? sql`FOR SHARE` : sql``})
+		SELECT s.person_id AS person, p.disabled_at IS NULL AS enabled, p.stamp
+		FROM grants s LEFT JOIN people p ON p.id=s.person_id
+		ORDER BY s.person_id`;
+	return rows;
+}
+
 /** The people and the wording come from the same reading. Nothing about a reader
  * is passed to the model, or stored on a drawing. */
 export async function audience(
 	app: OwnerAppOptions,
 	access: SpaceAccess,
 	space: string | null,
-	active?: string[],
+	snapshot?: Awaited<ReturnType<typeof holders>>,
 ) {
-	const grants =
-		active ?? (space ? await grantsOf(app.database, access.team, space) : []);
-	const ids = await sharedWith(app, access, grants);
-	const names = await Promise.all(ids.map((id) => nameOf(app, id)));
+	const grants = snapshot ?? (await holders(app.database, access.team, space));
+	const ids = grants.filter((r) => r.enabled).map((r) => r.person);
+	const names = await Promise.all(
+		ids.map(async (id) => {
+			const name = await nameOf(app, id);
+			return name.trim() && name !== id
+				? name
+				: message(app.presentation, "Someone");
+		}),
+	);
 	const world = ids.length ? await worldOf(app, access.me) : undefined;
 	return {
 		names,
@@ -101,21 +127,12 @@ export async function withAudience<T>(
 	) => Promise<T>,
 ): Promise<T> {
 	for (let tries = 0; ; tries++) {
-		const before = space
-			? await readerStates(app.database, access.team, space)
-			: [];
-		const readers = await audience(
-			app,
-			access,
-			space,
-			before.filter((r) => r.enabled).map((r) => r.person),
-		);
+		const before = await holders(app.database, access.team, space);
+		const readers = await audience(app, access, space, before);
 		try {
 			return (await app.database.begin((tx) =>
 				work(tx, async () => {
-					const locked = space
-						? await readerStates(tx, access.team, space, true)
-						: [];
+					const locked = await holders(tx, access.team, space, true);
 					if (JSON.stringify(before) !== JSON.stringify(locked)) {
 						// A stream of changes must not discard an already checked build.
 						if (tries >= 3) return undefined;

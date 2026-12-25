@@ -76,7 +76,7 @@ export async function restingShare(
 		return "login";
 }
 
-/** Names on the shelf, notices and the Builder's drawing all count the same people. */
+/** The shelf and notices count current readers. A drawing counts even resting logins. */
 export async function sharedWith(
 	host: Host,
 	access: Login,
