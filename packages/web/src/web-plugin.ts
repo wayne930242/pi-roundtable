@@ -44,6 +44,7 @@ import { loadVapid } from "./push/vapid.ts";
 import { accessVisitors, consoleVisitors } from "./visitors.ts";
 import { WEB_APP, WebAppRegistry } from "./web-app.ts";
 import { checkRegistered } from "./web-plugin-checks.ts";
+import { guestEntry } from "./web-plugin-guests.ts";
 import { accessViewOf, hostedLinks } from "./web-plugin-hosted.ts";
 import { type ToolSlots, toolSlots, webTools } from "./web-plugin-tools.ts";
 import { webSkills } from "./web-skills.ts";
@@ -57,11 +58,8 @@ const SESSION_SWEEP_MS = 86_400_000;
 const PASSWORD_SOCKET_LIFE_MS = 3_600_000;
 
 /**
- * The owners' web console: conversations, transcripts, memory notes, and the agent team, served
- * on a route of the host's listener and updated live. Every request needs the configured `auth`
- * to vouch for the person and `IDENTITY` to name them an owner. The options are checked here, so
- * missing authentication or a bad setting throws when the config is loaded; whether `none` fits
- * the listener and whether the password is long enough are checked when the host sets up.
+ * The console checks the options here and the listener and password at setup. Its visitors need
+ * `auth` and `IDENTITY`. Guests reach neither: their listener serves shared Spaces only.
  */
 export function webConsole(options: WebConsoleOptions): RoundtablePlugin {
 	const settings = resolveOptions(options);
@@ -70,18 +68,12 @@ export function webConsole(options: WebConsoleOptions): RoundtablePlugin {
 	const schedules = settings.panes.includes("schedules");
 	const slots = toolSlots();
 	let app: OwnerApp | undefined;
-	const migrations = [
-		...(rooms
-			? [
-					...APP_MIGRATIONS,
-					...WebhookStore.migrations,
-					ConnectorAddRequestStore.migration,
-				]
-			: []),
-		...(auth.mode === "oidc"
-			? [WebSessions.migration, WebSessions.jsonValuesMigration]
-			: []),
-	];
+	const migrations = rooms
+		? [...APP_MIGRATIONS, ...WebhookStore.migrations]
+		: [];
+	if (rooms) migrations.push(ConnectorAddRequestStore.migration);
+	if (auth.mode === "oidc")
+		migrations.push(WebSessions.migration, WebSessions.jsonValuesMigration);
 	return definePlugin({
 		name: "web-console",
 		...(migrations.length > 0 ? { migrations } : {}),
@@ -418,6 +410,7 @@ async function build(
 		listeners.push(() => app.changed());
 		sessionEnded = (id) => app.sessionEnded(id);
 	}
+	const guest = guestEntry(settings, context, app);
 	const server = new ConsoleServer({
 		mount: settings.mount,
 		assets,
@@ -456,6 +449,11 @@ async function build(
 		},
 		logger,
 	});
+	const http = server.routes(
+		settings.listener,
+		rooms ? settings.uploadMaxBytes + UPLOAD_FRAMING_BYTES : undefined,
+	);
+	if (guest) http.push(guest.route);
 	return {
 		...(rooms ? { tools: webTools(slots, app) } : {}),
 		services: [
@@ -464,6 +462,7 @@ async function build(
 				async start() {
 					checkRegistered(settings, webApp, agents, logger);
 					await slots.webhooks.current?.reconcile();
+					await guest?.start();
 					webApp.seal();
 					server.start();
 					app?.start();
@@ -482,6 +481,7 @@ async function build(
 					}
 				},
 				stop: async () => {
+					guest?.stop();
 					clearInterval(sweeper);
 					await Promise.all([app?.stop(), server.stop()]);
 				},
@@ -490,11 +490,7 @@ async function build(
 		...(app
 			? { surfaces: [app.surface], directChannels: [app.directChannel] }
 			: {}),
-		// An upload is a form with one file in it: the limit of the file and its framing.
-		http: server.routes(
-			settings.listener,
-			rooms ? settings.uploadMaxBytes + UPLOAD_FRAMING_BYTES : undefined,
-		),
+		http,
 		dashboard: [`Web console: ${settings.origin}${settings.mount}/`],
 	};
 }

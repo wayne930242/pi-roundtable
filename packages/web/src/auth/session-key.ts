@@ -14,11 +14,11 @@ import { PluginError } from "pi-roundtable";
 
 const KEY_BYTES = 32;
 
-const readKey = (file: string): Buffer => {
+const readKey = (file: string, guest: boolean): Buffer => {
 	const key = readFileSync(file);
 	if (key.length !== KEY_BYTES)
 		throw new PluginError(
-			`pi-roundtable-web: ${file} holds ${key.length} bytes, not ${KEY_BYTES}. It is the console's session key: delete it to sign everyone out and make a new one, or restore it`,
+			`pi-roundtable-web: ${file} holds ${key.length} bytes, not ${KEY_BYTES}. ${guest ? "Restore the guest sign-in key or delete it to cancel pending sign-ins and generate a new key." : "It is the console's session key: delete it to sign everyone out and make a new one, or restore it"}`,
 		);
 	return key;
 };
@@ -38,7 +38,7 @@ export function loadSessionKey(
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	let key: Buffer;
 	try {
-		key = readKey(file);
+		key = readKey(file, filename !== "session.key");
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 		// Written whole under a temporary name, then linked into place: a second start never
@@ -56,7 +56,7 @@ export function loadSessionKey(
 		} finally {
 			unlinkSync(temp);
 		}
-		key = readKey(file);
+		key = readKey(file, filename !== "session.key");
 	}
 	if (statSync(file).mode & 0o077) {
 		chmodSync(file, 0o600);

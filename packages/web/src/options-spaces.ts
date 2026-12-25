@@ -101,7 +101,11 @@ function checkGuests(guest: SpaceGuestOptions) {
 		!guest ||
 		!text(guest.hostname) ||
 		URL.parse(`https://${guest.hostname}`)?.host !== guest.hostname ||
-		!/^[a-z0-9.-]+(?::\d+)?$/.test(guest.hostname)
+		!/^[a-z0-9.-]+(?::\d+)?$/.test(guest.hostname) ||
+		guest.hostname
+			.split(":")[0]
+			?.split(".")
+			.some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
 	)
 		fail("spaces.guests.hostname must be a host name, without scheme or path");
 	if (
@@ -125,7 +129,8 @@ function checkGuests(guest: SpaceGuestOptions) {
 		fail("spaces.guests.ownerSubs must list Google subjects");
 	if (
 		guest.keyFile !== undefined &&
-		!/^guest(?:-[a-z0-9-]+)?\.key$/.test(guest.keyFile)
+		(!text(guest.keyFile) ||
+			!/^guest(?:-[a-z0-9-]+)?\.key$/.test(guest.keyFile))
 	)
 		fail("spaces.guests.keyFile must be guest.key or guest-<name>.key");
 }
