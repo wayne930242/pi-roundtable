@@ -134,10 +134,7 @@ export class OnPage {
 		return { ...this.page, els: { ...this.page.els, [id]: el } };
 	}
 
-	/**
-	 * Everything that differs from the live page and is not to be seen in the drawing, a sentence for
-	 * each. `acting`: the parts whose press has been told of.
-	 */
+	/** What the drawing misses. `acting` names the parts whose presses were already explained. */
 	told(acting: ReadonlySet<Id>): string[] {
 		const { page, live } = this;
 		const { say } = this.all;
@@ -271,10 +268,7 @@ export class OnPage {
 	#titleIn(names: Names | undefined, page: Page | undefined, id: Id) {
 		return page?.els[id]?.children && names?.title(id);
 	}
-	/**
-	 * The live boxes that have their heading no more, and those of this page that have it instead: one
-	 * of each that read the same is one heading, over another box.
-	 */
+	/** Match headings across boxes before counting any as lost. */
 	#headings(): { lost: Id[]; same: Id[] } {
 		const { page, live } = this;
 		const now = (id: Id) => this.#titleIn(this.#names, page, id);
@@ -423,7 +417,11 @@ export class OnPage {
 							count: asks.days,
 						}),
 					);
-				else if (!told || (asks.from === asked.from && asks.of === asked.of))
+				else if (
+					!told ||
+					asks.pick !== asked.pick ||
+					(asks.from === asked.from && asks.of === asked.of)
+				)
 					names.push(part);
 			}
 			const head = base && answerHead(base.def, asked, world.sources);
