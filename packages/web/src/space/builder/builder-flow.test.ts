@@ -499,7 +499,11 @@ describeDb("a Space through its Builder", () => {
 		};
 		const asked = await host.ask("With a check", space);
 		const call = await host.model.next();
-		expect(JSON.parse(call.text).schedules).toEqual([
+		// Test files may share a database, so another one's schedules of this owner can be there too.
+		const told: { id: string; title: string }[] = JSON.parse(
+			call.text,
+		).schedules;
+		expect(told.filter(({ id }) => id === own || id === others)).toEqual([
 			{ id: own, title: "Morning check" },
 		]);
 		expect(call.text).not.toContain("SCHEDULE");
