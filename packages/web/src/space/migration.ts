@@ -114,6 +114,7 @@ export const spaceMarksMigration: Migration = {
 			digest text NOT NULL, facts text NOT NULL,
 			PRIMARY KEY (team_id, owner_id, space_id, digest),
 			FOREIGN KEY (team_id, owner_id, space_id) REFERENCES web_spaces (team_id, owner_id, id) ON DELETE CASCADE
+				DEFERRABLE INITIALLY DEFERRED
 		)`;
 	},
 };
