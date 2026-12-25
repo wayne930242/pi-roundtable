@@ -22,7 +22,14 @@ import { countSpaces, SpaceStore } from "../store.ts";
 import { askInput, pressInput, talkInput, versionInput } from "./input.ts";
 import { BUILDER } from "./limits.ts";
 import { heldOf } from "./login.ts";
-import { isAs, outdated, STEPS, type TurnRow, toldTurn } from "./plan.ts";
+import {
+	isAs,
+	outdated,
+	STEPS,
+	seenOf,
+	type TurnRow,
+	toldTurn,
+} from "./plan.ts";
 import { type BuilderHost, BuilderRuns } from "./runs.ts";
 import {
 	addAsked,
@@ -91,14 +98,17 @@ export class BuilderApi {
 			...(before !== undefined && { before }),
 			limit: BUILDER.turns + 1,
 		});
+		const shown = rows.slice(0, BUILDER.turns);
+		// Read once if it can be: what is told of it is then what its row shows.
+		const last =
+			(before === undefined && shown.find(({ kind }) => kind === "plan")) ||
+			(await lastPlan(database, talk));
 		return {
 			space,
-			turns: await this.#told(
-				access,
-				rows.slice(0, BUILDER.turns).toReversed(),
-			),
+			turns: await this.#told(access, shown.toReversed()),
 			earlier: rows.length > BUILDER.turns,
 			busy: await busyIn(database, talk),
+			...(last && { last: { plan: last.id, ...seenOf(last) } }),
 		};
 	}
 

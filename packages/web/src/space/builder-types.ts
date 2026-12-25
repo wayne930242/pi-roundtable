@@ -178,13 +178,15 @@ export interface TalkView {
 	earlier: boolean;
 	/** A plan is `thinking` or `building`: words sent now are refused as `busy`. */
 	busy: boolean;
+	/** The last plan of the talk, also when it is not among `turns`. Absent without one. */
+	last?: PlanSeen & { plan: string };
 }
 export interface TalkAsk extends OnceInput {
 	/** Which Space it is about; without it, one not made yet. */
 	space?: string;
 	/** His words, at most `LIMITS.talk` characters. With a drawing still open they are about that. */
 	text: string;
-	/** The last plan of the talk as he saw it; left out where he saw none. */
+	/** The last plan of the talk as he saw it, or as `last` told of it; left out where there was none. */
 	saw?: PlanSeen & { plan: string };
 }
 /** Asked again with the same id, it answers with the same rows as they are by then. */

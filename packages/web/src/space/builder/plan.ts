@@ -95,13 +95,19 @@ export type Step = (typeof STEPS)[number];
 export const outdated = ({ base, cur }: Pick<TurnRow, "base" | "cur">) =>
 	base !== cur;
 
+/** What a page can tell of a plan it saw. A drawing that is replaced is not shown any more. */
+export function seenOf({ state, body: { plan } }: TurnRow): PlanSeen {
+	if (!state) throw new Error("only a plan is at a state");
+	return {
+		state,
+		...(plan && state !== "replaced" && { mark: plan.mark }),
+	};
+}
 /** Whether a plan still is what stood on the page. */
-export const isAs = (
-	{ state, body: { plan } }: TurnRow,
-	saw: PlanSeen,
-): boolean =>
-	state === saw.state &&
-	(state === "replaced" ? undefined : plan?.mark) === saw.mark;
+export function isAs(row: TurnRow, saw: PlanSeen): boolean {
+	const { state, mark } = seenOf(row);
+	return state === saw.state && mark === saw.mark;
+}
 
 function mayOf(row: TurnRow): PlanTurn["may"] {
 	const { state, step, body } = row;
