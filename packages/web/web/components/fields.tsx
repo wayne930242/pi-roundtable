@@ -40,7 +40,7 @@ function withLook<P extends FieldLook & { "aria-invalid"?: AriaInvalid }>(
 /** One line of text. The other kinds of `<input>` each have a component of their own. */
 export function TextField(
 	props: InputProps &
-		FieldLook & { type?: "text" | "search" | "url" | "password" },
+		FieldLook & { type?: "text" | "search" | "url" | "password" | "email" },
 ) {
 	return <BareInput {...withLook(props)} />;
 }
