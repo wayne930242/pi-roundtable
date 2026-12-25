@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import type { SharePerson, SharesView } from "../../../src/api-types.ts";
 import { initialsOf } from "../../components/host-picture.tsx";
 import { Icon } from "../../components/icons.tsx";
@@ -7,9 +7,14 @@ import { translate as t } from "../../lib/messages.ts";
 import { listed, share } from "../acts.ts";
 import type { SpacesBook } from "../book.ts";
 import type { OpenSpace } from "../open-space.ts";
-import { Invitations } from "./invitations.tsx";
 import { useRead } from "./read.ts";
 import { Unread } from "./unread.tsx";
+
+const Invitations = lazy(() =>
+	import("./invitations.tsx").then(({ Invitations }) => ({
+		default: Invitations,
+	})),
+);
 
 /** Who sees a Space: giving it to someone, stopping that, and how it looks to him. */
 export function ShareSheet({
@@ -100,19 +105,27 @@ export function ShareSheet({
 		: t("Only you see it now");
 	if (answer?.guests)
 		return (
-			<Invitations
-				book={book}
-				space={space}
-				open={open}
-				onClose={onClose}
-				onLook={onLook}
-				answer={answer}
-				limit={answer.guests}
-				title={title}
-				principals={principals}
-				others={remaining}
-				again={again}
-			/>
+			<Suspense
+				fallback={
+					<Sheet open={open} title={title} onClose={onClose}>
+						<Unread failed={false} again={again} />
+					</Sheet>
+				}
+			>
+				<Invitations
+					book={book}
+					space={space}
+					open={open}
+					onClose={onClose}
+					onLook={onLook}
+					answer={answer}
+					limit={answer.guests}
+					title={title}
+					principals={principals}
+					others={remaining}
+					again={again}
+				/>
+			</Suspense>
 		);
 	return (
 		<Sheet open={open} title={title} onClose={onClose}>
