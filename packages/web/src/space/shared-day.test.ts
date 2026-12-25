@@ -30,11 +30,11 @@ describeDb("the entries of one a Space is shared with", () => {
 	const statuses = async (asked: Promise<Response>[]) =>
 		(await Promise.all(asked)).map(({ status }) => status);
 	/** Entries of his that are there already: half of them removed, made at `at` or now. */
-	const made = (space: string, count: number, at = new Date()) =>
+	const made = (space: string, count: number, at = new Date(), by = member) =>
 		host.sql`INSERT INTO web_space_records
 			(team_id, owner_id, space_id, id, kind, at, vals, by_id, by_name, via, gone_at, made_at)
 			SELECT ${host.team}, ${OWNER}, ${space}, gen_random_uuid(), 'kg', now() - interval '9 days',
-				'{"kg": 80}'::jsonb, ${member}, 'member', 'page', CASE WHEN n % 2 = 0 THEN now() END,
+				'{"kg": 80}'::jsonb, ${by}, 'someone', 'page', CASE WHEN n % 2 = 0 THEN now() END,
 				${at.toISOString()}::text::timestamptz
 			FROM generate_series(1, ${count}::int) n`;
 	const shared = async () => {
@@ -74,7 +74,8 @@ describeDb("the entries of one a Space is shared with", () => {
 		expect(await host.ok<RecordSaved>(add(space, "member", last))).toEqual(
 			first,
 		);
-		// It is his own number, of this Space; and it is not the owner's.
+		// It is his own number, of this Space; and its owner has none.
+		await made(space, LIMITS.sharedDay, new Date(), OWNER);
 		expect(await statuses([add(space, "guest"), add(space, "owner")])).toEqual([
 			200, 200,
 		]);
