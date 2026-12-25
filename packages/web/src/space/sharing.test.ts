@@ -13,7 +13,32 @@ import {
 } from "../testing/space-host.ts";
 import { seedSpace } from "../testing/space-seed.ts";
 import { health } from "./example/health.ts";
+import { whoSignsIn } from "./people.ts";
 import type { SharesView } from "./share-types.ts";
+
+test("nobody is offered where only owners sign in, or where the host lets nobody else in", async () => {
+	const owner = { id: OWNER, displayName: "Owner", disabled: false };
+	const member = { id: "someone", displayName: "Someone", disabled: false };
+	const host = (admission: string, list: object[]) =>
+		({
+			admission,
+			surface: "app",
+			identity: {
+				owners: async () => [owner],
+				list: async () => list,
+				identities: async () => [{ provider: "app", subject: "someone" }],
+				peek: async () => ({ tier: "member" }),
+			},
+		}) as unknown as Parameters<typeof whoSignsIn>[0];
+	const login = {
+		identity: { provider: "app", subject: "owner" },
+	} as Parameters<typeof whoSignsIn>[1];
+	const offered = async (admission: string, list: object[]) =>
+		(await whoSignsIn(host(admission, list), login)).map(({ id }) => id);
+	expect(await offered("access", [owner])).toEqual([]);
+	expect(await offered("owners", [owner, member])).toEqual([]);
+	expect(await offered("access", [owner, member])).toEqual(["someone"]);
+});
 
 describeDb("sharing a Space", () => {
 	let host: SpaceHost;
@@ -41,15 +66,19 @@ describeDb("sharing a Space", () => {
 
 	test("offers those who can sign in here, and no owner", async () => {
 		const space = await seeded();
-		expect(await shares(space)).toEqual({ people: [] });
 		const [member, guest] = [
 			await personOf(host, "member"),
 			await personOf(host, "guest"),
 		];
-		const all = async () =>
-			(await shares(space)).people.toSorted((a, b) =>
-				a.name < b.name ? 1 : -1,
-			);
+		// The database is shared with other hosts, whose people sign in here as well.
+		const all = async () => {
+			const { people } = await shares(space);
+			for (const owner of [OWNER, OTHER])
+				expect(people.map(({ id }) => id)).not.toContain(owner);
+			return people
+				.filter(({ id }) => id === member || id === guest)
+				.toSorted((a, b) => (a.name < b.name ? 1 : -1));
+		};
 		expect(await all()).toEqual([
 			{ id: member, name: "member" },
 			{ id: guest, name: "guest" },
@@ -59,6 +88,8 @@ describeDb("sharing a Space", () => {
 			{ id: member, name: "member", sees: true },
 			{ id: guest, name: "guest" },
 		]);
+		// Whoever sees it comes first.
+		expect((await shares(space)).people[0]?.id).toBe(member);
 		expect((await host.view(space)).people).toEqual(["member"]);
 		expect((await host.shelf()).spaces[0]).toMatchObject({
 			people: ["member"],

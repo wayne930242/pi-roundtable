@@ -62,13 +62,13 @@ describeDb("a Space as a whole, on the page", () => {
 		await host?.stop();
 	});
 
-	/** The only other person who signs in here. */
+	/** The person it is shared with; the database may know people of other hosts, too. */
 	const other = async () => {
 		const { people } = (await (
 			await host.answer(`api/spaces/${host.id}/shares`)
 		).json()) as { people: { id: string; name: string }[] };
-		const [one] = people;
-		if (!one) throw new Error("nobody else signs in here");
+		const one = people.find(({ name }) => name === "member");
+		if (!one) throw new Error("the member never signed in here");
 		return one;
 	};
 	const as = async (who: "owner" | "member", at: string | null = host.id) => {
