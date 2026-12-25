@@ -175,6 +175,42 @@ describeDb("a Space through its Builder", () => {
 		expect(first.def).toEqual(health);
 	});
 
+	test("undo and the versions sheet compare with the live version for current readers only", async () => {
+		const space = await seeded();
+		const share = () =>
+			host.sql`INSERT INTO web_space_shares (team_id,owner_id,space_id,person_id) VALUES (${host.team},${OWNER},${space},${OTHER})`;
+		await share();
+		const plan = await host.made(
+			"Keep today",
+			{ will: "Only today", did: "Only today", pages: [{ keep: "today" }] },
+			space,
+		);
+		const name = plan.seenBy.people[0]!;
+		expect(name).toBeTruthy();
+		const earlier = async () =>
+			(await host.versions(space)).versions.find((v) => v.n === 1);
+		const warning = expect.arrayContaining([
+			expect.stringContaining(health.kinds[1]!.name),
+		]);
+		expect(plan.live).toMatchObject({ undoDisclosure: warning });
+		expect(await earlier()).toMatchObject({ disclosure: warning });
+		expect(JSON.stringify(await earlier())).toContain(name);
+		await host.sql`DELETE FROM web_space_shares WHERE team_id=${host.team} AND space_id=${space}`;
+		expect(await earlier()).not.toHaveProperty("disclosure");
+		expect(((await host.turn(plan.id)) as PlanTurn).live).not.toHaveProperty(
+			"undoDisclosure",
+		);
+		await share();
+		await host.use(space, 1, 2);
+		expect(await earlier()).not.toHaveProperty("disclosure");
+		expect(
+			await host.post(`/${space}/versions/2/use`, {
+				from: 1,
+				requestId: uuid(),
+			}),
+		).toMatchObject({ undoDisclosure: warning });
+	});
+
 	test("going back brings the name and the cover of that version too, unless he named it himself since", async () => {
 		const space = await seeded();
 		const named = async () => {

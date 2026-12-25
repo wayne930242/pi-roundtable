@@ -158,6 +158,22 @@ const rows = () =>
 		(one) => one.textContent,
 	);
 
+test("the notice for undo and the earlier version both name the additional readings", async () => {
+	await drawn();
+	const warning = "Ann will also see: Weight";
+	b.live();
+	Object.assign(b.plan().live!, { undoDisclosure: [warning] });
+	Object.assign(b.history(uuid(1)).find((v) => v.n === 1)!, {
+		disclosure: [warning],
+	});
+	await f.told();
+	await f.until(() => page() === "Walks", "the new page");
+	await f.until(() => f.toast().includes("Undo"), "undo");
+	expect(f.toast()).toContain(warning);
+	await versions();
+	expect(rows()[1]).toContain(warning);
+});
+
 test("the list has every version with the live one marked; one that does not open offers nothing", async () => {
 	b = builderServer();
 	b.ask("A page for my walks");
