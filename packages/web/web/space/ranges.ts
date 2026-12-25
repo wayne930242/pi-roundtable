@@ -11,7 +11,9 @@ interface Look {
 	/** What he chose; undefined for the query's own number of days. */
 	days: number | undefined;
 	/** What is drawn, which is what he chose as soon as it is here. */
-	drawn?: { days: number; answer: QueryAnswer; filling: Id[] } | undefined;
+	drawn?:
+		| { days: number; answer: QueryAnswer; sources: SpaceData["sources"] }
+		| undefined;
 }
 
 /** The other numbers of days that charts are looked at over. */
@@ -24,9 +26,9 @@ export class Ranges {
 	) {}
 
 	/** A selected range can reach further back than the page's ordinary queries. */
-	filling(source: Id): boolean {
-		return [...this.#looks.values()].some(({ drawn }) =>
-			drawn?.filling.includes(source),
+	partial(source: Id, state: "filling" | "incomplete"): boolean {
+		return [...this.#looks.values()].some(
+			({ drawn }) => drawn?.sources[source]?.[state],
 		);
 	}
 
@@ -87,8 +89,7 @@ export class Ranges {
 			if (!answer) throw new Error("no answer");
 			// He chose something else meanwhile.
 			if (this.#looks.get(el) !== look) return;
-			const filling = Object.keys(sources).filter((id) => sources[id]?.filling);
-			look.drawn = { days, answer, filling };
+			look.drawn = { days, answer, sources };
 		} catch (failure) {
 			if (this.#looks.get(el) !== look) return;
 			// 409: the live version does not offer these days, whatever this page has.

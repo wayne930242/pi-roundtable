@@ -5,13 +5,19 @@ import { translate as t } from "../../lib/messages.ts";
 import { useSpace } from "../space-context.ts";
 import { Dots } from "./press-note.tsx";
 
-export function filling(
+export function partial(
 	space: ReturnType<typeof useSpace>,
 	source: Id,
+	state?: "filling" | "incomplete",
 ): boolean {
+	if (!space.owner || space.view?.archivedAt || space.view?.older) return false;
+	if (!state)
+		return (
+			partial(space, source, "filling") || partial(space, source, "incomplete")
+		);
 	return (
-		space.owner &&
-		(space.sources[source]?.filling === true || space.ranges.filling(source))
+		space.sources[source]?.[state] === true ||
+		space.ranges.partial(source, state)
 	);
 }
 
@@ -40,7 +46,12 @@ export function CopyLine({
 		>
 			<span>
 				{asked ? t("Asking {name} for numbers", { name }) : aged(name, copy)}
-				{filling(space, source) ? t(" · older days are still coming") : null}
+				{partial(space, source, "filling")
+					? t(" · older days are still coming")
+					: null}
+				{partial(space, source, "incomplete")
+					? t(" · some older days are unavailable")
+					: null}
 			</span>
 			{asked ? <Dots /> : children}
 		</div>

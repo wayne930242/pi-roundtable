@@ -7,13 +7,17 @@ import { dayOf, daysBefore, whenOf } from "./clock.ts";
 import { LIMITS } from "./limits.ts";
 import {
 	type ChosenRange,
-	DAY_AGAIN_H,
+	coverage,
 	missingDays,
 	nextGap,
 	OPEN_DAYS,
+	type Retry,
+	type Skipped,
 	shownDays,
+	waiting,
 } from "./source-days.ts";
 import { type SourceClock, SourceFills, systemClock } from "./source-fills.ts";
+import { finishRead, keepDays } from "./source-store.ts";
 import type { Id, Query, SpaceSource } from "./types.ts";
 
 /** How long a source has for its answer, and how long nobody else asks it meanwhile. */
@@ -30,7 +34,7 @@ interface Fill {
 }
 
 /** One number of a source that can be kept. */
-interface DayNumber {
+export interface DayNumber {
 	series: Id;
 	day: string;
 	value: number;
@@ -41,9 +45,16 @@ export interface Lease extends Scope {
 	source: SpaceSource;
 	from: string;
 	to: string;
+	started: number;
+	today: string;
+	batch: boolean;
+	confirmed: boolean;
 }
 interface CopyRow {
 	source: string;
+	lease: string | null;
+	skipped: Skipped | null;
+	batch: boolean;
 	at: Date | null;
 	busy: boolean;
 	failed: boolean;
@@ -58,6 +69,8 @@ export class SpaceSources {
 	readonly #stopped = new AbortController();
 	readonly #fills: SourceFills;
 	readonly #reads = new Set<Promise<void>>();
+	/** A timer follows this generation of the copy, never a later read by another process. */
+	readonly #generation = new WeakMap<SourceCopy, string>();
 	/** The last call of each source that has not ended, and until when the next one waits for it. */
 	readonly #going = new Map<Id, { ended: Promise<void>; until: number }>();
 	constructor(
@@ -77,7 +90,12 @@ export class SpaceSources {
 			clock,
 			async (whose, id, days, after) => {
 				const lease = await host.database.begin((tx) =>
-					this.lease(tx, whose, id, { days, after }),
+					this.lease(
+						tx,
+						whose,
+						id,
+						after === "open" ? "when it is old" : { days, after },
+					),
 				);
 				if (!lease || lease === "busy") return lease;
 				this.fetch(lease);
@@ -95,47 +113,50 @@ export class SpaceSources {
 	): Promise<Record<Id, SourceCopy>> {
 		const ids = [...named];
 		if (!ids.length) return {};
-		const rows: CopyRow[] = await sql`SELECT named.source,
-				greatest(known.answered_at, (SELECT max(at) FROM web_space_series
+		const rows: CopyRow[] =
+			await sql`SELECT named.source, known.lease::text, known.batch AND known.until > clock_timestamp() AS batch, known.skipped,
+				coalesce(known.answered_at, (SELECT max(at) FROM web_space_series
 					WHERE team_id = ${team} AND owner_id = ${owner} AND source = named.source)) AS at,
-				coalesce(known.until > clock_timestamp(), false) AS busy,
+				coalesce(known.until > clock_timestamp() AND (NOT known.batch OR known.refresh), false) AS busy,
 				coalesce(known.asked_at > coalesce(known.answered_at, '-infinity'), false) AS failed
 			FROM unnest(${sql.array(ids, "TEXT")}) AS named (source)
 			LEFT JOIN web_space_sources AS known ON known.team_id = ${team}
 				AND known.owner_id = ${owner} AND known.source = named.source`;
 		const zone = this.#zone;
-		const filling = new Set<Id>();
-		for (const id of ids) {
+		const result: Record<Id, SourceCopy> = {};
+		const today = this.#today;
+		const now = this.clock.now();
+		for (const {
+			source: id,
+			lease,
+			skipped,
+			at,
+			batch,
+			busy,
+			failed,
+		} of rows) {
 			const source = this.sources[id];
-			if (!source?.days) continue;
-			const missing = await missingDays(
-				sql,
-				{ team, owner },
-				source,
-				this.#today,
-				shownDays(queries, id),
-			);
-			if (missing.length) filling.add(id);
+			const copy: SourceCopy = {
+				name: source?.name ?? id,
+				at: at?.toISOString() ?? null,
+				when: at ? whenOf(at.toISOString(), zone) : "",
+			};
+			result[id] = copy;
+			if (busy) copy.busy = true;
+			else if (failed) copy.failed = true;
+			if (lease && !batch) this.#generation.set(copy, lease);
+			if (source)
+				Object.assign(
+					copy,
+					await coverage(sql, { team, owner }, source, shownDays(queries, id), {
+						today,
+						zone,
+						now,
+						skipped: skipped ?? {},
+					}),
+				);
 		}
-		return Object.fromEntries(
-			ids.map((id) => {
-				const { at, busy, failed } =
-					rows.find((row) => row.source === id) ?? {};
-				const iso = at?.toISOString() ?? null;
-				return [
-					id,
-					{
-						name: this.sources[id]?.name ?? id,
-						at: iso,
-						...(filling.has(id) && { filling: true as const }),
-						when: iso === null ? "" : whenOf(iso, zone),
-						...(busy
-							? { busy: true as const }
-							: failed && { failed: true as const }),
-					},
-				];
-			}),
-		);
+		return result;
 	}
 
 	/**
@@ -148,7 +169,8 @@ export class SpaceSources {
 		chosen?: ChosenRange,
 	): Promise<Record<Id, SourceCopy>> {
 		const now = { ...copies };
-		for (const [id, { failed, ...copy }] of Object.entries(copies)) {
+		for (const [id, original] of Object.entries(copies)) {
+			const { failed, ...copy } = original;
 			const source = this.sources[id];
 			if (!source || this.#stopped.signal.aborted) continue;
 			if (source.days && chosen && copy.filling)
@@ -159,12 +181,14 @@ export class SpaceSources {
 				this.clock.now() - Date.parse(copy.at) <= STALE_MS &&
 				!(source.days && failed)
 			) {
-				if (source.days) this.#fills.pause(whose, id, copy.at);
+				const generation = this.#generation.get(original);
+				if (source.days && generation) this.#fills.pause(whose, id, generation);
 				continue;
 			}
 			const lease = await this.host.database.begin((tx) =>
 				this.lease(tx, whose, id, "when it is old"),
 			);
+			if (lease === "busy") this.#fills.pause(whose, id, "open");
 			if (!lease || lease === "busy") continue;
 			this.fetch(lease);
 			now[id] = { ...copy, busy: true };
@@ -191,22 +215,46 @@ export class SpaceSources {
 			AND until > clock_timestamp()`;
 		if (others.length) return "busy";
 		const today = this.#today;
+		const started = this.clock.now();
+		let confirmed = false;
 		let gap: { from: string; to: string } | undefined;
 		if (typeof when === "object") {
 			if (!source.days) return undefined;
 			// A second process may have refreshed, failed or already taken the next batch.
-			const [last]: { at: Date }[] =
-				await tx`SELECT answered_at AS at FROM web_space_sources
-				WHERE team_id = ${team} AND owner_id = ${owner} AND source = ${id}
-				AND answered_at >= asked_at AND until IS NULL`;
-			// A copy's timestamp includes rows written just after answered_at in the same transaction.
-			if (!last || last.at.getTime() > Date.parse(when.after)) return undefined;
+			const [last]: {
+				retry: Retry | null;
+				skipped: Skipped;
+				confirmed: boolean;
+			}[] = await tx`SELECT retry, skipped,
+				EXISTS (SELECT 1 FROM web_space_source_asks WHERE team_id = ${team} AND owner_id = ${owner}
+					AND source = ${id} AND last_day = ${today}::text::date) AS confirmed
+				FROM web_space_sources WHERE team_id = ${team} AND owner_id = ${owner} AND source = ${id}
+				AND lease = ${when.after} AND answered_at >= asked_at AND (until IS NULL OR until <= clock_timestamp())`;
+			if (!last) return undefined;
+			confirmed = last.confirmed;
+			const missing = await missingDays(
+				tx,
+				{ team, owner },
+				source,
+				today,
+				when.days,
+				this.#zone,
+				started,
+			);
 			gap = nextGap(
 				today,
-				await missingDays(tx, { team, owner }, source, today, when.days),
+				missing.filter(
+					(back) => !waiting(last.skipped, daysBefore(today, back), started),
+				),
 				source.days,
+				last.retry,
 			);
 			if (!gap) return undefined;
+		} else if (source.days) {
+			const queued =
+				await tx`UPDATE web_space_sources SET refresh = true WHERE team_id = ${team}
+				AND owner_id = ${owner} AND source = ${id} AND batch AND until > clock_timestamp() RETURNING 1`;
+			if (queued.length) return undefined;
 		}
 		const lease = crypto.randomUUID() as string;
 		const seconds = LEASE_S + this.#wait(id) / 1000;
@@ -215,7 +263,8 @@ export class SpaceSources {
 			VALUES (${team}, ${owner}, ${id}, ${lease},
 				clock_timestamp() + make_interval(secs => ${seconds}), clock_timestamp())
 			ON CONFLICT (team_id, owner_id, source) DO UPDATE
-				SET lease = excluded.lease, until = excluded.until, asked_at = excluded.asked_at
+				SET lease = excluded.lease, until = excluded.until, batch = ${!!gap}, refresh = false,
+					asked_at = CASE WHEN ${!!gap} THEN known.asked_at ELSE excluded.asked_at END
 				WHERE coalesce(known.until <= clock_timestamp(), true) ${
 					when !== "when it is old"
 						? tx``
@@ -223,11 +272,30 @@ export class SpaceSources {
 				}
 			RETURNING 1`;
 		if (!mine.length) return undefined;
-		const held = { id: lease, team, owner, source };
+		const held = {
+			id: lease,
+			team,
+			owner,
+			source,
+			started,
+			today,
+			batch: !!gap,
+			confirmed,
+		};
 		if (gap) return { ...held, ...gap };
 		const oldest = source.days
 			? undefined
-			: (await missingDays(tx, held, source, today, LIMITS.days)).at(-1);
+			: (
+					await missingDays(
+						tx,
+						held,
+						source,
+						today,
+						LIMITS.days,
+						this.#zone,
+						started,
+					)
+				).at(-1);
 		return {
 			...held,
 			from: daysBefore(today, oldest ?? OPEN_DAYS - 1),
@@ -269,6 +337,7 @@ export class SpaceSources {
 	async #fetch(lease: Lease): Promise<void> {
 		const { source, owner, from, to } = lease;
 		const place = { source: source.id };
+		let answered = false;
 		try {
 			await this.#turn(source.id);
 			const signal = AbortSignal.any([
@@ -296,16 +365,20 @@ export class SpaceSources {
 				);
 			if (dropped && !numbers.length)
 				throw new Error("nothing of the answer can be kept");
-			const at = await this.#keep(lease, numbers);
-			if (source.days && at)
-				this.#fills.pause(lease, source.id, at.toISOString());
+			answered = true;
+			await this.#finish(lease, numbers);
 		} catch (error) {
-			this.#fills.end(lease, source.id);
 			this.host.logger.warn(
 				{ ...errorKind(error), ...place },
 				"a source gave no answer",
 			);
-			await this.#release(lease);
+			// A storage failure is not evidence that the source refused this day.
+			await this.#finish(
+				answered ? { ...lease, confirmed: false } : lease,
+			).catch(() => {
+				// An unreachable database releases the lease on expiry.
+				this.#fills.end(lease, source.id);
+			});
 		}
 	}
 
@@ -321,42 +394,30 @@ export class SpaceSources {
 		});
 	}
 
-	#keep({ id, team, owner, source, from, to }: Lease, numbers: DayNumber[]) {
-		return this.host.database.begin(async (tx) => {
-			const [mine]: { at: Date }[] = await tx`UPDATE web_space_sources
-				SET until = NULL, answered_at = clock_timestamp()
-				WHERE team_id = ${team} AND owner_id = ${owner} AND source = ${source.id}
-				AND lease = ${id} RETURNING answered_at AS at`;
-			// It took so long that another one asks by now.
-			if (!mine) return;
-			await tx`DELETE FROM web_space_source_asks
-				WHERE team_id = ${team} AND owner_id = ${owner} AND source = ${source.id}
-				AND at <= clock_timestamp() - make_interval(hours => ${DAY_AGAIN_H})`;
-			await tx`INSERT INTO web_space_source_asks
-				(team_id, owner_id, source, lease, first_day, last_day, series)
-				VALUES (${team}, ${owner}, ${source.id}, ${id}, ${from}::text::date, ${to}::text::date,
-					${tx.array(Object.keys(source.series), "TEXT")})`;
-			if (!numbers.length) return mine.at;
-			await tx`INSERT INTO web_space_series (team_id, owner_id, source, series, day, value)
-				SELECT ${team}, ${owner}, ${source.id}, series, day, value
-				FROM jsonb_to_recordset(${JSON.stringify(numbers)}::text::jsonb)
-					AS found (series text, day date, value double precision)
-				ON CONFLICT (team_id, owner_id, source, series, day) DO UPDATE
-				SET value = excluded.value, at = excluded.at`;
-			return mine.at;
+	async #finish(lease: Lease, numbers?: DayNumber[]) {
+		const { team, source } = lease;
+		const result = await this.host.database.begin(async (tx) => {
+			// Keep the lock order of lease(): finishing a batch may also start a queued refresh.
+			if (lease.batch)
+				await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`web/space-source:${team}:${source.id}`}, 0))`;
+			const outcome = numbers
+				? "success"
+				: this.#stopped.signal.aborted
+					? "stopped"
+					: "refused";
+			const done = await finishRead(tx, lease, outcome);
+			if (!done) return;
+			if (numbers) await keepDays(tx, lease, numbers, this.#zone);
+			const queued = done.refresh
+				? await this.lease(tx, lease, source.id, "now")
+				: undefined;
+			return { ...done, queued };
 		});
-	}
-
-	async #release({ id, team, owner, source }: Lease): Promise<void> {
-		try {
-			const interrupted =
-				source.days !== undefined && this.#stopped.signal.aborted;
-			await this.host.database`UPDATE web_space_sources SET until = NULL,
-				asked_at = CASE WHEN ${interrupted} THEN coalesce(answered_at, to_timestamp(0)) ELSE asked_at END
-				WHERE team_id = ${team} AND owner_id = ${owner} AND source = ${source.id} AND lease = ${id}`;
-		} catch {
-			// The lease ends by itself.
-		}
+		if (!result) return;
+		if (result.queued && result.queued !== "busy") this.fetch(result.queued);
+		else if (source.days && result.continue)
+			this.#fills.pause(lease, source.id, lease.id);
+		else this.#fills.end(lease, source.id);
 	}
 
 	get #zone(): string {

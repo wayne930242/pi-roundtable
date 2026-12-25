@@ -103,7 +103,11 @@ describeDb("the next visit to a daily source", () => {
 			if (lease && lease !== "busy") sources.fetch(lease);
 		};
 		const idle = async () =>
-			until(async () => (told >= calls.length && told > 0) || undefined);
+			until(async () => {
+				const busy =
+					await sql`SELECT 1 FROM web_space_sources WHERE team_id=${team} AND until IS NOT NULL`;
+				return (!busy.length && told >= calls.length && told > 0) || undefined;
+			});
 		const step = async () => {
 			const [run] = pauses;
 			if (!run) throw new Error("no next read");
@@ -248,6 +252,36 @@ describeDb("the next visit to a daily source", () => {
 		await f.idle();
 		await f.drain();
 		expect((await f.copies()).watch?.incomplete).toBeUndefined();
+	});
+
+	test("a failed newest read cannot count as a refusal of an isolated day", async () => {
+		const f = await fixture(3);
+		const refuses = async () => {
+			throw new Error("unavailable");
+		};
+		f.answer(async ({ to }) => (to === f.today ? {} : refuses()));
+		for (let i = 0; i < 2; i++) {
+			await f.press();
+			await f.idle();
+			await f.drain();
+		}
+		expect(f.calls.at(-1)).toMatchObject({ from: f.day(3), to: f.day(3) });
+		f.answer(refuses);
+		await f.restart();
+		await f.press();
+		await f.idle();
+		expect(f.pauses.size).toBe(0);
+		expect((await f.copies()).watch).toMatchObject({
+			failed: true,
+			filling: true,
+		});
+		expect((await f.copies()).watch?.incomplete).toBeUndefined();
+		f.answer(async () => ({}));
+		await f.press();
+		await f.idle();
+		await f.step();
+		await f.idle();
+		expect(f.calls.at(-1)).toMatchObject({ from: f.day(3), to: f.day(3) });
 	});
 
 	test("an archived Space never promises a fill, even when an older version opens", async () => {

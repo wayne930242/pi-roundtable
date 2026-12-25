@@ -290,9 +290,11 @@ export interface SpaceSource extends SourceInfo {
 	/**
 	 * One number a day. Read-only; called for the owner alone, never with a page's words.
 	 *
-	 * A day left out means that it has no number; it is asked for again a day later. The same goes for
-	 * a series left out. When a series cannot be read, throw, also if the others could be: the page then
-	 * says that the source was not reached, and keeps the numbers it has.
+	 * A day or series left out has no number. The host asks again daily, or weekly for batched
+	 * days more than a week old. It rechecks provisional numbers after the three open days.
+	 * If a series cannot be read, throw even if the others could be. The host keeps the last
+	 * good copy and narrows a failed batch on the next refresh. A day refused twice on its own
+	 * is marked unavailable and tried again a week later.
 	 *
 	 * It must heed `signal`: when that is aborted, after 20 seconds or as the host stops, it ends its
 	 * own work and settles. Nobody waits for its answer any more, and until it settles the source is

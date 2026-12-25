@@ -152,13 +152,15 @@ export interface SpaceData {
 }
 export interface SourceCopy {
 	name: string;
-	/** When the source last answered; null before the first time. */
+	/** Last successful refresh of the newest days, not a batch of older days. */
 	at: string | null;
 	when: string;
 	/** It is being asked now. A `spaces` frame tells when that is over. */
 	busy?: true;
 	/** Older days of a range the page reads are still missing. */
 	filling?: true;
+	/** Some days could not be read even on their own. */
+	incomplete?: true;
 	/** It gave no answer the last time, so the numbers are still those of `at`. */
 	failed?: true;
 }

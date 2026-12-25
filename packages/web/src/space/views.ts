@@ -216,7 +216,7 @@ export class SpaceViews {
 			this.host.database,
 			async (tx, ask) => {
 				const space = await this.#find(tx, access, id, seen);
-				const { version, def } = await definitions.live(tx, space);
+				const { version, def, older } = await definitions.live(tx, space);
 				const own = space.right === "owner";
 				const shown = own ? undefined : sharedView(def);
 				const at = this.#reading(access, space);
@@ -246,7 +246,7 @@ export class SpaceViews {
 								tx,
 								whose,
 								sourcesOf(def),
-								queries.map(([, q]) => q),
+								space.archivedAt || older ? [] : queries.map(([, q]) => q),
 							)
 						: {},
 				};

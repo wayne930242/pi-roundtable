@@ -123,15 +123,19 @@ export const spaceMarksMigration: Migration = {
 export const spaceActsMigration: Migration = {
 	name: "web-space-acts",
 	async up(sql) {
-		// It is being asked while `until` is to come; an ask that was never answered has no `answered_at` after it.
+		// The lease spans one call. Only a refresh of the newest days advances answered_at.
 		await sql`CREATE TABLE IF NOT EXISTS web_space_sources (
 			team_id text NOT NULL, owner_id text NOT NULL, source text NOT NULL,
 			lease uuid, until timestamptz, -- whoever asks it now, and how long that may take
 			asked_at timestamptz NOT NULL,
 			answered_at timestamptz,
+			batch boolean NOT NULL DEFAULT false, -- the current lease is for older days
+			refresh boolean NOT NULL DEFAULT false, -- a press during that lease
+			retry jsonb, -- a refused range and the size to try next
+			skipped jsonb NOT NULL DEFAULT '{}', -- isolated refusals by day, not successful reads
 			PRIMARY KEY (team_id, owner_id, source)
 		)`;
-		// Which days a source was asked for and answered, whether it had a number or not. Kept for a day.
+		// Which days a source was asked for and answered, whether it had a number or not. Kept up to a week.
 		await sql`CREATE TABLE IF NOT EXISTS web_space_source_asks (
 			team_id text NOT NULL, owner_id text NOT NULL, source text NOT NULL, lease uuid NOT NULL,
 			first_day date NOT NULL, last_day date NOT NULL, series text[] NOT NULL,
