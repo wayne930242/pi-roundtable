@@ -8,10 +8,11 @@ interface DrawingProps {
 	drawing: PlanDrawing;
 	/** What it does not show, a sentence for each. */
 	here: readonly string[];
+	disclosures?: number | undefined;
 }
 
 /** What will be built, drawn. It is an image and nothing else: what stands in it cannot run or be pressed. */
-export function Drawing({ drawing, here }: DrawingProps) {
+export function Drawing({ drawing, here, disclosures = 0 }: DrawingProps) {
 	const [large, setLarge] = useState(false);
 	const told = useId();
 	const image = (
@@ -34,7 +35,9 @@ export function Drawing({ drawing, here }: DrawingProps) {
 				{image}
 				<span className="visually-hidden">{t("Make it larger")}</span>
 			</button>
-			{here.length ? <Here id={told} texts={here} /> : null}
+			{here.length ? (
+				<Here id={told} texts={here} disclosures={disclosures} />
+			) : null}
 			<Sheet
 				open={large}
 				size="wide"
@@ -51,14 +54,29 @@ export function Drawing({ drawing, here }: DrawingProps) {
 
 /** So many are there at once; the rest is a press away. */
 const AT_ONCE = 5;
-export const foldedOf = (texts: readonly string[]): number =>
-	Math.max(0, texts.length - AT_ONCE);
+export const foldedOf = (texts: readonly string[], disclosures = 0): number =>
+	Math.max(0, texts.length - disclosures - AT_ONCE);
 
-function Here({ id, texts }: { id: string; texts: readonly string[] }) {
-	const more = texts.slice(AT_ONCE);
+function Here({
+	id,
+	texts,
+	disclosures,
+}: {
+	id: string;
+	texts: readonly string[];
+	disclosures: number;
+}) {
+	const more = texts.slice(disclosures + AT_ONCE);
 	return (
 		<div id={id} className="space-here">
-			<Lines texts={texts.slice(0, AT_ONCE)} />
+			{disclosures > 0 && (
+				<ul>
+					{texts.slice(0, disclosures).map((text) => (
+						<li key={text}>{text}</li>
+					))}
+				</ul>
+			)}
+			<Lines texts={texts.slice(disclosures, disclosures + AT_ONCE)} />
 			{more.length ? (
 				<details>
 					<summary>

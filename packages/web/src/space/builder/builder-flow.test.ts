@@ -181,15 +181,15 @@ describeDb("a Space through its Builder", () => {
 			host.sql`INSERT INTO web_space_shares (team_id,owner_id,space_id,person_id) VALUES (${host.team},${OWNER},${space},${OTHER})`;
 		await share();
 		const plan = await host.made(
-			"A shorter log",
-			{
-				will: "The last reading",
-				did: "Shorter log",
-				pages: health.pages.map(({ id }) => ({ keep: id })),
-				show: "log",
-				notes: [],
-				queries: { all_bp: { from: "bp", pick: "rows", limit: 1 } },
-			},
+			"A page for weight and another mark",
+			onePageMore({
+				kinds: [
+					{
+						...health.kinds[0],
+						flag: { label: "High", any: [{ f: "sys", op: "gt", v: 250 }] },
+					},
+				],
+			}),
 			space,
 		);
 		const name = plan.seenBy.people[0]!;
@@ -216,6 +216,30 @@ describeDb("a Space through its Builder", () => {
 				requestId: uuid(),
 			}),
 		).toMatchObject({ undoDisclosure: warning });
+	});
+
+	test("the versions sheet compares a full list against today's shorter log", async () => {
+		const shorter = structuredClone(health);
+		shorter.queries.all_bp!.limit = 1;
+		const space = await seeded([
+			...Array.from({ length: 99 }, () => health),
+			shorter,
+		]);
+		await host.sql`INSERT INTO web_space_shares (team_id,owner_id,space_id,person_id) VALUES (${host.team},${OWNER},${space},${OTHER})`;
+		const start = performance.now();
+		const list = await host.versions(space);
+		console.log(
+			"versions, ms",
+			list.versions.length,
+			performance.now() - start,
+		);
+		expect(list.versions).toHaveLength(100);
+		expect(list.versions[0]).not.toHaveProperty("disclosure");
+		expect(
+			list.versions
+				.slice(1)
+				.every((item) => JSON.stringify(item).includes(health.kinds[0]!.name)),
+		).toBe(true);
 	});
 
 	test("going back brings the name and the cover of that version too, unless he named it himself since", async () => {

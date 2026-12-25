@@ -12,8 +12,8 @@ import type {
 } from "../api-types.ts";
 import { whenOf } from "../clock.ts";
 import type { Id, SpaceDef } from "../types.ts";
+import { addressed, type Disclosure } from "./disclosure.ts";
 import type { Brief } from "./reply.ts";
-import { fill } from "./say.ts";
 
 /** What `web_space_turns` holds of a plan, and what the page gets of it. */
 
@@ -60,7 +60,7 @@ export interface Planned {
 	drops: string[];
 	also: PlanTurn["also"];
 	/** No names are kept with the plan: its current readers are known at delivery. */
-	disclosure?: { what: string; words: string; locale: string };
+	disclosure?: Disclosure;
 	/** Someone it is shared with can add an entry on the page of the drawing. */
 	entry: boolean;
 	/** The version that was shown when it was drawn. */
@@ -146,13 +146,7 @@ export function toldTurn(
 		};
 	const { plan, live, steps = [] } = body;
 	const may = mayOf(row);
-	const disclosure = people.length && state !== "replaced" && plan?.disclosure;
-	const first =
-		disclosure &&
-		fill(disclosure.words, {
-			names: new Intl.ListFormat(disclosure.locale).format(people),
-			what: disclosure.what,
-		});
+	const first = state === "replaced" ? [] : addressed(plan?.disclosure, people);
 	return {
 		...head,
 		kind: "plan",
@@ -173,10 +167,11 @@ export function toldTurn(
 			added: [],
 			kinds: [],
 			...plan?.also,
-			here: [...(first ? [first] : []), ...(plan?.also?.here ?? [])],
+			...(first.length && { disclosures: first.length }),
+			here: [...first, ...(plan?.also?.here ?? [])],
 		},
 		seenBy: plan
-			? { people: first && !plan.entry ? [] : [...people], entry: plan.entry }
+			? { people: [...people], entry: plan.entry }
 			: { people: [], entry: false },
 		steps,
 		step: row.step,

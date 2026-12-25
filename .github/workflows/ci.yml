@@ -38,8 +38,8 @@ jobs:
         working-directory: packages/web
         run: |
           bad=0
-          bun test src/space/builder/builder-flow.test.ts -t "undo and the versions" || bad=1
-          bun test src/space/sources.test.ts web/space/custom/{held-press,writes,part}.test.tsx || bad=1
-          bun test src/space/builder/builder-flow.test.ts -t "undo and the versions" || bad=1
-          bun test src/space/sources.test.ts web/space/custom/{held-press,writes,part}.test.tsx || bad=1
+          bun test src/space/builder/builder-flow.test.ts -t "undo and the versions|the versions sheet compares" || bad=1
+          bun test src/space/builder/disclosure.test.ts web/space/custom/held-press.test.tsx web/space/builder/told.test.tsx || bad=1
+          bun test src/space/builder/builder-flow.test.ts -t "undo and the versions|the versions sheet compares" || bad=1
+          bun test src/space/builder/disclosure.test.ts web/space/custom/held-press.test.tsx web/space/builder/told.test.tsx || bad=1
           exit "$bad"

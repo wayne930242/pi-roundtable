@@ -15,8 +15,7 @@ export interface Sent {
 
 /** Ask the very projection that serves the page. Probe both a complete record and
  * one missing every optional field: a list can fall back to the record's text. */
-export function sentBy(def: SpaceDef): Sent[] {
-	const view = sharedView(def);
+export function sentBy(def: SpaceDef, view = sharedView(def)): Sent[] {
 	// A chart grants a choice of periods for the entire answer, not just the chart.
 	const charts = partsOf(view.def, "Chart");
 	return Object.keys(view.def.queries).flatMap((id) => {
