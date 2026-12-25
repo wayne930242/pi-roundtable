@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomSpace, seeded, walked } from "../testing/random-space.ts";
 import { checkDef } from "./definition.ts";
+import { holds as matches } from "./reach.ts";
 import { sharedView } from "./shared-view.ts";
 import type { El, Id, Literal, SpaceDef, VisibleWhen } from "./types.ts";
 
@@ -188,7 +189,7 @@ describe("what no control of hers brings up is not sent", () => {
 					["word", "box"],
 				).els,
 			).toEqual(["box", "walks", "word"]);
-		// The second place is set only as long as the first one is not.
+		// Independent places count even when no order of presses sets them both.
 		expect(
 			hers(
 				{
@@ -200,7 +201,7 @@ describe("what no control of hers brings up is not sent", () => {
 				},
 				["a", "b", "box"],
 			).queries,
-		).toEqual(["walks"]);
+		).toEqual(["all", "walks"]);
 	});
 
 	test("and a query of another part of hers stays", () => {
@@ -219,7 +220,12 @@ describe("what no control of hers brings up is not sent", () => {
 	});
 });
 
-test("in a Space too tangled to be walked through, what was not come upon stays out and the rest is there", () => {
+test("a missing number is not zero and words are not coerced to numbers", () => {
+	for (const value of [null, false, "1"])
+		expect(matches({ $state: "/data/some/value", gte: 0 }, value)).toBe(false);
+});
+
+test("a chain of forty switches brings up even the last form", () => {
 	const els: Record<Id, El> = {
 		early: list(at("s0")),
 		late: form(at("s39"), ["walk"]),
@@ -227,9 +233,97 @@ test("in a Space too tangled to be walked through, what was not come upon stays 
 	for (let step = 0; step < 40; step++)
 		els[`t${step}`] = turn(`s${step}`, step ? at(`s${step - 1}`) : {});
 	const left = hers(els);
-	expect(left).toMatchObject({ queries: ["all"], kinds: ["note"], offers: [] });
+	expect(left).toMatchObject({
+		queries: ["all"],
+		kinds: ["note", "walk"],
+		offers: ["walk"],
+	});
 	expect(left.els).toContain("early");
 	expect(left.els).toContain("t1");
+});
+
+test("answers may change after a press, but a count is always a nonnegative integer", () => {
+	const count = "/data/some/value";
+	expect(
+		hers(
+			{
+				start: sets("go", true, { visible: { $state: count, eq: 0 } }),
+				box: holds(["rows"], at("go")),
+				rows: list({ visible: { $state: count, gt: 0 } }),
+				never: form({ visible: { $state: count, lt: 0 } }),
+				fraction: form({ visible: { $state: count, eq: 0.5 } }),
+			},
+			["start", "box", "never", "fraction"],
+		).els,
+	).toEqual(["box", "rows", "start"]);
+});
+
+test("a switch or choice that only opens an owner's part goes with it", () => {
+	expect(
+		hers(
+			{
+				toggle: turn("a"),
+				choice: one("b", ["x", "y"]),
+				box: holds(["one", "two"], mine),
+				one: form(at("a")),
+				two: list(at("b", { eq: "x" })),
+			},
+			["toggle", "choice", "box"],
+		),
+	).toEqual(NOTHING);
+});
+
+test("a repeat can only show children consistent with its active filter", () => {
+	const els: Record<string, El> = {
+		choice: one("word", ["a", "b"]),
+		rows: {
+			type: "Stack",
+			props: {},
+			repeat: {
+				query: "ten",
+				where: [{ f: "what", at: "/ui/word", op: "eq" }],
+			},
+			...at("word", { eq: "a" }),
+			children: ["never", "ok"],
+		},
+		never: {
+			type: "Text",
+			props: { text: "hidden" },
+			visible: { $state: "/data/ten/row/what", eq: "b" },
+		},
+		ok: { type: "Text", props: { text: "yes" } },
+	};
+	const def = space(els, ["choice", "rows"]);
+	def.queries.ten = { from: "note", pick: "rows", limit: 10 };
+	expect(sharedView(fits(def)).def.pages[0]?.els.never).toBeUndefined();
+});
+
+test("only a live filter on a shared list or repeat needs its field", () => {
+	const where = [
+		{ f: "secret", op: "eq", at: "/ui/word" as const, any: "all" } as const,
+	];
+	const els: Record<string, El> = {
+		choice: one("word", ["all", "x"], mine),
+		all: sets("word", "all"),
+		rows: {
+			type: "Stack",
+			props: {},
+			repeat: { query: "ten", where },
+			children: ["line"],
+		},
+		line: { type: "Text", props: { text: "hi" } },
+		list: {
+			type: "List",
+			props: { query: "ten", text: "what", check: "done", where },
+		},
+	};
+	const def = space(els, ["choice", "all", "rows", "list"]);
+	def.queries.ten = { from: "note", pick: "rows", limit: 10 };
+	def.kinds[0]?.fields.push(
+		{ id: "secret", type: "text", name: "Secret" },
+		{ id: "done", type: "check", name: "Done" },
+	);
+	expect(JSON.stringify(sharedView(fits(def)).def)).not.toContain("secret");
 });
 
 describe("what a control of hers brings up is sent", () => {
@@ -325,7 +419,18 @@ test("all that she is sent belongs to a part that a walk over her controls shows
 		if (!checkDef(def, undefined, { runner: false }).ok) continue;
 		checked++;
 		const { def: left, offers } = sharedView(def);
-		const shown = walked(left);
+		const shown = walked(left, true);
+		const writers = new Set(
+			left.pages.flatMap(({ els }) =>
+				Object.values(els).map((el) =>
+					el.on?.press?.do === "set" ? el.on.press.at : el.props.at,
+				),
+			),
+		);
+		for (const el of left.pages.flatMap(({ els }) => Object.values(els)))
+			for (const { at } of (el.props.where as { at: string }[] | undefined) ??
+				[])
+				expect([seed, writers.has(at)]).toEqual([seed, true]);
 		const sent = left.pages.flatMap(({ els }) => Object.keys(els));
 		expect([seed, sent.filter((id) => !shown.has(id))]).toEqual([seed, []]);
 		const parts = left.pages.flatMap(({ els }) => Object.values(els));
@@ -346,7 +451,7 @@ test("all that she is sent belongs to a part that a walk over her controls shows
 test("and nothing that such a walk shows is kept from her, in any Space", () => {
 	let checked = 0;
 	for (let seed = 1; seed <= 1500; seed++) {
-		const def = randomSpace(seeded(seed), false);
+		const def = randomSpace(seeded(seed), seed % 2 === 0);
 		if (!checkDef(def, undefined, { runner: false }).ok) continue;
 		checked++;
 		const parts = new Map(def.pages.flatMap(({ els }) => Object.entries(els)));
@@ -356,7 +461,12 @@ test("and nothing that such a walk shows is kept from her, in any Space", () => 
 		const kept = [...walked(def)].filter((id) => {
 			const el = parts.get(id);
 			// What only holds others goes with them, and a button with what it opens.
-			return el && !el.children && el.type !== "Button" && !sent.has(id);
+			return (
+				el &&
+				!el.children &&
+				!["Button", "Toggle", "Choice"].includes(el.type) &&
+				!sent.has(id)
+			);
 		});
 		expect([seed, kept]).toEqual([seed, []]);
 	}

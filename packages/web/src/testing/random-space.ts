@@ -252,19 +252,22 @@ function movesOf(def: SpaceDef, { type, props, on }: El, ui: Ui): Ui[] {
  * Every element that comes up for someone who is not the owner while he presses, turns and types
  * whatever stands before him, whatever the numbers are; as the renderer itself decides it.
  */
-export function walked(def: SpaceDef): Set<Id> {
+export function walked(def: SpaceDef, independent = false): Set<Id> {
 	const seen = new Set<Id>();
 	const specs = def.pages.map((page) => toRender(def, page.id));
 	const numbers = [0, 1, 1.5, 2, 2.5, 3, 4];
 	const reads = JSON.stringify(def.pages);
 	const rows = reads.includes("/row/value") ? numbers : [0];
-	for (const some of reads.includes("/data/some/") ? numbers : [0]) {
-		const known = new Set<string>();
-		const next: Ui[] = [{}];
-		for (let ui = next.pop(); ui; ui = next.pop()) {
-			const key = JSON.stringify(Object.entries(ui).sort());
-			if (known.has(key)) continue;
-			known.add(key);
+	const counts = reads.includes("/data/some/") ? [0, 1, 2, 3, 4] : [0];
+	const known = new Set<string>();
+	const next: { ui: Ui; presses: number }[] = [{ ui: {}, presses: 0 }];
+	const controls = new Set<El>();
+	for (const { ui, presses } of next) {
+		const key = JSON.stringify(Object.entries(ui).sort());
+		if (known.has(key)) continue;
+		known.add(key);
+		const here = new Set<El>();
+		for (const some of counts) {
 			const model = {
 				me: { owner: false },
 				data: { some: { value: some } },
@@ -287,7 +290,7 @@ export function walked(def: SpaceDef): Set<Id> {
 						if (!el || !evaluateVisibility(elements[id]?.visible, context))
 							continue;
 						seen.add(id);
-						next.push(...movesOf(def, el, ui ?? {}));
+						if (el.props.at || el.on?.press?.do === "set") here.add(el);
 						if (el.repeat)
 							for (const value of rows) up(el.children ?? [], { value });
 						else up(el.children ?? [], row);
@@ -296,6 +299,19 @@ export function walked(def: SpaceDef): Set<Id> {
 				up([...page.main, ...page.side], undefined);
 			}
 		}
+		// Concrete lower bound: every walk of at most six presses, allowing answers to change.
+		// Upper bound: once a control is found, try it in every state, even if now hidden.
+		if (independent) {
+			const before = controls.size;
+			for (const el of here) controls.add(el);
+			if (before !== controls.size) {
+				known.clear();
+				next.push({ ui: {}, presses: 0 });
+			}
+		} else if (presses === 6) continue;
+		for (const el of independent ? controls : here)
+			for (const moved of movesOf(def, el, ui))
+				next.push({ ui: moved, presses: presses + 1 });
 	}
 	return seen;
 }
