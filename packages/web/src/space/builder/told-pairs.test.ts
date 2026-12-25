@@ -5,6 +5,7 @@ import { health } from "../example/health.ts";
 import { reading } from "../fixtures/defs/every-part.ts";
 import type { SpaceDef } from "../types.ts";
 import { asLive } from "./changes.ts";
+import { same } from "./fitness.ts";
 
 /**
  * One change does not hide another: of two that go live together, both are told. The pairs are those
@@ -39,10 +40,36 @@ function* pairsOf(all: readonly Fit[], live: SpaceDef): Generator<[Fit, Fit]> {
 	}
 }
 
-/** Whether all that is told of a change alone is told here as well: two parts can have one name. */
-function isIn(change: Fit, words: string): boolean {
-	const said = change.alone.said;
-	return said.length > 0 && said.every((one) => words.includes(one));
+/** What a sentence says, and the names it says it of. */
+const partsOf = (sentence: string): { says: string; names: string[] } => ({
+	says: sentence.replace(/“.*”/s, ""),
+	names: sentence.match(/“[^”]*”/g) ?? [],
+});
+/** Whether all that is told of a change alone is told here as well, be it with more names in one sentence. */
+function isIn(change: Fit, said: readonly string[]): boolean {
+	const here = said.map(partsOf);
+	return (
+		change.alone.said.length > 0 &&
+		change.alone.said
+			.map(partsOf)
+			.every(({ says, names }) =>
+				here.some(
+					(one) =>
+						one.says === says &&
+						names.every((name) => one.names.includes(name)),
+				),
+			)
+	);
+}
+/** Whether a part only got the condition that its box has too: then it is there when it was. */
+function isOfItsBox(out: Fit, left: Fit, def: SpaceDef): boolean {
+	const els = def.pages.find(({ id }) => id === out.page)?.els ?? {};
+	const [part = "", box = ""] = [out.els[0], left.els[0]];
+	return (
+		out.name.startsWith("added visible ") &&
+		(els[box]?.children ?? []).includes(part) &&
+		same(els[part]?.visible, els[box]?.visible)
+	);
 }
 
 for (const [name, live, least] of [
@@ -69,7 +96,8 @@ for (const [name, live, least] of [
 				if (
 					!asLive(both.def, left.alone.def) &&
 					sameTold(both.told, left.alone.told) &&
-					!isIn(out, both.told.words)
+					!isIn(out, both.said) &&
+					!isOfItsBox(out, left, both.def)
 				)
 					silent.push(`${out.name}, beside ${left.name}`);
 		}
