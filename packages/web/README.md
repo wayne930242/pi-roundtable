@@ -502,7 +502,7 @@ With it, a refresh asks for today and the previous two days first, then fills ga
 Each call gets one inclusive range, `from` through `to`, and has 20 seconds to answer.
 The host looks back 14 days or as far as the longest query that uses the source in the owner's live Spaces, whichever is longer.
 That includes `onDays` conditions and a longer range the owner selects on a chart.
-Without an explicit range, `last` needs 14 days and a query for the newest `n` rows needs at least `n` days, up to 366.
+Without a range or a filter, `last` needs 14 days and a limit of `n` rows needs at least `n` days, up to 366, in either display order.
 Other queries without a range need 366 days.
 
 The page shows each batch as it arrives and tells the owner when older days are still missing.

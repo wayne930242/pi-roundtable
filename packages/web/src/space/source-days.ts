@@ -135,10 +135,12 @@ export interface ChosenRange {
 	queries: [Id, Query][];
 }
 
-function lookback({ days, pick, order, limit }: Query): number {
+function lookback({ days, pick, limit, all, any, onDays }: Query): number {
 	if (days !== undefined) return Math.min(days, LIMITS.days);
+	if (all?.length || any?.length || onDays) return LIMITS.days;
 	if (pick === "last") return MIN_HISTORY;
-	if (pick === "rows" && order !== "old" && limit !== undefined)
+	// The limit takes the newest rows before the page orders them.
+	if (pick === "rows" && limit !== undefined)
 		return Math.min(LIMITS.days, Math.max(MIN_HISTORY, limit));
 	return LIMITS.days;
 }

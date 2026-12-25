@@ -241,11 +241,18 @@ export class SpaceSources {
 				this.#zone,
 				started,
 			);
+			// Weekly retries must not keep untouched history out of reach.
+			const unskipped = missing.filter(
+				(back) => last.skipped[daysBefore(today, back)] === undefined,
+			);
 			gap = nextGap(
 				today,
-				missing.filter(
-					(back) => !waiting(last.skipped, daysBefore(today, back), started),
-				),
+				unskipped.length
+					? unskipped
+					: missing.filter(
+							(back) =>
+								!waiting(last.skipped, daysBefore(today, back), started),
+						),
 				source.days,
 				last.retry,
 			);
@@ -427,7 +434,8 @@ export class SpaceSources {
 	async stop(): Promise<void> {
 		this.#stopped.abort();
 		await this.#fills.stop();
-		await Promise.all(this.#reads);
+		// A finishing batch can hand off a queued refresh while we wait.
+		while (this.#reads.size) await Promise.all(this.#reads);
 	}
 }
 
