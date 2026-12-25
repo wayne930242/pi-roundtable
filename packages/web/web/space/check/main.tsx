@@ -12,6 +12,7 @@ import { initLook } from "../../lib/look.ts";
 import { loadBuiltInMessages, setPresentation } from "../../lib/messages.ts";
 import { signInForNotes } from "../../lib/pocket-device.ts";
 import { SpacesContext } from "../../lib/space-live.ts";
+import { installSteadyStyle } from "../../lib/steady-style.ts";
 import { initTheme } from "../../lib/theme.ts";
 import { SpacesBook } from "../book.ts";
 import { OpenSpace } from "../open-space.ts";
@@ -40,6 +41,7 @@ class CheckBook extends SpacesBook {
 
 async function start(root: HTMLElement): Promise<void> {
 	initTheme();
+	installSteadyStyle();
 	const told: CheckSpace = await (await fetch("job.json")).json();
 	const { id, name, page, locale, look } = told;
 	document.documentElement.lang = locale ?? "en";
