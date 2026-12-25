@@ -47,6 +47,8 @@ export function RoomMenu(props: {
 	/** A council's room: opens the sheet where it is edited or another is picked. */
 	onEditCouncil?(): void;
 	onWebhooks?(): void;
+	/** The button it was opened with, where it hangs from it. */
+	anchor?: (() => HTMLElement | null) | undefined;
 	onClose(): void;
 	onAskYolo(): void;
 	onAskStartOver(): void;
@@ -404,7 +406,7 @@ export function RoomMenu(props: {
 			open={props.open}
 			title={t("Room menu")}
 			onClose={props.onClose}
-			variant={primary ? "features" : "sheet"}
+			{...(props.anchor && { anchor: props.anchor })}
 		>
 			{props.onWebhooks && (
 				<button

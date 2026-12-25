@@ -220,6 +220,21 @@ test("the workspace room menu contains only contextual controls, not a duplicate
 	expect(find("dialog[open] details")).toBeNull();
 });
 
+test("the room's menu hangs from its button, not from a corner of the window", async () => {
+	await boot();
+	const button = find('[aria-label="Room menu"]');
+	if (!button) throw new Error("no button");
+	button.getBoundingClientRect = () =>
+		new DOMRect(window.innerWidth - 60, 12, 44, 44);
+	await page.click(button);
+	await settle();
+	const dialog = find("dialog[open]");
+	expect(dialog?.className).toBe("sheet");
+	expect(dialog?.dataset.hangs).toBe("");
+	expect(dialog?.style.getPropertyValue("--hang-top")).toBe("64px");
+	expect(dialog?.style.getPropertyValue("--hang-end")).toBe("16px");
+});
+
 test("a coordinator without a task workspace still links to the list", async () => {
 	await boot("/app/", {
 		...config,
