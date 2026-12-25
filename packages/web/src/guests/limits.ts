@@ -43,12 +43,11 @@ export class Slots {
 }
 
 /** True sliding minutes, not two bursts either side of the clock minute. */
-function take(times: number[], cap: number) {
-	const now = Date.now();
+function wait(times: number[], cap: number, now: number) {
 	while (times.length && (times[0] ?? 0) <= now - 60_000) times.shift();
-	if (times.length >= cap) return false;
-	times.push(now);
-	return true;
+	return times.length < cap
+		? 0
+		: Math.ceil(((times[0] ?? now) + 60_000 - now) / 1000);
 }
 
 export function remember<T>(map: Map<string, T>, key: string, value: T) {
@@ -77,7 +76,11 @@ export class GuestLimits {
 		return this.#google.run(async () => {
 			const times = this.#ips.get(ip) ?? [];
 			if (!this.#ips.has(ip)) remember(this.#ips, ip, times);
-			if (!take(times, 5) || !take(this.#codes, 20)) return exceeded();
+			const now = Date.now();
+			const retry = Math.max(wait(times, 5, now), wait(this.#codes, 20, now));
+			if (retry) return exceeded(retry);
+			times.push(now);
+			this.#codes.push(now);
 			return work();
 		});
 	}
@@ -93,7 +96,9 @@ export class GuestLimits {
 		}
 		const times = write ? use.writes : use.reads;
 		return use.slots.run(async (waited) => {
-			if (!take(times, write ? 20 : 60)) return exceeded(60);
+			const now = Date.now();
+			if (wait(times, write ? 20 : 60, now)) return exceeded(60);
+			times.push(now);
 			return work(waited);
 		});
 	}

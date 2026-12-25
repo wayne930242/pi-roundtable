@@ -142,6 +142,15 @@ export class GuestSignIn {
 		// A newer tab may still need the cookie it put here.
 		if (!pending) return guestPage("restart", ownerName, "", hostname);
 		const response = await this.#complete(request, params, pending);
+		if (response.status === 429) {
+			// Admission failed before any exchange. A different tab may already have begun again.
+			const page = guestPage("away", ownerName);
+			page.headers.set(
+				"retry-after",
+				response.headers.get("retry-after") ?? "60",
+			);
+			return new Response(page.body, { status: 429, headers: page.headers });
+		}
 		response.headers.append("set-cookie", cookie(PENDING, "", 0));
 		return response;
 	}
