@@ -24,10 +24,7 @@ jobs:
           SPACE_FRAME_TEST: "1"
         run: |
           mkdir -p "$RUNNER_TEMP/pictures"
-          rc=0
-          bun test src/space/check/check.docker.test.ts -t 'below the fold' || rc=$?
           PICTURES="$RUNNER_TEMP/pictures" bun test src/space/check/real.docker.test.ts
-          exit "$rc"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

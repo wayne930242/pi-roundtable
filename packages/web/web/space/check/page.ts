@@ -92,14 +92,13 @@ export function watchPage(
 
 	const controls = controlsOf(space, server, def);
 	const scroller = () => document.querySelector<HTMLElement>(".space-scroll");
+	let scrollTop = 0;
 	/** Brings what stands at this height of the window to its middle, unless it is well in view. */
 	const scroll = (top: number, height: number) => {
 		if (top >= 130 && top + height <= innerHeight - 90) return;
 		const box = scroller();
 		if (!box) return;
-		const before = box.scrollTop;
 		box.scrollTop += top + height / 2 - innerHeight / 2;
-		if (box.scrollTop !== before) movedAt = performance.now();
 	};
 	return {
 		waiting() {
@@ -161,8 +160,18 @@ export function watchPage(
 				return undefined;
 			return middleOf(button);
 		},
-		stillMs: () =>
-			document.querySelector("[data-aim]") ? 0 : performance.now() - movedAt,
+		stillMs() {
+			// scrollIntoView inside a frame also scrolls its parent. The new position
+			// is readable before the scroll event, while a down can still hit the outer frame.
+			const top = scroller()?.scrollTop ?? 0;
+			if (top !== scrollTop) {
+				scrollTop = top;
+				movedAt = performance.now();
+			}
+			return document.querySelector("[data-aim]")
+				? 0
+				: performance.now() - movedAt;
+		},
 		inside: (el) =>
 			document.activeElement?.tagName === "IFRAME" &&
 			elOf(document.activeElement) === el,

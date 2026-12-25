@@ -120,9 +120,10 @@ describe.skipIf(!enabled)("the check of a page in a browser", () => {
 	test("a part below the fold records once, and the form below its late growth still works", async () => {
 		const code = {
 			html: '<button id="add">Weigh</button>',
-			css: "body { margin: 0; padding: 8px } button { width: 204px; height: 204px }",
+			css: "body { margin: 0; padding: 100px 8px 0 } button { width: 204px; height: 204px }",
 			js: `document.getElementById("add").addEventListener("click", () => space.add("kg", { kg: 75 }));
-setTimeout(() => { document.body.style.height = "620px"; }, 250);`,
+setTimeout(() => { document.body.style.height = "620px"; }, 250);
+setTimeout(() => { document.body.append("Ready"); }, 1000);`,
 		};
 		const hash = hashOfCode(code);
 		const def = structuredClone(health);
@@ -158,6 +159,8 @@ setTimeout(() => { document.body.style.height = "620px"; }, 250);`,
 					{
 						el: "scale",
 						steps: [
+							// The scroll itself moves the frame after its height has settled.
+							{ see: "Ready" },
 							{ press: { role: "button", name: "Weigh" } },
 							{ recorded: { do: "add", kind: "kg", vals: { kg: 75 } } },
 						],

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sealedBrowser } from "pi-roundtable-browser";
@@ -10,42 +10,60 @@ import { withCode } from "../builder/custom-build.ts";
 import { customIn } from "../builder/untried.ts";
 import { hashOfCode } from "../code.ts";
 import { healthHost } from "../example/health.ts";
+import type { SpaceDef } from "../types.ts";
 import { checkPage } from "./check-page.ts";
+import type { CheckStep } from "./types.ts";
 import real from "./real.json";
+
+const corrected: Record<string,CheckStep[]> = {
+	g: [
+		{see:'早上 4 筆'}, {see:'晚上 10 筆'}, {gone:'還沒有紀錄'},
+		{press:{role:'button',name:'早上鐘面'}}, {key:'Enter'}, {see:'162/106 mmHg'}, {see:'早上起床後'}, {see:'07:20'},
+		{key:'ArrowRight'}, {gone:'162/106 mmHg'}, {key:'ArrowLeft'}, {see:'162/106 mmHg'},
+		{key:'Escape'}, {see:'點一筆看詳細'},
+		{press:{role:'button',name:'晚上鐘面'}}, {key:'Enter'}, {see:'50/30 mmHg'}, {see:'散步回來'}, {see:'12:20'},
+		{key:'ArrowRight'}, {see:'260/180 mmHg'}, {see:'18:20'}, {key:'ArrowLeft'}, {see:'50/30 mmHg'}, {key:'Escape'}, {see:'點一筆看詳細'}
+	],
+	j: [
+		{see:'點一格，看那天睡多久'}, {see:'不到 5 小時'}, {see:'8 小時以上'},
+		{press:{role:'slider',name:'選一天'}}, {gone:'點一格，看那天睡多久'}, {see:'星期'}, {gone:'沒有睡眠資料'},
+		{key:'ArrowLeft'}, {see:'星期'}, {gone:'沒有睡眠資料'}, {key:'ArrowRight'}, {key:'ArrowUp'}, {gone:'沒有睡眠資料'}, {key:'ArrowDown'}, {see:'星期'}
+	]
+};
 
 test("the parts a real model wrote", async () => {
 	const built = mkdtempSync(join(tmpdir(), "space-check-built-"));
 	await buildImage();
-	const runner = 'src/space/check/runner/';
-	const patch = (name:string, a:string, b:string) => {const path = runner+name+'.ts';const src=readFileSync(path,'utf8');if(!src.includes(a)) throw Error(a);writeFileSync(path,src.replace(a,b));};
-	patch('part','const deadline = Date.now()',`const logs = [];
-		const trace = async (x=0, y=0) => {
-			const {result} = await this.tab.send('Runtime.evaluate',{expression:'(() => {const frame=document.querySelector(".space-custom iframe"), sc=document.querySelector(".space-scroll"); if(!window.events){window.events=[]; for(const t of ["pointerdown","pointerup","click","scroll"]) addEventListener(t,e=>events.push([t,e.target.nodeName,e.target.className,e.clientY]),true)}; return [Math.round(frame.getBoundingClientRect().top),sc.scrollTop,document.elementFromPoint('+x+','+y+')?.nodeName,events]})()',returnByValue:true}); return result.value;
-		};
-		const deadline = Date.now()`);
-	patch('part','if (still < STILL_MS)',`logs.push([inside,frame,Math.round(still),await trace(frame[0]+inside[0],frame[1]+inside[1])]); if (still < STILL_MS)`);
-	patch('part','frame[1] + inside[1]]);',`frame[1] + inside[1]]); await sleep(180); logs.push(await trace()); return JSON.stringify(logs);`);
-	patch('looks','await tab.click(place);',`const actual = await tab.ask('place',at); await tab.click(place); if (JSON.stringify(actual)!==JSON.stringify(place)) await findings.add(tab,failureOf(el,name,'moved '+JSON.stringify({place,actual})));`);
 	await buildCheck(built);
 	const checker = sealedBrowser({ image: IMAGE });
-	for (const [id, one] of Object.entries(real as any) as any) {
-		if (id !== 'k') continue;
-		const [part] = customIn(one.def).filter(({ page }: any) => page === one.show);
+	const failures: unknown[] = [];
+	for (const [id, one] of Object.entries(real)) {
+		const input = one.def as SpaceDef;
+		const [part] = customIn(input).filter(({ page }) => page === one.show);
 		if (!part) throw new Error(`no part in ${id}`);
-		const read: any = readCode(one.answer, part.props, one.def);
-		if (!read.ok) { console.log(`REAL ${id} unread ${JSON.stringify(read.wrong)}`); continue; }
+		const answer = JSON.parse(one.answer);
+		const read = readCode(JSON.stringify({...answer,tests:corrected[id]??answer.tests}), part.props, input);
+		if (!read.ok) throw new Error(`REAL ${id} unread ${JSON.stringify(read.wrong)}`);
 		const { code, tests } = read.written;
 		const hash = hashOfCode(code);
-		const def = withCode(one.def, [{ el: part.el, hash }]);
-		for (const [name, look, steps] of [["asis", "vellum", tests], ["second", "vellum", tests]] as any) {
+		const def = withCode(input, [{ el: part.el, hash }]);
+		const run = async (name:string,page:string,steps?:CheckStep[]) => {
 			const { picture, ...told } = await checkPage(
-				{ space: { id: crypto.randomUUID(), name: one.name, cloth: "pine", def, page: one.show, sources: healthHost.sources, look, locale: "zh-TW" } as any,
-					parts: [{ el: part.el, steps }], codes: new Map([[hash, code]]) },
+				{ space: { id: crypto.randomUUID(), name: one.name, cloth: "pine", def, page, sources: healthHost.sources??{}, look:'vellum', locale: "zh-TW" },
+					parts: steps ? [{ el: part.el, steps }] : [], codes: new Map([[hash, code]]) },
 				{ checker, built, signal: AbortSignal.timeout(280_000) },
 			);
 			console.log(`REAL ${id} ${name} ${JSON.stringify(told)}`);
 			if (picture) writeFileSync(join(process.env.PICTURES ?? tmpdir(), `${id}-${name}.png`), picture, "base64");
-		}
+			if (name !== 'original' && name !== 'shot') {
+				failures.push(...told.failures);
+				expect(told.loads).toBe(steps?12:10);
+			}
+		};
+		await run(corrected[id]?'corrected':'original-cup',one.show,tests);
+		for (const page of def.pages) if (page.id !== one.show) await run('forms',page.id);
+		if (id==='j') await run('original',one.show,answer.tests);
+		if (id==='k') await run('shot',one.show,[{see:'never there'}]);
 	}
-	expect(true).toBe(true);
+	expect(failures).toEqual([]);
 }, 1_500_000);
