@@ -38,8 +38,6 @@ jobs:
         working-directory: packages/web
         run: |
           bad=0
-          bun test src/space/builder/builder-flow.test.ts -t "undo and the versions|the versions sheet compares" || bad=1
-          bun test src/space/builder/disclosure.test.ts web/space/custom/held-press.test.tsx web/space/builder/told.test.tsx || bad=1
-          bun test src/space/builder/builder-flow.test.ts -t "undo and the versions|the versions sheet compares" || bad=1
-          bun test src/space/builder/disclosure.test.ts web/space/custom/held-press.test.tsx web/space/builder/told.test.tsx || bad=1
+          bun test src/space/builder/{builder-flow,builder-runs,disclosure,told,told-true,told-custom,told-met,builder-also,reading}.test.ts src/space/sources.test.ts web/space/{builder/{live,told},custom/{held-press,writes,part}}.test.tsx || bad=1
+          SPACE_DISCLOSURE_ROUNDS=20000 bun test --timeout 480000 src/space/builder/disclosure.test.ts -t "seed 699" || bad=1
           exit "$bad"

@@ -63,6 +63,33 @@ export class Definitions {
 		return def;
 	}
 
+	/** Fetch a sheet in one round trip. The caller already checked the live definition. */
+	async recent(
+		sql: SQL,
+		{ id, owner }: Pick<OpenSpace, "id" | "owner">,
+		live: Live,
+		limit: number,
+	) {
+		const team = this.team() ?? "";
+		const same = new Map<string, SpaceDef | null>();
+		const rows: { n: number; at: Date; say: string; def: string }[] =
+			await sql`SELECT n, at, say, CASE WHEN n <> ${live.version} THEN def::text END AS def
+ FROM web_space_versions WHERE team_id=${team} AND owner_id=${owner} AND space_id=${id} ORDER BY n DESC LIMIT ${limit}`;
+		return rows.map(({ n, at, say, def }) => {
+			if (n === live.version) return { n, at, say, def: live.def };
+			const key = JSON.stringify([team, owner, id, n]);
+			let known = this.#checked.get(key);
+			if (known === undefined) {
+				known = same.get(def);
+				if (known === undefined)
+					known = this.#check(JSON.parse(def), { space: id, version: n });
+				this.#keep(key, known);
+			}
+			same.set(def, known);
+			return { n, at, say, def: known };
+		});
+	}
+
 	#check(stored: unknown, place: { space: string; version: number }) {
 		// It is its own forerunner: what is live already stays, also a part this host cannot test.
 		let faults: string[];
