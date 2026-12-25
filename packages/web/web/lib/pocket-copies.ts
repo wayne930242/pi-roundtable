@@ -14,8 +14,14 @@ export class DeviceCopies<T> {
 	constructor(
 		private readonly owner: string,
 		private readonly storage = local(),
+		/** What the keys begin with: the notebook's own, unless another place keeps its words the same way. */
+		private readonly prefix?: string,
 	) {
 		this.#active = noteLogin(owner, storage);
+	}
+
+	#key(name = ""): string {
+		return keyOf(this.owner, name, this.prefix);
 	}
 
 	/** Goes on under the mark its login has now; false when that is the one it had. */
@@ -37,7 +43,7 @@ export class DeviceCopies<T> {
 	/** The names something is kept under, whichever page wrote it. */
 	names(): string[] {
 		if (!this.#active()) return [];
-		const own = keyOf(this.owner);
+		const own = this.#key();
 		const names = (this.storage ? keysOf(this.storage) : []).flatMap((key) =>
 			key.startsWith(own) ? (key.slice(own.length).split(":", 1)[0] ?? []) : [],
 		);
@@ -47,7 +53,7 @@ export class DeviceCopies<T> {
 	/** The copies under a name that this page does not stand for yet, the plain one first; `only` to look at them. */
 	read(name: string, only = false): T[] {
 		const { storage } = this;
-		const plain = keyOf(this.owner, name);
+		const plain = this.#key(name);
 		const seen = this.#seen.get(name) ?? new Map<string, string>();
 		this.#seen.set(name, seen);
 		if (!storage || !this.#active()) return [];
@@ -89,7 +95,7 @@ export class DeviceCopies<T> {
 		const { storage } = this;
 		if (!storage || !this.#active(true)) return false;
 		const text = JSON.stringify(copy);
-		const plain = keyOf(this.owner, name);
+		const plain = this.#key(name);
 		const [
 			// Never a key used before: a page that read the copy there may have written its own in its place.
 			key = storage.getItem(plain) === null
@@ -116,14 +122,14 @@ export class DeviceCopies<T> {
 	shared<S>(name: string): S | undefined {
 		if (!this.#active()) return undefined;
 		try {
-			return JSON.parse(this.storage?.getItem(keyOf(this.owner, name)) ?? "");
+			return JSON.parse(this.storage?.getItem(this.#key(name)) ?? "");
 		} catch {
 			return undefined;
 		}
 	}
 	share(name: string, value: unknown): void {
 		if (!this.#active(true)) return;
-		const key = keyOf(this.owner, name);
+		const key = this.#key(name);
 		try {
 			this.storage?.setItem(key, JSON.stringify(value));
 		} catch {

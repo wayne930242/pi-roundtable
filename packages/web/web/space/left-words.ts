@@ -2,7 +2,7 @@ import { partsOf } from "../../src/space/parts.ts";
 import type { Id, Kind, SpaceDef, SpaceState } from "../../src/space/types.ts";
 import type { Correction } from "./correction.ts";
 import { beyond, liveFields, type Typed } from "./typed.ts";
-import type { Words } from "./words.ts";
+import type { Aside, Words } from "./words.ts";
 
 /** Words of his that no field on the page shows any more, and what he can do with them. */
 export interface LeftWords {
@@ -50,9 +50,9 @@ export const leftIn = (
 	words: Words,
 	def: SpaceDef,
 	may: boolean,
-	ask: () => void,
-): LeftWords[] =>
-	words.kinds().flatMap((kind) => {
+	ask: (beside?: Aside) => void,
+): LeftWords[] => [
+	...words.kinds().flatMap((kind) => {
 		const fields = offered(def, words.el, kind, may);
 		const typed = words.typed(kind);
 		const key = `${words.el}/${kind}`;
@@ -66,7 +66,7 @@ export const leftIn = (
 								typed,
 								def.kinds.find(({ id }) => id === kind),
 							),
-							ask,
+							ask: () => ask(),
 							letGo: () => words.letGo(true),
 						},
 					];
@@ -75,7 +75,20 @@ export const leftIn = (
 			text: `${value}`,
 			letGo: () => words.drop(kind, field),
 		}));
-	});
+	}),
+	...words.beside.map((one) => {
+		const text = textOf(
+			one.typed,
+			def.kinds.find(({ id }) => id === one.kind),
+		);
+		return {
+			key: `${words.el}/${one.kind}/${one.doubt?.requestId ?? ""}/${text}`,
+			text,
+			...(one.doubt && { ask: () => ask(one) }),
+			letGo: () => words.dropBeside(one),
+		};
+	}),
+];
 
 /** The records a table of this version opens for him; none while that is not known. */
 export function reachable(
@@ -98,21 +111,34 @@ export function leftOf(
 	ask: () => void,
 ): LeftWords[] {
 	const { id, typed, doubt } = words;
-	if (!reach || !words.held || words.shown || words.busy) return [];
+	const beside = words.beside.map((one) => {
+		const text = textOf(one.typed, words.kind);
+		return {
+			key: `${id}/${one.doubt?.body.requestId ?? ""}/${text}`,
+			text,
+			...(one.doubt && { ask: () => void words.askBeside(one) }),
+			letGo: () => words.dropBeside(one),
+		};
+	});
+	if (!reach || !words.begun || words.shown || words.busy) return beside;
 	if (!reach.has(id))
 		return [
+			...beside,
 			{
 				key: id,
 				text: textOf(typed, words.kind),
 				...(doubt && { ask }),
-				letGo: () => words.clear(),
+				letGo: () => words.letGo(),
 			},
 		];
-	if (doubt) return [];
+	if (doubt) return beside;
 	const live = words.kind ? liveFields(words.kind).map(({ id }) => id) : [];
-	return Object.entries(beyond(typed, live)).map(([field, value]) => ({
-		key: `${id}/${field}`,
-		text: `${value}`,
-		letGo: () => words.drop(field),
-	}));
+	return [
+		...beside,
+		...Object.entries(beyond(typed, live)).map(([field, value]) => ({
+			key: `${id}/${field}`,
+			text: `${value}`,
+			letGo: () => words.drop(field),
+		})),
+	];
 }

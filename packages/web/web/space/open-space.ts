@@ -19,7 +19,7 @@ import { PageStore } from "./page-store.ts";
 import { Presses, shownBy } from "./press.ts";
 import { Ranges } from "./ranges.ts";
 import { refusalText } from "./wording.ts";
-import { Words } from "./words.ts";
+import { type Aside, Words } from "./words.ts";
 import {
 	type Ask,
 	change,
@@ -105,7 +105,7 @@ export class OpenSpace {
 			},
 			login.server,
 		);
-		const page = login.device.get(`${id}/page`);
+		const page = login.device.shared(`${id}/page`);
 		if (typeof page === "string") this.#page = page;
 		login.ended.addEventListener("abort", () => clearTimeout(this.#again));
 	}
@@ -139,7 +139,7 @@ export class OpenSpace {
 	turn(page: Id): void {
 		if (this.page?.id === page) return;
 		this.#page = page;
-		this.device.put(`${this.id}/page`, page);
+		this.device.share(`${this.id}/page`, page);
 		this.#emit();
 	}
 	/** Turns to a page, and marks these parts of it for a moment. */
@@ -292,15 +292,15 @@ export class OpenSpace {
 		const { words, corrections } = this.#kept();
 		return [
 			...words.flatMap((one) =>
-				leftIn(one, def, may, () => void this.#askAgain(one)),
+				leftIn(one, def, may, (beside) => void this.#askAgain(one, beside)),
 			),
 			...corrections.flatMap((one) =>
 				leftOf(one, reach, () => void one.askAgain()),
 			),
 		];
 	}
-	async #askAgain(words: Words): Promise<void> {
-		const saved = await words.askAgain();
+	async #askAgain(words: Words, beside?: Aside): Promise<void> {
+		const saved = await (beside ? words.askBeside(beside) : words.askAgain());
 		if (saved) this.added(saved, t("It was saved, and only once."));
 	}
 	/** All words of this Space: those typed since the page loaded, and those the device kept. */
@@ -326,12 +326,10 @@ export class OpenSpace {
 			),
 		];
 	}
-	/** Lets go of copies whose words another page of this login saved or let go. */
+	/** Copies whose words another page of this login wrote on, saved or let go go the same way. */
 	follow(): void {
-		const held = this.held().length;
-		for (const one of this.#words.values()) one.follow();
-		for (const one of this.#corrections.values()) one.follow();
-		if (this.held().length !== held) this.#emit();
+		const all = [...this.#words.values(), ...this.#corrections.values()];
+		if (all.filter((one) => one.follow()).length) this.#emit();
 	}
 	letAllGo(): void {
 		const { words, corrections } = this.#kept();

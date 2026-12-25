@@ -1,7 +1,7 @@
 import type { ServerFrame } from "../../src/api-types.ts";
 import { store } from "../lib/app-store.ts";
 import { frameListeners } from "../lib/frame-taps.ts";
-import { forgetNotes, onLogout, onMark } from "../lib/pocket-device.ts";
+import { forgetNotes, onLogout, onMark, SPACES } from "../lib/pocket-device.ts";
 import { SpacesBook } from "./book.ts";
 import { dropQuestion, mayLeave } from "./leave.ts";
 
@@ -28,8 +28,8 @@ export function keepSpaces(owner: string): KeptBook {
 		book.again();
 	};
 	// Only another page of this browser tells so.
-	const onStorage = ({ newValue }: StorageEvent) => {
-		if (newValue === null) book.follow();
+	const onStorage = ({ key, newValue }: StorageEvent) => {
+		if (newValue === null || key?.startsWith(SPACES)) book.follow();
 	};
 	const onOnline = () => book.again();
 	// A phone takes the socket away while the page is out of sight, and the day may be another one.

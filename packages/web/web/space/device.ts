@@ -1,65 +1,75 @@
-import {
-	keyOf,
-	keysOf,
-	local,
-	noteLogin,
-	SPACES,
-} from "../lib/pocket-device.ts";
+import { DeviceCopies } from "../lib/pocket-copies.ts";
+import { local, SPACES } from "../lib/pocket-device.ts";
 
 /**
  * What one login keeps of its Spaces on this device: words not saved yet, and the page it was at.
  * The rules are the notebook's (`lib/pocket-device.ts`): another login, or none, drops all of it, and
- * a page that outlives its login neither reads nor writes any more.
+ * a page that outlives its login neither reads nor writes any more. Each page keeps a copy of its own.
  */
-export class Device {
-	#active: ReturnType<typeof noteLogin>;
+export class Device extends DeviceCopies<unknown> {
+	constructor(owner: string, storage = local()) {
+		super(owner, storage, SPACES);
+	}
+	/** The names that begin so and have words kept, whichever page wrote them. */
+	override names(start = ""): string[] {
+		return super.names().filter((name) => name.startsWith(start));
+	}
+}
+
+interface Words<T> {
+	/** What stands here once the copies of several pages were found, and when there are none. */
+	join(copies: readonly NonNullable<T>[]): T;
+	/** Whether there is anything to keep. */
+	held(words: T): boolean;
+}
+
+/**
+ * The words that stand in one place of this page. The device has a copy of them for as long as there
+ * are any, and other pages of this login have copies of their own: none is lost by what is typed,
+ * sent or let go in another one. A page that is loaded finds all of them.
+ */
+export class KeptWords<T> {
+	now: T;
+	/** He typed or sent something here since the page loaded. If not, this is what the device has. */
+	#own = false;
 	constructor(
-		private readonly owner: string,
-		private readonly storage = local(),
+		private readonly device: Device,
+		private readonly name: string,
+		private readonly how: Words<T>,
 	) {
-		this.#active = noteLogin(owner, storage);
+		this.now = this.#found();
 	}
-
-	/** Goes on under the mark its login has now, once two pages that signed in together have settled on one. */
-	renew(): void {
-		if (!this.#active(true)) this.#active = noteLogin(this.owner, this.storage);
-	}
-
-	get(name: string): unknown {
-		if (!this.#active()) return undefined;
-		try {
-			return JSON.parse(this.storage?.getItem(this.#key(name)) ?? "null");
-		} catch {
-			return undefined;
-		}
-	}
-
-	/** Keeps a value; without one the name is let go. A full device keeps nothing, and the page still does. */
-	put(name: string, value: unknown): void {
-		if (!this.#active(true)) return;
-		try {
-			if (value === undefined) this.storage?.removeItem(this.#key(name));
-			else this.storage?.setItem(this.#key(name), JSON.stringify(value));
-		} catch {
-			// No room left on the device.
-		}
-	}
-
-	/** Nothing is kept under this name any more. While its login cannot be told, that is not known. */
-	gone(name: string): boolean {
-		return this.#active() && this.storage?.getItem(this.#key(name)) === null;
-	}
-
-	/** The names something is kept under that begin so; all of them for an empty start. */
-	names(start: string): string[] {
-		if (!this.storage || !this.#active()) return [];
-		const own = this.#key("");
-		return keysOf(this.storage).flatMap((key) =>
-			key.startsWith(own + start) ? [key.slice(own.length)] : [],
+	#found(): T {
+		return this.how.join(
+			this.device
+				.read(this.name)
+				.filter((copy) => typeof copy === "object" && copy !== null) as [],
 		);
 	}
 
-	#key(name: string): string {
-		return keyOf(this.owner, name, SPACES);
+	/** What stands here from now on, by something he did. A full device keeps nothing, and the page still does. */
+	take(next: T): void {
+		this.now = next;
+		this.#own = this.how.held(next);
+		if (this.#own) this.device.keep(this.name, next);
+		else this.device.drop(this.name);
+	}
+	/** The same words, told of otherwise. */
+	turn(next: T): void {
+		if (this.#own) this.take(next);
+		else this.now = next;
+	}
+	/**
+	 * Follows what other pages did. What he typed here is kept again if one of them wrote over it or
+	 * let it go. A copy that nobody touched here becomes what the device has now: then this is true.
+	 */
+	follow(): boolean {
+		if (this.#own) {
+			if (!this.device.stands(this.name)) this.take(this.now);
+			return false;
+		}
+		if (!this.device.lost(this.name)) return false;
+		this.now = this.#found();
+		return true;
 	}
 }

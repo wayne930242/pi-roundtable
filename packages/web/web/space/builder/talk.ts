@@ -11,9 +11,10 @@ import { LIMITS } from "../../../src/space/limits.ts";
 import { ApiFailure } from "../../lib/api.ts";
 import type { PocketServer } from "../../lib/pocket-server.ts";
 import { signal } from "../../lib/signal.ts";
-import type { Device } from "../device.ts";
+import { type Device, KeptWords } from "../device.ts";
 import { newId } from "../writes.ts";
 import { type Answer, askOnce } from "./asks.ts";
+import { beyond, isHeld, join, type Kept } from "./box-words.ts";
 import { askRefused, pressRefused, tooLate, unheard } from "./wording.ts";
 
 export type Act = "build" | "stop";
@@ -30,16 +31,6 @@ export interface TalkHost {
 	began(): void;
 	/** It was read or written, or the server has no such talk for this person. */
 	told(talk: Talk): void;
-}
-
-/** A request whose answer is not known, and the row that was the last one before it. */
-interface Doubt {
-	body: TalkAsk;
-	after: string | null;
-}
-interface Kept {
-	text?: string;
-	doubt?: Doubt;
 }
 
 /** What is being put up, or is up, cannot be stopped. */
@@ -59,15 +50,6 @@ const seenOf = ({ state, mark }: PlanTurn): PlanSeen => ({
 	...(mark !== undefined && { mark }),
 });
 const isPlan = (turn: TalkTurn): turn is PlanTurn => turn.kind === "plan";
-
-/** What is left of the box once `sent` was taken: what he typed on after it, or all of it if he changed it. */
-function beyond(text: string, sent: string): string {
-	const from = text.trimStart();
-	return from.startsWith(sent) ? from.slice(sent.length).trimStart() : text;
-}
-
-const joined = (...texts: string[]): string =>
-	texts.filter((one) => one.trim()).join("\n");
 
 let serial = 0;
 
@@ -98,9 +80,7 @@ export class Talk {
 	note: { plan: string; text: string } | undefined;
 	/** How often something he did here was taken: then the newest rows come into view. */
 	acted = 0;
-	#kept: Kept;
-	/** He typed something here since the page loaded. If not, this is a copy of what the device has. */
-	#own = false;
+	#words: KeptWords<Kept>;
 	#composing = false;
 	/** Taken while a word was being composed: it leaves the box after that. */
 	#taken: string[] = [];
@@ -124,16 +104,18 @@ export class Talk {
 	) {
 		serial += 1;
 		this.key = `${serial}`;
-		this.#kept = this.#read();
+		this.#words = this.#onDevice();
 		host.ended.addEventListener("abort", () => clearTimeout(this.#again));
 	}
 
 	get #name(): string {
 		return `${this.space ?? "new"}/talk`;
 	}
-	#read(): Kept {
-		const kept = this.host.device.get(this.#name);
-		return typeof kept === "object" && kept !== null ? kept : {};
+	#onDevice(): KeptWords<Kept> {
+		return new KeptWords(this.host.device, this.#name, { join, held: isHeld });
+	}
+	get #kept(): Kept {
+		return this.#words.now;
 	}
 
 	/** The plan still at work, for which the talk takes no other words. */
@@ -218,7 +200,7 @@ export class Talk {
 		const before = this.state === "ready" ? this.turns : [];
 		this.state = "ready";
 		this.turns = [...older, ...view.turns];
-		this.#settleDoubt();
+		this.#settleDoubts();
 		this.#compare(before);
 	}
 	#missed(failure: unknown): void {
@@ -294,20 +276,20 @@ export class Talk {
 	}
 	/** Words were sent and nobody knows whether they arrived. */
 	get doubt(): boolean {
-		return this.#kept.doubt !== undefined && !this.sending;
+		return this.#kept.doubts !== undefined && !this.sending;
 	}
 	/** Words of his stand here that nobody has taken. */
 	get held(): string | undefined {
-		return this.text.trim() ? this.#name : undefined;
+		return isHeld(this.#kept) ? this.#name : undefined;
 	}
 	write(text: string): void {
 		this.follow();
 		this.said = undefined;
-		const { doubt } = this.#kept;
+		const { doubts } = this.#kept;
 		this.#keep({
 			...(text && { text }),
 			// Without words there is nothing to send again.
-			...(doubt && (text.trim() || this.sending) && { doubt }),
+			...(doubts && (text.trim() || this.sending) && { doubts }),
 		});
 	}
 	/** While a word is being composed nothing that arrives touches the box. */
@@ -315,17 +297,16 @@ export class Talk {
 		this.#composing = on;
 		if (on || !(this.#taken.length || this.#joining)) return;
 		const left = this.#taken.splice(0).reduce(beyond, this.text);
-		const text = joined(left, this.#joining);
+		const { text } = join([{ text: left }, { text: this.#joining }]);
 		this.#joining = "";
 		this.#keep({ ...this.#kept, text });
 	}
-	/** Another page of this login sent these words, or let them go: a copy nobody touched here goes too. */
+	/**
+	 * Another page of this login wrote on, sent these words, or let them go: a copy nobody touched here
+	 * follows. What he typed here himself is kept on the device again.
+	 */
 	follow(): void {
-		if (!this.held || !this.host.device.gone(this.#name)) return;
-		if (this.#own) this.host.device.put(this.#name, this.#kept);
-		if (this.#own || this.sending) return;
-		this.#kept = {};
-		this.#emit();
+		if (!this.#composing && this.#words.follow()) this.#emit();
 	}
 	/** Throws his words away. */
 	clear(): void {
@@ -351,12 +332,14 @@ export class Talk {
 	/** The request that goes out, kept before it does; none when it must not, and `said` tells why. */
 	async #toSend(): Promise<TalkAsk | undefined> {
 		const space = this.space ?? undefined;
-		const { doubt } = this.#kept;
-		if (doubt?.body.text === this.text.trim() && doubt.body.space === space)
-			return doubt.body;
+		const { doubts } = this.#kept;
+		const same = doubts?.find(
+			({ body }) => body.text === this.text.trim() && body.space === space,
+		);
+		if (same) return same.body;
 		// The last row here says later whether it arrived; and before other words go out, the rows say
 		// whether the first ones did.
-		if (doubt || this.state !== "ready") {
+		if (doubts || this.state !== "ready") {
 			await this.load();
 			if (this.host.ended.aborted) return undefined;
 			if (!this.#reached) {
@@ -364,7 +347,7 @@ export class Talk {
 				return undefined;
 			}
 		}
-		const { doubt: _settled, ...kept } = this.#kept;
+		const { doubts: _settled, ...kept } = this.#kept;
 		const text = this.text.trim();
 		const no =
 			[...text].length > LIMITS.talk
@@ -388,7 +371,7 @@ export class Talk {
 		// A page that closes before the answer does not know it either.
 		this.#keep({
 			...kept,
-			doubt: { body, after: this.turns.at(-1)?.id ?? null },
+			doubts: [{ body, after: this.turns.at(-1)?.id ?? null }],
 		});
 		return body;
 	}
@@ -400,8 +383,7 @@ export class Talk {
 			return;
 		}
 		if (outcome.is === "refused") {
-			const { doubt: _doubt, ...kept } = this.#kept;
-			this.#keep(kept);
+			this.#keep(this.#settled(body));
 			this.said = askRefused(outcome.code);
 			this.#emit();
 			void this.load();
@@ -413,48 +395,46 @@ export class Talk {
 		this.#put([me, turn]);
 		void this.load();
 	}
+	/** What is kept once it is known what became of a request. */
+	#settled({ requestId }: TalkAsk): Kept {
+		const { doubts = [], ...kept } = this.#kept;
+		const left = doubts.filter(({ body }) => body.requestId !== requestId);
+		return { ...kept, ...(left.length && { doubts: left }) };
+	}
 	/** The rows show whether words in doubt arrived. */
-	#settleDoubt(): void {
-		const { doubt } = this.#kept;
-		if (!doubt) return;
-		const at = this.turns.findIndex(({ id }) => id === doubt.after);
-		const { text } = doubt.body;
-		if (
-			this.turns
+	#settleDoubts(): void {
+		for (const { body, after } of this.#kept.doubts ?? []) {
+			const at = this.turns.findIndex(({ id }) => id === after);
+			const arrived = this.turns
 				.slice(at + 1)
-				.some((turn) => turn.kind === "me" && turn.text === text)
-		) {
+				.some((turn) => turn.kind === "me" && turn.text === body.text);
+			if (!arrived) continue;
 			this.said = undefined;
-			this.#sent(doubt.body);
+			this.#sent(body);
 		}
 	}
 	/** The server has these words: they leave the box, and what he typed on after them stays. */
-	#sent({ requestId, text }: TalkAsk): void {
-		const { doubt, ...kept } = this.#kept;
-		if (doubt?.body.requestId !== requestId) return;
+	#sent(sent: TalkAsk): void {
+		const { text, requestId } = sent;
+		const { doubts = [] } = this.#kept;
+		if (!doubts.some(({ body }) => body.requestId === requestId)) return;
+		const kept = this.#settled(sent);
 		if (this.#composing) this.#taken.push(text);
 		else kept.text = beyond(this.text, text);
 		this.#keep(kept);
 	}
 	/** Goes on as the talk of this Space, with the words of either. */
 	moveTo(space: string, other?: Talk): void {
-		const { device } = this.host;
-		device.put(this.#name, undefined);
+		const here = this.#kept;
+		this.#words.take({});
 		this.space = space;
-		const there = other?.text ?? this.#read().text ?? "";
-		if (this.#composing) this.#joining = there;
-		this.#keep({
-			...this.#kept,
-			text: this.#composing ? this.text : joined(this.text, there),
-		});
+		this.#words = this.#onDevice();
+		const there = other ? other.#kept : this.#kept;
+		if (this.#composing) this.#joining = there.text ?? "";
+		this.#keep(this.#composing ? here : join([here, there]));
 	}
 	#keep(kept: Kept): void {
-		const had = this.held;
-		this.#kept = kept;
-		this.#own = this.held !== undefined;
-		// With nothing before and after, what another page has kept under this name is not this one's to drop.
-		if (had || this.held)
-			this.host.device.put(this.#name, this.held ? kept : undefined);
+		this.#words.take(kept);
 		this.#emit();
 	}
 
