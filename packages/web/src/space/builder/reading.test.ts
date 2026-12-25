@@ -203,7 +203,16 @@ test("a filter the owner alone can set is named for the part, not disclosed to r
 	page.main = ["pick", "table"];
 	page.side = [];
 	expect(sharedView(def).def.pages[0]?.els.table?.props.where).toBeUndefined();
-	const said = readTexts("Log", { el: table, def }, undefined, {}, (s) => s);
+	const previous = structuredClone(def);
+	const old = previous.pages[0]!.els.table!;
+	delete old.props.where;
+	const said = readTexts(
+		"Log",
+		{ el: table, def },
+		{ el: old, def: previous },
+		{},
+		(s) => s,
+	);
 	const field = def.kinds[0]?.fields.find(({ id }) => id === "litres");
 	if (!field) throw new Error("no litres");
 	expect(said.join()).toContain(field.name);

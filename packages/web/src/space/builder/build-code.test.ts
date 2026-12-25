@@ -175,7 +175,7 @@ describeDb("a build with a custom part", () => {
 			"changed",
 			"build",
 		]);
-		expect(held.also.here[0]).toMatch(/guest.*100/);
+		expect(held.also.here[0]).toMatch(/guest.*more records/);
 		expect((await partOf(space)).version).toBe(1);
 		const jobs = checker.jobs.length;
 		expect(jobs).toBeGreaterThan(0);

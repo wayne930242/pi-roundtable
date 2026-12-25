@@ -183,6 +183,9 @@ describeDb("what the owner was told at the press", () => {
 			expect(frame).toMatchObject({ talk: [space] });
 		};
 		await shelf.share(space, "member");
+		// The share and the first sweep both notify. Wait for both so that
+		// neither can pass for the sweep that sees the disabled account.
+		await heard();
 		await heard();
 		await disabled(true);
 		try {
