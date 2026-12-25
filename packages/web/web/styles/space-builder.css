@@ -257,6 +257,11 @@ button.space-drawing {
 	text-decoration: underline;
 }
 
+.space-here .space-all:hover:not(:disabled) {
+	background: none;
+	color: var(--text);
+}
+
 .space-yes button {
 	flex: 1;
 	min-width: fit-content;
