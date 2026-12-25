@@ -19,7 +19,12 @@ function samples(state: number) {
 			? []
 			: [
 					{
-						name: "健康",
+						name: "健康紀錄",
+						cover: {
+							lead: { name: "昨晚", text: "6:48", when: "1/31" },
+							bars: [430, 380, 445, 460, 405, 390, 408],
+							list: null,
+						},
 						def: sharedView(health).def,
 						more: {
 							by: ownerName,
@@ -38,14 +43,24 @@ function samples(state: number) {
 	);
 	if (state === 63) {
 		sample.put({
-			name: "讀書",
+			name: "讀書進度",
+			cover: {
+				lead: { name: "第一章", text: "3/6 節", when: "1/31" },
+				bars: [],
+				list: { ticks: [true, true, true, false], left: 3, total: 6 },
+			},
 			def: sharedView(reading).def,
 			more: { by: ownerName, cloth: "wine" },
 		});
 		sample.put({
 			name: tripName,
 			def: sharedView(trip).def,
-			more: { by: ownerName, cloth: "ink" },
+			cover: {
+				lead: null,
+				bars: [],
+				list: { ticks: [true, true, false, true], left: 2 },
+			},
+			more: { by: ownerName, cloth: "bark" },
 		});
 	}
 	return sample;

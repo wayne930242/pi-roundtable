@@ -252,17 +252,26 @@ function Account({ me, visit }: Props) {
 				<span>{guestInitial(me.name)}</span>
 			</button>
 			<Sheet
+				key={confirm ? "confirm" : "account"}
 				title={confirm ? t("An entry has not been saved") : me.name}
+				heading={
+					confirm ? undefined : (
+						<span className="guest-identity">
+							<b>{me.name}</b>
+							<small>{me.address}</small>
+						</span>
+					)
+				}
 				open={!!show}
 				onClose={close}
-				anchor={() => button.current}
+				anchor={() => (confirm ? null : button.current)}
 			>
 				<div className="guest-account">
 					{confirm ? (
 						<>
 							<p>{visit.preview()}</p>
 							<p>{t("Logging out now will discard these words.")}</p>
-							<div className="guest-choices">
+							<div className="guest-confirm">
 								<button
 									type="button"
 									className="secondary"
@@ -273,7 +282,7 @@ function Account({ me, visit }: Props) {
 								</button>
 								<button
 									type="button"
-									className="danger"
+									className="secondary danger"
 									disabled={busy}
 									onClick={() => void logout()}
 								>
@@ -283,7 +292,6 @@ function Account({ me, visit }: Props) {
 						</>
 					) : (
 						<>
-							<small>{me.address}</small>
 							<fieldset>
 								<legend>{t("Page appearance")}</legend>
 								<div className="guest-choices">
@@ -307,7 +315,7 @@ function Account({ me, visit }: Props) {
 								</div>
 							</fieldset>
 							<button
-								className="secondary"
+								className="secondary guest-logout"
 								type="button"
 								disabled={busy || visit.expired}
 								onClick={() =>
@@ -341,7 +349,17 @@ function Ended({ name, unsaved }: { name: string; unsaved: string }) {
 		<main className="guest-ended">
 			<span className="space-cloth" aria-hidden="true">
 				<b>{t("{name}’s Spaces", { name })}</b>
-				<Icon name="space" />
+				<svg
+					viewBox="0 0 120 80"
+					fill="none"
+					stroke="currentColor"
+					strokeWidth="2.2"
+					strokeLinecap="round"
+					strokeLinejoin="round"
+					aria-hidden="true"
+				>
+					<path d="M24 74V34L60 12l36 22v40ZM24 43h72M60 43v31" />
+				</svg>
 			</span>
 			<section>
 				<h1>{t("{name} ended this invitation", { name })}</h1>

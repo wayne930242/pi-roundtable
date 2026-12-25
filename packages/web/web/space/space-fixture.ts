@@ -44,12 +44,14 @@ interface Held {
 	by?: string;
 }
 interface Seed {
+	cover?: SpaceCard["cover"];
 	def?: SpaceDef;
 	empty?: boolean;
 	name?: string;
 	more?: Partial<SpaceView>;
 }
 interface Kept {
+	cover?: SpaceCard["cover"];
 	view: SpaceView;
 	records: Held[];
 	empty: boolean;
@@ -79,9 +81,16 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 	const receipts = new Map<string, { body: string; answer: object }>();
 	let made = 100;
 
-	const put = ({ def = health, empty = false, name, more }: Seed): string => {
+	const put = ({
+		def = health,
+		empty = false,
+		name,
+		more,
+		cover,
+	}: Seed): string => {
 		const id = uuid(spaces.size + 1);
 		spaces.set(id, {
+			...(cover && { cover }),
 			empty,
 			records: empty
 				? []
@@ -184,7 +193,7 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 		);
 	};
 
-	const card = ({ view, empty }: Kept): SpaceCard => ({
+	const card = ({ view, empty, cover }: Kept): SpaceCard => ({
 		id: view.id,
 		name: view.name,
 		cloth: view.cloth,
@@ -192,7 +201,7 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 		people: view.people,
 		archivedAt: view.archivedAt,
 		cover: view.by
-			? null
+			? (cover ?? null)
 			: {
 					lead: empty
 						? { name: "Sleep", text: "—", when: "" }
