@@ -73,7 +73,7 @@
 }
 
 /* Filled where the other looks outline. */
-[data-look="vellum"] button:not(.icon-button) {
+[data-look="vellum"] button:not(.icon-button, .switch) {
 	min-height: var(--touch);
 }
 

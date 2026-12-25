@@ -966,6 +966,13 @@ button.yolo-action:hover:not(:disabled) {
 		border-color var(--dur) var(--ease-out);
 }
 
+/* It is drawn lower than a finger, and what can be pressed reaches over it. */
+.switch::after {
+	position: absolute;
+	inset: -10px -4px;
+	content: "";
+}
+
 .switch:hover:not(:disabled) {
 	background: var(--border-strong);
 	border-color: var(--control-border);
