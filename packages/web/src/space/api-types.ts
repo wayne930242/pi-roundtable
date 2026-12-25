@@ -59,7 +59,7 @@ export interface SpaceCard {
 	/** Who else sees it, by name. */
 	people: string[];
 	archivedAt: string | null;
-	/** Null for a Space of someone else, and when its records cannot be read. */
+	/** On the guest shelf, only what the shared page shows. Null for other readers or on a failed read. */
 	cover: SpaceCover | null;
 }
 /** What the cover is drawn from: the Space's own first page. */
@@ -69,7 +69,7 @@ export interface SpaceCover {
 	/** The newest numbers of its first `Chart`, at most 7, the oldest first. */
 	bars: number[];
 	/** Its first `List`: the first 4 rows, ticked or not, and how many of all its rows are not. */
-	list: { ticks: boolean[]; left: number } | null;
+	list: { ticks: boolean[]; left: number; total?: number } | null;
 }
 export interface SpacesView {
 	/** The one changed last comes first. */

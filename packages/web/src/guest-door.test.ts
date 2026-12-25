@@ -138,17 +138,18 @@ describeDb("the separate guest listener", () => {
 		const { answers } = (await (
 			await call(`/api/spaces/${id}/data`, "GET", headers)
 		).json()) as SpaceData;
-		const lead = answers.sleep_last;
-		expect(lead?.name).toBeTruthy();
-		expect(answers.sleep_7?.rows.length).toBeGreaterThan(0);
+		const { sleep_last: lead, sleep_7: chart } = answers;
+		if (!lead || !chart) throw new Error("Missing shared answers");
+		expect(lead.name).toBeTruthy();
+		expect(chart.rows.length).toBeGreaterThan(0);
 		expect(spaces[0]?.cover).toEqual({
 			lead: {
-				name: lead?.name,
-				text: lead?.text,
-				when: lead?.when,
-				...(lead?.unit !== undefined && { unit: lead.unit }),
+				name: lead.name,
+				text: lead.text,
+				when: lead.when,
+				...(lead.unit !== undefined && { unit: lead.unit }),
 			},
-			bars: answers.sleep_7?.rows.flatMap((row) => row.value ?? []),
+			bars: chart.rows.flatMap((row) => row.value ?? []),
 			list: null,
 		});
 	});
