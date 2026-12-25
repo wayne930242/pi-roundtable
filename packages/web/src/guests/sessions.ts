@@ -12,5 +12,6 @@ export function sessionHash(request: Request) {
 }
 export const cookie = (name: string, value: string, seconds: number) =>
 	`${name}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${seconds}`;
+/** The final week identifies the expired session only. Access ends after 30 days. */
 export const sessionCookie = (value = "") =>
-	cookie(GUEST_COOKIE, value, value ? 30 * 86400 : 0);
+	cookie(GUEST_COOKIE, value, value ? 37 * 86400 : 0);

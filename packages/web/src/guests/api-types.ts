@@ -14,9 +14,15 @@ export interface GuestMe {
 }
 
 /** 401. Only the first request with a revoked session hears `ended`. */
-export interface GuestSignedOut {
-	code: "expired" | "ended" | "signed_out";
-}
+export type GuestSignedOut =
+	| { code: "expired" | "signed_out" }
+	| {
+			code: "ended";
+			id: string;
+			ownerName: string;
+			locale?: string;
+			look?: PageLook;
+	  };
 
 /** POST /auth/logout (no body, exact Origin), only this session. */
 export interface GuestSignedOutHere {

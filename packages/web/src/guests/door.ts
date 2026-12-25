@@ -112,7 +112,12 @@ export function guestListener({
 	const login = new GuestSignIn(options, key, desk, limits, logger);
 	const pwa = { mount: "", title: ownerName, assets, look: presentation.look };
 	const signedOut = (why: GuestSignedOut) => {
-		const response = json(why, 401);
+		const response = json(
+			why.code === "ended"
+				? { ...why, locale: presentation.locale, look: presentation.look }
+				: why,
+			401,
+		);
 		if (why.code !== "signed_out")
 			response.headers.set("set-cookie", sessionCookie());
 		return response;
@@ -219,15 +224,22 @@ export function guestListener({
 		};
 		if (!hash) return absent({ code: "signed_out" });
 		const consume = route.kind !== "asset" && route.kind !== "page";
-		const seat = await limits.database.run(() => desk.session(hash, consume));
+		const write = method !== "GET";
+		const named = headers.get("x-space-guest");
+		if (write && named === null) return signedOut({ code: "signed_out" });
+		const seat = await limits.database.run(() =>
+			desk.session(hash, consume, named),
+		);
 		if (seat instanceof Response) return seat;
-		if ("code" in seat) return absent(seat);
+		if ("code" in seat) {
+			// An ended browser needs the page and its styles and script to ask /api/me once.
+			if (!consume && seat.code === "ended") return asset(path);
+			return absent(seat);
+		}
 		// Static files need a session, but never occupy this reader's two work slots.
 		if (route.kind === "asset" || route.kind === "page") return asset(path);
-		const write = method !== "GET";
 		// Another tab may have changed the cookie since these words were typed. The
 		// page can only narrow the session's rights, never choose a different seat.
-		const named = headers.get("x-space-guest");
 		const read =
 			route.kind === "shelf" || route.kind === "view" || route.kind === "data";
 		if ((write || (read && named !== null)) && named !== seat.id)
@@ -246,7 +258,7 @@ export function guestListener({
 						// A sign-out or revocation can overtake an upload or queued read.
 						const current =
 							write || queued || waited || dbWait
-								? await desk.session(hash, consume)
+								? await desk.session(hash, consume, named)
 								: seat;
 						if ("code" in current) return absent(current);
 						if (current.id !== seat.id || current.team !== seat.team)

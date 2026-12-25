@@ -412,6 +412,7 @@ describeDb("the separate guest listener", () => {
 			for (const [path, method] of [
 				[`/api/spaces/${space}/records`, "POST"],
 				["/api/spaces", "GET"],
+				["/api/me", "GET"],
 				["/auth/logout", "POST"],
 			] as const) {
 				const stale = await call(path, method, {

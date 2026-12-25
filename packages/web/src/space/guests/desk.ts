@@ -33,8 +33,8 @@ export function guestDesk(
 		return current;
 	};
 	const trials = new FrameTrials();
-	const session = (hash: string, consume: boolean) =>
-		sessionOf(sql, team(), hash, consume, config);
+	const session = (hash: string, consume: boolean, named?: string | null) =>
+		sessionOf(sql, team(), hash, consume, config, named);
 
 	async function serve(seat: GuestSeat, ask: GuestAsk, request: Request) {
 		const { id: me, team: here, name } = seat;
@@ -116,7 +116,7 @@ export function guestDesk(
 				else throw error;
 			}
 			// A long reading may have outlived the invitation, the session or the share.
-			const now = await session(seat.hash, true);
+			const now = await session(seat.hash, true, seat.id);
 			if ("code" in now) return json(now, 401);
 			if (now.id !== seat.id || seat.team !== team())
 				return new Response(null, { status: 404 });
