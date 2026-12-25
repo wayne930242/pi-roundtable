@@ -348,6 +348,46 @@ describe("a custom part on a host without a runner", () => {
 		]);
 	});
 
+	test("stands where it is seen as soon as the page opens, when it is new", () => {
+		const tried = { ...host, runner: true };
+		const wrapped = (type: string, props: object, more: object = {}) =>
+			changed((def) => {
+				const page = def.pages[1];
+				page.els.wheel = {
+					...page.els.wheel,
+					props: { ...page.els.wheel.props, height: 400 },
+					...more,
+				};
+				if (!type) return;
+				page.els.around = { type, props, children: ["wheel"] };
+				for (const at of ["main", "side"])
+					page[at] = page[at].map((id: string) =>
+						id === "wheel" ? "around" : id,
+					);
+			});
+		const misplaced = [["not_placed", "/pages/1/els/wheel"]];
+		expect(faultsOf(wrapped("", {}), tried, reading)).toEqual([]);
+		expect(
+			faultsOf(wrapped("Section", { title: "A" }), tried, reading),
+		).toEqual([]);
+		expect(
+			faultsOf(wrapped("Fold", { title: "A", open: true }), tried, reading),
+		).toEqual([]);
+		expect(faultsOf(wrapped("Fold", { title: "A" }), tried, reading)).toEqual(
+			misplaced,
+		);
+		expect(
+			faultsOf(wrapped("Dialog", { label: "A", title: "A" }), tried, reading),
+		).toEqual(misplaced);
+		expect(
+			faultsOf(
+				wrapped("", {}, { visible: { $state: "/me/owner", eq: true } }),
+				tried,
+				reading,
+			),
+		).toEqual(misplaced);
+	});
+
 	test("the example needs none", () => {
 		expect(faultsOf(health, healthHost)).toEqual([]);
 	});

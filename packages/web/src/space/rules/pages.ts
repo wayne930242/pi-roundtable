@@ -221,6 +221,7 @@ function readOn(
 function checkCustom(
 	w: World,
 	found: { el: El; id: Id; path: string }[],
+	pages: readonly Page[],
 	previous: SpaceDef | undefined,
 ): void {
 	const { r } = w;
@@ -231,17 +232,43 @@ function checkCustom(
 			fourth.path,
 			`at most ${LIMITS.custom.parts} Custom parts`,
 		);
-	if (w.options.runner) return;
 	const live = new Map(
 		(previous?.pages ?? []).flatMap((page) => Object.entries(page.els)),
 	);
-	for (const { el, id, path } of found)
-		if (sorted(live.get(id)?.props) !== sorted(el.props))
+	const changed = found.filter(
+		({ el, id }) => sorted(live.get(id)?.props) !== sorted(el.props),
+	);
+	const open = new Set(pages.flatMap((page) => [...inSight(page)]));
+	for (const { id, path } of changed)
+		if (!w.options.runner)
 			r.add(
 				"custom_off",
 				path,
 				"this host cannot test Custom parts, so none is added or changed; use other parts",
 			);
+		else if (!open.has(id))
+			r.add(
+				"not_placed",
+				path,
+				"a Custom part stands where it is seen as soon as the page opens: not in a Dialog, a closed Fold or a later tab, and without `visible` on it or around it",
+			);
+}
+/** The elements that are there for everybody, always, and without a press. */
+function inSight({ main, side, els }: Page): Set<Id> {
+	const open = new Set<Id>();
+	const walk = (ids: readonly Id[]): void => {
+		for (const id of ids) {
+			const el = els[id];
+			// One that is met twice is a fault of its own, and may lead round in a circle.
+			if (!el || el.visible || open.has(id)) continue;
+			open.add(id);
+			const { type, props, children = [] } = el;
+			if (type === "Dialog" || (type === "Fold" && !props.open)) continue;
+			walk(type === "Tabs" ? children.slice(0, 1) : children);
+		}
+	};
+	walk([...main, ...side]);
+	return open;
 }
 /** JSON with its keys in order: a stored definition comes back with them in another one. */
 const sorted = (value: unknown): string | undefined =>
@@ -312,7 +339,7 @@ export function readPages(
 			(page) => page.id,
 		),
 	);
-	checkCustom(w, custom, previous);
+	checkCustom(w, custom, pages ?? [], previous);
 	return pages ?? [];
 }
 

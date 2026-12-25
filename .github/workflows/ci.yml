@@ -39,4 +39,49 @@ jobs:
         env:
           SPACE_FRAME_TEST: "1"
         run: |
-          bun test $(ls src/space/check/*.docker.test.ts src/space/builder/*.docker.test.ts 2>/dev/null)
+          [[ "$SPACE_FRAME_TEST" == 1 ]]
+          [[ "$(uname -s)" == Linux ]]
+          [[ "$(id -u)" != 0 ]]
+          bun test src/space/frame/frame.docker.test.ts
+          bun test src/space/custom-page.docker.test.ts
+          bun test src/space/check/check.docker.test.ts
+          bun test src/space/builder/build-code.docker.test.ts
+      - name: Pack every workspace without requiring unpublished packages on npm
+        run: bun scripts/preflight-release.ts "v$(node -p 'require("./package.json").version')" --local
+      - name: Scan the built bundles too
+        run: bun scripts/scan-public.ts .
+  # A pull request that changes what a package ships adds a changes/unreleased fragment (changes/README.md).
+  fragment:
+    if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+        with:
+          bun-version: 1.4.4
+      - name: Require a changelog fragment for a change to shipped source
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: bun scripts/check-fragments.ts "origin/$BASE_REF"
+  # pi is a range dependency, so a pi-core bump only moves the lockfile and needs no release.
+  # Merge it once the checks pass; a major bump crosses the range and stays for review.
+  automerge-pi:
+    needs: check
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      - if: >-
+          steps.metadata.outputs.dependency-group == 'pi-core' &&
+          steps.metadata.outputs.update-type != 'version-update:semver-major'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --squash "$PR_URL"
