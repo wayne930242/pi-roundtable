@@ -242,6 +242,58 @@ describeDb("a Space as a whole, on the page", () => {
 		await f.until(() => f.book.cards?.length === 1, "on the shelf");
 	});
 
+	test("the undo of a share goes when the Space is archived; the undo of that tells who sees it", async () => {
+		await as("owner");
+		const { id, name } = await other();
+		const undos = () =>
+			[...f.page.container.querySelectorAll(".toaster .toast-action")].length;
+		await choose("Who sees it");
+		await says(name, sheet);
+		await press(name);
+		await press(`Share with ${name}`);
+		await says(`${name} sees it now`, toast);
+		expect(undos()).toBe(1);
+		await choose("Archive");
+		await says("Archived “", toast);
+		expect(toast()).not.toContain(`${name} sees it now`);
+		expect(undos()).toBe(1);
+		// On another device he stops it all the same.
+		const stopped = await host.answer(
+			`api/spaces/${host.id}/shares/${encodeURIComponent(id)}`,
+			{
+				method: "DELETE",
+				body: JSON.stringify({ requestId: crypto.randomUUID() }),
+			},
+		);
+		expect(stopped.status).toBe(200);
+		await press("Undo", ".toaster");
+		await says("is back. Only you see it now", toast);
+		expect(toast()).not.toContain("as it was");
+		await f.until(() => f.book.cards?.length === 1, "on the shelf");
+	});
+
+	test("it goes as well when the Space was archived somewhere else", async () => {
+		await as("owner");
+		const { name } = await other();
+		await choose("Who sees it");
+		await says(name, sheet);
+		await press(name);
+		await press(`Share with ${name}`);
+		await says(`${name} sees it now`, toast);
+		const requestId = crypto.randomUUID();
+		const ask = (path: string, body: object) =>
+			host.answer(`api/spaces/${host.id}/${path}`, {
+				method: "POST",
+				body: JSON.stringify(body),
+			});
+		expect((await ask("archive", { requestId })).status).toBe(200);
+		await f.page.act(() => f.book.load());
+		expect(toast()).not.toContain(`${name} sees it now`);
+		expect(
+			(await ask("restore", { requestId: crypto.randomUUID() })).status,
+		).toBe(200);
+	});
+
 	test("later on it is put back from the list of the archived ones", async () => {
 		await as("owner");
 		await choose("Archive");
