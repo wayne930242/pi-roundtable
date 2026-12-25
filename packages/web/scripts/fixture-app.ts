@@ -8,7 +8,7 @@
 //   HOME_CHATS                   `1` opens the app on the chat list (`appearance.home: "chats"`)
 //   FIXTURE_TASKS                `1` makes it a task workspace: a coordinator, a second fixed entry, tasks in every section, schedules and a notebook whose knights suggest something for every plain paragraph; with FIXTURE_SPACES=1 also three Spaces (fixture-spaces.ts) and a scripted Builder (fixture-builder.ts)
 //   FIXTURE_NOTES                 how many more notes the notebook holds (default 0)
-//   LOCALE                       the presentation locale, for example `zh-TW` (default: none, English)
+//   LOCALE                       the presentation locale, for example `zh-TW` (default: none, English); with `zh-TW` the host's zone is Asia/Taipei
 //   FIXTURE_SKILLS               `registry` lists the host's real skill registry (the built-in skills, plus
 //                                 two written ones made at start) so the skill editor works; default: the fake catalog below
 //
@@ -18,6 +18,7 @@
 //                                 both open to notes and turns) and a host page, for trying the host rooms
 //   FIXTURE_OWNERS                `2` makes two owners, Ada and Bob, who sign in by the `fixture_owner` cookie (`ada`, the default, or `bob`),
 //                                 so the agent rooms have two readers and the composer offers @AI and notes
+//   FIXTURE_MEMBERS               `1` lets two people in who are no owners, Mel and Noa, by the same cookie (`mel`, `noa`), so a Space can be shared
 //   FIXTURE_AGENTS                how many agents the host has, 3 to 12 (default 3, and 9 with FIXTURE_TASKS)
 //   FIXTURE_COUNCIL               how many members the group "crew", the council on the round table, has, 2 to 8
 //                                 (default 2): the scripted scout, archivist and guide, then the extra agents
@@ -52,6 +53,13 @@ import { seedArchive, seedWorkspaces } from "./fixture-bulk.ts";
 import { seedColumn } from "./fixture-column.ts";
 import { fixtureConnectorFeatures } from "./fixture-connectors.ts";
 import { seedNotes } from "./fixture-notes.ts";
+import {
+	asMember,
+	fixtureAccess,
+	fixtureLogin,
+	meetMembers,
+	withMembers,
+} from "./fixture-people.ts";
 import { SAMPLE } from "./fixture-samples.ts";
 import {
 	fixtureAppearance,
@@ -82,7 +90,6 @@ process.env.ROUNDTABLE_TEST_DATABASE_URL = url.toString();
 const { AGENTS, MODES, SCHEDULES, SKILLS } = await import("pi-roundtable");
 const { testHost } = await import("pi-roundtable/testing");
 const { webConsole } = await import("../src/web-plugin.ts");
-const { admitAs, refuse } = await import("../src/verifier.ts");
 type TurnRequest = Parameters<
 	import("pi-roundtable").AgentRuntime["runTurn"]
 >[0];
@@ -96,8 +103,6 @@ const { fixtureScripts, sleep } = await import("./fixture-scripts.ts");
 const realSkills = process.env.FIXTURE_SKILLS === "registry";
 
 const origin = `http://127.0.0.1:${port}`;
-const asMember = process.env.FIXTURE_TIER === "member";
-const MEMBER_IDENTITY = "discord:300000000000000013";
 
 const seats = Math.min(
 	12,
@@ -173,53 +178,15 @@ const runtime = {
 	recentTranscript: async () => [],
 };
 
-// Two owners sign in by a cookie the fixture's verifier reads; one owner is the console's `none`.
-const OWNERS = [
-	{ name: "Ada", subject: "100000000000000001" },
-	{ name: "Bob", subject: "300000000000000003" },
-];
-const twoOwners = process.env.FIXTURE_OWNERS === "2";
-const cookieVerifier = (request: Request) => {
-	const chosen = /(?:^|;\s*)fixture_owner=(\w+)/.exec(
-		request.headers.get("cookie") ?? "",
-	)?.[1];
-	const owner =
-		OWNERS.find((one) => one.name.toLowerCase() === chosen) ?? OWNERS[0];
-	return owner
-		? admitAs({ provider: "discord", subject: owner.subject, name: owner.name })
-		: refuse("no owner");
-};
-
 host = await testHost({
 	discord: false,
 	runtime: runtime as never,
 	config: {
 		dataDir,
 		http: { port, hostname: "127.0.0.1" },
-		...(asMember
-			? {
-					access: {
-						owners: [
-							{
-								name: "Ada",
-								principal: "100000000000000001",
-								identities: ["discord:100000000000000001"],
-							},
-						],
-						members: { identities: [MEMBER_IDENTITY] },
-					},
-				}
-			: twoOwners
-				? {
-						access: {
-							owners: OWNERS.map((one) => ({
-								name: one.name,
-								principal: one.subject,
-								identities: [`discord:${one.subject}`],
-							})),
-						},
-					}
-				: {}),
+		// The day begins where who reads it lives.
+		...(process.env.LOCALE === "zh-TW" && { timeZone: "Asia/Taipei" }),
+		...fixtureAccess(),
 		agents: [
 			{
 				name: "guide",
@@ -250,20 +217,7 @@ host = await testHost({
 	plugins: [
 		...(await taskPlugins()),
 		webConsole({
-			...(asMember
-				? {
-						// Every request is the member's, as a signing proxy would vouch for them.
-						verifier: () =>
-							admitAs({
-								provider: "discord",
-								subject: MEMBER_IDENTITY.slice("discord:".length),
-								name: "Mel",
-							}),
-						admission: "access" as const,
-					}
-				: twoOwners
-					? { verifier: cookieVerifier }
-					: { auth: { mode: "none" as const } }),
+			...fixtureLogin(),
 			origin,
 			dataDir,
 			title: "Roundtable",
@@ -286,7 +240,7 @@ host = await testHost({
 						...(process.env.FIXTURE_TASKS === "1"
 							? (["presets", "webhooks"] as const)
 							: []),
-						...(process.env.FIXTURE_PROFILE === "1"
+						...(process.env.FIXTURE_PROFILE === "1" || withMembers
 							? ["profile" as const]
 							: []),
 					],
@@ -393,6 +347,7 @@ await services.get(SCHEDULES).create({
 
 await seedTasks(host, "100000000000000001");
 await seedNotes(origin);
+await meetMembers(origin);
 
 /** Sends a message to a room as the owner, over the app's own socket. */
 async function say(room: string, text: string): Promise<void> {

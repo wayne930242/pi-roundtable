@@ -2,7 +2,7 @@ import type { testHost } from "pi-roundtable/testing";
 import type { SpaceOptions } from "../src/options-types.ts";
 import { health, healthHost } from "../src/space/example/health.ts";
 import { reading, readingHost } from "../src/space/fixtures/defs/every-part.ts";
-import type { SpaceSource } from "../src/space/types.ts";
+import type { SpaceDef, SpaceSource } from "../src/space/types.ts";
 import {
 	sampleRecords,
 	seedRecords,
@@ -27,14 +27,25 @@ export function fixtureSpaces(): { spaces?: SpaceOptions } {
 	return { spaces: { sources } };
 }
 
+/** The health example with a knight and a schedule that are there, in the place of its invented ones. */
+export function healthOf(there: { agent: string; schedule: string }): SpaceDef {
+	const named = new Map(Object.entries(there));
+	return JSON.parse(
+		JSON.stringify(health, (key, value) => named.get(key) ?? value),
+	);
+}
+
 export async function seedSpaces(
 	host: Awaited<ReturnType<typeof testHost>>,
 	owner: string,
 ): Promise<void> {
 	if (!spacesOn) return;
-	const { AGENTS } = await import("pi-roundtable");
+	const { AGENTS, SCHEDULES } = await import("pi-roundtable");
 	const sql = host.context.database();
-	const { team } = host.context.services.get(AGENTS);
+	const { services } = host.context;
+	const { team, directory } = services.get(AGENTS);
+	const [schedule] = await services.get(SCHEDULES).all();
+	if (!schedule) throw new Error("the fixture has no schedule");
 	const whose = { team: team.teamId ?? team.guildId, owner };
 	await seedSpace(sql, {
 		...whose,
@@ -51,7 +62,12 @@ export async function seedSpaces(
 	await seedRecords(sql, { ...whose, space: away }, tripRecords());
 	const space = await seedSpace(sql, {
 		...whose,
-		defs: [health],
+		defs: [
+			healthOf({
+				agent: directory.agent("nurse") ? "nurse" : "scout",
+				schedule: String(schedule.id),
+			}),
+		],
 		name: "Health",
 	});
 	const count = 60;
