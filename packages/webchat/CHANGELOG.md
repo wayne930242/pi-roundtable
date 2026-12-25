@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-26
+
+- Release in lockstep with pi-roundtable 0.66.0 (Spaces: small tools of an owner's own, made by a built-in helper); no package-specific behavior changes.
+
 ## [0.65.0] - 2026-12-24
 
 - Release in lockstep with pi-roundtable 0.65.0 (Knights work with the owner's notes, and a note card in the chat); no package-specific behavior changes.
