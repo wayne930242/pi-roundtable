@@ -173,10 +173,10 @@ const saw = {};
 	await one.page('document.querySelector("iframe").scrollIntoView({ block: "center" })');
 	await sleep(1_000);
 	const out = [];
-	const raw = (type, x, y) => browser.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, one.session);
+	const t0 = Date.now(); const raw = (type, x, y) => Promise.race([sleep(300).then(() => "noack"), browser.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, one.session).then(() => "ok")]);
 	await one.page(`(() => { globalThis.L = []; globalThis.N = []; new MutationObserver((all) => { for (const { addedNodes } of all) for (const x of addedNodes) if (x.matches?.(".toast")) N.push(x.innerText.slice(0, 30)); }).observe(document.body, { childList: true, subtree: true }); for (const type of ["pointerdown", "pointerup", "click"]) window.addEventListener(type, (e) => L.push([type, e.target.tagName]), true); })()`);
 	for (const [name, afterStart, long] of [["across", 440, 120], ["at once", "gone", 2], ["within", 200, 80], ["after", 900, 80]])
-		for (let n = 0; n < 3; n++) {
+		for (let n = 0; n < 3 && Date.now() - t0 < 50_000; n++) {
 			const had = (await one.rows()).length;
 			await one.page("L.length = 0; N.length = 0; 0");
 			const [left, top] = await one.page('(() => { const box = document.querySelector("iframe").getBoundingClientRect(); return [box.x, box.y]; })()');
@@ -185,13 +185,13 @@ const saw = {};
 			await one.page(`new Promise((done) => { const box = document.querySelector(".space-custom"), root = document.querySelector(".space-scroll"); box.style.marginTop = ${n % 2 ? '"0px"' : '"3px"'}; const go = () => root.hasAttribute("data-aim") ? done(1) : requestAnimationFrame(go); go(); })`);
 			if (afterStart === "gone") await one.page('new Promise((done) => { const root = document.querySelector(".space-scroll"); const go = () => root.hasAttribute("data-aim") ? setTimeout(go, 1) : done(1); go(); })');
 			else await sleep(afterStart);
-			await raw("mousePressed", left + x, top + y);
+			const ackP = raw("mousePressed", left + x, top + y);
 			await sleep(long);
-			await raw("mouseReleased", left + x, top + y);
+			const ackR = await raw("mouseReleased", left + x, top + y);
 			await sleep(350);
 			const toasts = await one.page('N.join("|")');
 			await sleep(1_200);
-			out.push([name, "saved", (await one.rows()).length - had, "page saw", await one.page("JSON.stringify(L)"), "toasts", toasts]);
+			out.push([name, await ackP, ackR, "saved", (await one.rows()).length - had, "page saw", await one.page("JSON.stringify(L)"), "toasts", toasts]);
 			await sleep(300);
 		}
 	throw new Error("TRACE " + out.map((x) => x.join(" ")).join("\nTRACE "));
