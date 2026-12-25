@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { useEffect, useState } from "react";
 import type { SharePerson, SharesView } from "../../../src/api-types.ts";
 import { initialsOf } from "../../components/host-picture.tsx";
 import { Icon } from "../../components/icons.tsx";
@@ -29,11 +29,6 @@ export function ShareSheet({
 	/** Shows the Space as this person sees it. */
 	onLook(name: string): void;
 }) {
-	const [Invitations] = useState(() =>
-		lazy(() =>
-			loadInvitations().then(({ Invitations }) => ({ default: Invitations })),
-		),
-	);
 	const { answer, failed, again } = useRead<SharesView>(
 		book,
 		`spaces/${space.id}/shares`,
@@ -41,6 +36,26 @@ export function ShareSheet({
 		`${space.view?.rev}`,
 		(previous) => !!previous.guests,
 	);
+	// A rejected lazy import would reach the page's reload boundary and lose drafts.
+	const [sheet, setSheet] = useState<Awaited<
+		ReturnType<typeof invitations>
+	> | null>();
+	const needed = open && !!answer?.guests && sheet === undefined;
+	useEffect(() => {
+		if (!needed) return;
+		let closed = false;
+		loadInvitations().then(
+			(loaded) => {
+				if (!closed) setSheet(loaded);
+			},
+			() => {
+				if (!closed) setSheet(null);
+			},
+		);
+		return () => {
+			closed = true;
+		};
+	}, [needed, loadInvitations]);
 	const grants = (answer?.people ?? []).filter(
 		({ guest, sees, resting }) => !guest && (sees || resting),
 	);
@@ -107,28 +122,24 @@ export function ShareSheet({
 		? t("You and {names} see it now", { names: listed(names) })
 		: t("Only you see it now");
 	if (answer?.guests)
-		return (
-			<Suspense
-				fallback={
-					<Sheet open={open} title={title} onClose={onClose}>
-						<Unread failed={false} again={again} />
-					</Sheet>
-				}
-			>
-				<Invitations
-					book={book}
-					space={space}
-					open={open}
-					onClose={onClose}
-					onLook={onLook}
-					answer={answer}
-					limit={answer.guests}
-					title={title}
-					principals={principals}
-					others={remaining}
-					again={again}
-				/>
-			</Suspense>
+		return sheet ? (
+			<sheet.Invitations
+				book={book}
+				space={space}
+				open={open}
+				onClose={onClose}
+				onLook={onLook}
+				answer={answer}
+				limit={answer.guests}
+				title={title}
+				principals={principals}
+				others={remaining}
+				again={again}
+			/>
+		) : (
+			<Sheet open={open} title={title} onClose={onClose}>
+				<Unread failed={sheet === null} again={() => setSheet(undefined)} />
+			</Sheet>
 		);
 	return (
 		<Sheet open={open} title={title} onClose={onClose}>
