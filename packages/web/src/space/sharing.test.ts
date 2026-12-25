@@ -174,6 +174,13 @@ describeDb("sharing a Space", () => {
 		expect(await quiet.sees(ofType("spaces"), 50)).toBe(false);
 	});
 
+	test("to stop one who never saw it tells him nothing, not even that there is such a Space", async () => {
+		const space = await seeded();
+		const page = await host.page("guest");
+		await shelf.share(space, "guest", "DELETE");
+		expect(await page.sees(ofType("spaces"), 200)).toBe(false);
+	});
+
 	test("an owner has his own Spaces first, and what is shared with him apart from them", async () => {
 		const [mine, theirs] = [
 			await seeded(OTHER, "Mine"),

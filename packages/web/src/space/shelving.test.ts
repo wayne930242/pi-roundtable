@@ -110,7 +110,8 @@ describeDb("an archived Space", () => {
 		expect(await shelf.paused(changed)).toBe(true);
 
 		const again = shelf.once();
-		expect((await shelf.archive(second, again)).paused).toEqual([]);
+		// It stands still, though not by this.
+		expect((await shelf.archive(second, again)).paused).toEqual(["Old"]);
 		await shelf.restore(second, again.requestId);
 		expect(await shelf.paused(quiet)).toBe(true);
 	});
