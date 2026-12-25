@@ -21,6 +21,9 @@ type Numbers = Awaited<ReturnType<SpaceSource["read"]>>;
 
 const today = () => dayOf(new Date().toISOString(), "UTC");
 const ALL = Object.keys(watch.series);
+const DAY_MS = 86_400_000;
+/** Longer than any test here takes. */
+const NEAR_MS = 15_000;
 
 test("only finite numbers of the series and the days asked for are kept", () => {
 	const ask = { source: watch, from: "2026-01-01", to: "2026-01-31" };
@@ -115,12 +118,15 @@ describeDb("the numbers a host reads elsewhere", () => {
 		host = await spaceHost({ spaces: { sources: [source] } });
 	}, 30_000);
 	beforeEach(async () => {
+		// The host and the database each have their own clock, so a test does not run into another day.
+		const left = DAY_MS - (Date.now() % DAY_MS);
+		if (left < NEAR_MS) await Bun.sleep(left + 100);
 		asked = [];
 		answer = async () => ({ sleep: [{ day: today(), value: 410 }] });
 		await host.sql`DELETE FROM web_space_sources WHERE team_id = ${host.team}`;
 		await host.sql`DELETE FROM web_space_series WHERE team_id = ${host.team}`;
 		await host.sql`DELETE FROM web_space_source_asks WHERE team_id = ${host.team}`;
-	});
+	}, 30_000);
 	afterAll(async () => host?.stop());
 
 	test("opening a Space with no copy asks for all days a query can look back on, and does not wait", async () => {

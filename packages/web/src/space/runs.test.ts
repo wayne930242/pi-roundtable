@@ -323,4 +323,27 @@ describeDb("a task whose knight never came", () => {
 		expect(await runOf(space)).toMatchObject({ task: late, state: "running" });
 		expect(await refused(space)).toMatchObject({ code: "running" });
 	});
+
+	test("a login that ends as the task is given anew leaves it as it was, and calls nobody", async () => {
+		const speaker = await host.services.get(IDENTITY).speakerFor(OWNER);
+		const { team } = host.services.get(AGENTS);
+		const task = await neverCame(await seeded(), { minutes: 2 });
+		const { version, sessions } = await taskOf(task);
+		const turns = host.turns.length;
+		// SAFETY: a call asks only these of a login. It holds when it is looked at, and no more once
+		// the task is locked.
+		const ended = {
+			recheck: async () => undefined,
+			check: async () => {
+				throw new Error("the login has ended");
+			},
+			veto: () => false,
+		} as unknown as SpaceAccess;
+		const caller = { book: await host.book(), speaker };
+		await expect(callKnight(task, caller, ended, team)).rejects.toThrow(
+			"the login has ended",
+		);
+		expect(await taskOf(task)).toMatchObject({ version, sessions });
+		expect(host.turns).toHaveLength(turns);
+	});
 });
