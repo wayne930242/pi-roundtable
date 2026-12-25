@@ -1,73 +1,93 @@
 import { translate as t } from "../../lib/messages.ts";
-import { toast } from "../../lib/toast.ts";
+import { remind } from "../../lib/toast.ts";
 
 const AIM_MS = 500;
 const FREEZE_MS = 3000;
+const WINDOW_MS = 10000;
 const rootOf = (box: Element) => box.closest("dialog, .space-scroll");
 
-/** The hold belongs to the scroll box. It outlives even the last frame in it. */
-const holds = new WeakMap<Element, () => void>();
-export function partMoved(box: Element): void {
+/** The hold and its budget belong to the scroll box, not to any one frame in it. */
+const holds = new WeakMap<Element, (resize: boolean) => boolean>();
+export function partMoved(box: Element, resize = false): boolean {
 	const root = rootOf(box);
-	if (!root) return;
+	if (!root) return true;
 	const renew = holds.get(root);
-	if (renew) {
-		renew();
-		return;
-	}
-	let timer: ReturnType<typeof setTimeout>;
-	let early = false;
-	let held = true;
-	const down = (event: Event) => {
-		early = held;
-		if (!held) return clear();
+	if (renew) return renew(resize);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let until = 0;
+	let frozen = false;
+	let intervals: { start: number; end: number }[] = [];
+	const early = new Set<number>();
+	const stop = (event: Event) => {
 		event.preventDefault();
 		event.stopPropagation();
+		remind(t("This page has just changed. Press again."));
 	};
-	const click = (event: Event) => {
-		if (!(event as MouseEvent).detail) return;
-		if (held || early) {
-			event.preventDefault();
-			event.stopPropagation();
-			toast(t("This page has just changed. Press again."));
+	root.addEventListener(
+		"pointerdown",
+		(event) => {
+			const id = (event as PointerEvent).pointerId;
+			early.delete(id);
+			// At the boundary Chromium can still deliver the down to the outer iframe element
+			// and the up inside its document. There will be no click here to explain it.
+			if (
+				performance.now() >= until &&
+				!(
+					event.target instanceof HTMLIFrameElement &&
+					event.target.closest(".space-custom")
+				)
+			)
+				return;
+			early.add(id);
+			stop(event);
+		},
+		true,
+	);
+	root.addEventListener(
+		"pointercancel",
+		(event) => early.delete((event as PointerEvent).pointerId),
+		true,
+	);
+	root.addEventListener(
+		"click",
+		(event) => {
+			if (!(event as MouseEvent).detail) return;
+			if (
+				early.delete((event as PointerEvent).pointerId) ||
+				performance.now() < until
+			)
+				stop(event);
+		},
+		true,
+	);
+
+	const move = (resize: boolean) => {
+		if (resize && frozen) return false;
+		const now = performance.now();
+		const end = now + AIM_MS;
+		const start = end - WINDOW_MS;
+		// Count the union, not the number of moves. During a new hold the rolling total
+		// cannot decrease, so its end is the most expensive instant to admit.
+		intervals = intervals.filter((one) => one.end > start);
+		const spent = intervals.reduce(
+			(sum, one) => sum + one.end - Math.max(start, one.start),
+			0,
+		);
+		if (spent + end - Math.max(now, until) > FREEZE_MS) {
+			if (resize) frozen = true;
+			return false;
 		}
-		early = false;
-		if (!held) clear();
-	};
-	const clear = () => {
-		root.removeEventListener("pointerdown", down, true);
-		root.removeEventListener("click", click, true);
-		holds.delete(root);
-	};
-	const move = () => {
-		held = true;
-		// The page cannot capture events inside an opaque frame. Hit its box instead.
+		const last = intervals.at(-1);
+		if (last && last.end >= now) last.end = end;
+		else intervals.push({ start: now, end });
+		until = end;
 		root.setAttribute("data-aim", "");
 		clearTimeout(timer);
-		timer = setTimeout(() => {
-			root.removeAttribute("data-aim");
-			held = false;
-			if (!early) clear();
-		}, AIM_MS);
+		timer = setTimeout(() => root.removeAttribute("data-aim"), AIM_MS);
+		return true;
 	};
 	holds.set(root, move);
-	root.addEventListener("pointerdown", down, true);
-	root.addEventListener("click", click, true);
-	move();
-}
-
-/** One stream of changes cannot keep everybody else from using the page. */
-export function heightLimit() {
-	let last = -Infinity,
-		since = 0,
-		frozen = false;
-	return () => {
-		const now = performance.now();
-		if (now - last >= AIM_MS) since = now;
-		last = now;
-		if (now - since >= FREEZE_MS) frozen = true;
-		return !frozen;
-	};
+	return move(resize);
 }
 
 /** Watch the position in the document, not where the person scrolled to. */

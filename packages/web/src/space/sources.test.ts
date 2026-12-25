@@ -394,11 +394,8 @@ describeDb("the numbers a host reads elsewhere", () => {
 	});
 
 	test("a source that heeds no signal is not asked again beside itself, for two minutes at most", async () => {
-		const ends: (() => void)[] = [];
-		answer = () =>
-			new Promise((resolve) => {
-				ends.push(() => resolve({ sleep: [{ day: today(), value: 1 }] }));
-			});
+		const first = Promise.withResolvers<Numbers>();
+		answer = () => first.promise;
 		const whose = { team: host.team, owner: OWNER };
 		let told = 0;
 		const HOLD = 600;
@@ -427,17 +424,17 @@ describeDb("the numbers a host reads elsewhere", () => {
 		expect(await copy()).toMatchObject({ failed: true });
 
 		// The second one waits for the end of the first, and is under way for the page meanwhile.
+		// Answer the second as soon as it starts: a database round trip can outlast its 40 ms.
+		answer = async () => ({ sleep: [{ day: today(), value: 2 }] });
 		await fetch();
-		await Bun.sleep(100);
-		expect(asked).toHaveLength(1);
 		expect(await copy()).toMatchObject({ busy: true });
-		ends[0]?.();
-		await until(async () => (asked.length === 2 ? true : undefined));
-		// What the first one said in the end is not kept, and the second one has its own time.
-		expect(await kept()).toEqual([]);
-		ends[1]?.();
+		expect(asked).toHaveLength(1);
+		first.resolve({ sleep: [{ day: daysBefore(today(), 1), value: 1 }] });
 		await over(2);
-		expect(await kept()).toHaveLength(1);
+		expect(asked).toHaveLength(2);
+		// The late first answer was discarded, only the second day is there.
+		expect(await kept()).toMatchObject([{ value: 2 }]);
+		answer = () => new Promise(() => undefined);
 
 		// One that never ends does not stop it for good.
 		await fetch();
