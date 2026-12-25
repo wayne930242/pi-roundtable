@@ -98,9 +98,19 @@ function measure(q: Query, say: Say): string {
 
 /** This describes the range, never decides whether to disclose it. */
 function span(q: Query, prior: Sent[], say: Say): string {
+	if (
+		q.pick === "rows" &&
+		prior.some(
+			({ query: old }) =>
+				old.days === q.days &&
+				same(filters(old), filters(q)) &&
+				(old.pick !== "rows" || limit(old) < limit(q)),
+		)
+	)
+		return say("more records");
 	if (q.days) return fill(say("up to {count} days back"), { count: q.days });
 	if (prior.some(({ query }) => query.days)) return say("all dates");
-	return q.pick === "rows" && prior.length ? say("more records") : "";
+	return "";
 }
 
 /** Compare the union of what reaches the reader, not pairs of queries or parts. */
