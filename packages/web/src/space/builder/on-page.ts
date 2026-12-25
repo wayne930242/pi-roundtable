@@ -1,6 +1,5 @@
 import { answerHead, numberText } from "../answers.ts";
 import type { Cloth } from "../api-types.ts";
-import { sampleState } from "../sample.ts";
 import type { El, Id, Page, SpaceDef, SpaceState } from "../types.ts";
 import {
 	asBefore,
@@ -11,6 +10,7 @@ import {
 	without,
 } from "./compare.ts";
 import { scheduleIn } from "./draw.ts";
+import { drawingState } from "./draw-samples.ts";
 import { idsIn } from "./draw-seen.ts";
 import { same } from "./fitness.ts";
 import { FORM_PLACES, formTexts, readTexts } from "./forms.ts";
@@ -88,10 +88,7 @@ export class OnPage {
 		this.#met = metOn(page, all.def, live);
 		const { base, world } = all;
 		if (live && base) {
-			const were = this.#namesOn(
-				live,
-				sampleState(base.def, { sources: world.sources }),
-			);
+			const were = this.#namesOn(live, drawingState(base.def, world));
 			this.#were = were;
 			// Another kind of part by another name is no more the live one, whatever its id.
 			const isStill = (id: Id) =>
