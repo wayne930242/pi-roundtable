@@ -345,20 +345,20 @@ test("a schedule and new readings both reach the named readers", async () => {
 	expect(turn.seenBy.people).toEqual(["Ann", "Ben"]);
 	expect(turn.also.here.join()).toContain("Every week");
 });
-test("each kind gets a separate disclosure, with all its readings", async () => {
+test("a dated count and undated rows of the same kind have separate disclosures", async () => {
 	const live = before(),
 		next = before();
 	next.queries.waters!.limit = 100;
 	added(next, { from: "diary", pick: "rows" });
-	next.queries.entries!.days = 1;
+	next.queries.entries!.days = 7;
 	const turn = told(await draw(live, next));
-	expect(turn.also).toMatchObject({ disclosures: 2 });
-	const first = turn.also.here.slice(0, 2);
+	expect(turn.also).toMatchObject({ disclosures: 3 });
+	const first = turn.also.here.slice(0, 3);
 	expect(first.every((line) => line.includes("Ann"))).toBe(true);
 	const diary = first.filter((line) => line.includes("Diary"));
-	expect(diary).toHaveLength(1);
-	expect(diary[0]).toContain("count");
-	expect(diary[0]).toContain("Words");
+	expect(diary).toHaveLength(2);
+	expect(diary.find((line) => line.includes("count"))).toContain("7 days back");
+	expect(diary.find((line) => line.includes("Words"))).toContain("all dates");
 });
 
 test("seed 699: every newly sent record or value has its kind in the first sentence", async () => {

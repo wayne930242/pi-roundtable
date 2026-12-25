@@ -67,7 +67,7 @@ describeDb("guests named before a press", () => {
 		await host.sql`UPDATE web_space_guests SET ended_at=now() WHERE id=${ended}`;
 		const plan = await host.drawn("Weight", onePageMore(), space);
 		const names = [
-			"Lee",
+			"Lee (reader@example.test)",
 			"Tea.Time+Book@gmail.com",
 			"member",
 			"past@example.test",
