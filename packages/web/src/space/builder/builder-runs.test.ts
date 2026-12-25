@@ -316,11 +316,12 @@ describeDb("a run of the Builder that does not come to its end", () => {
 
 	test("a run that was held up for longer than its lease has lost its row", async () => {
 		const space = await seeded();
-		Object.assign(BUILDER, { leaseMs: 300, beatMs: 60_000 });
+		// Its next sign of life is far off, and its lease is over now.
+		Object.assign(BUILDER, { beatMs: 60_000 });
 		const slow = await host.ask("Weight", space);
 		const first = await model.next(8000);
+		await host.sql`UPDATE web_space_turns SET body = jsonb_set(body, '{run,until}', '1') WHERE id = ${slow.turn.id}`;
 		const next = await model.next(8000);
-		Object.assign(BUILDER, { leaseMs: real.leaseMs });
 		first.answer(JSON.stringify(onePageMore({ will: "From the first." })));
 		await Bun.sleep(100);
 		next.answer(JSON.stringify(onePageMore({ will: "From the second." })));
