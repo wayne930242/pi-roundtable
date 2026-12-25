@@ -1,4 +1,5 @@
 import { sentBy } from "../sent.ts";
+import { partReading } from "../shared-view.ts";
 import type { El, Id, SourceInfo, SpaceDef } from "../types.ts";
 import { readings } from "./disclosure.ts";
 import { Names } from "./names.ts";
@@ -47,14 +48,7 @@ export function formTexts(
 /** The data this particular part consumes, including a part for the owner alone.
  * Isolate it so a neighbouring table cannot mask a field added to it. */
 function readBy({ el, def }: Part) {
-	// The page decides when to show it; that condition is not data handed to the part.
-	const { children: _children, visible: _visible, ...one } = el;
-	return sentBy({
-		...def,
-		pages: [
-			{ id: "page", name: "", main: ["part"], side: [], els: { part: one } },
-		],
-	});
+	return sentBy(def, partReading(def, el));
 }
 
 export function readTexts(

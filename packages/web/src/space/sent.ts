@@ -2,7 +2,7 @@ import { numberField } from "./answers.ts";
 import { SERIES_FIELD } from "./catalog.ts";
 import { partsOf } from "./parts.ts";
 import { showFields } from "./rules/kinds.ts";
-import { sharedView } from "./shared-view.ts";
+import { type SharedView, sharedView } from "./shared-view.ts";
 import type { Id, Query, QueryRow, SpaceDef } from "./types.ts";
 
 /** One reading, independent of its alias and of which part(s) requested it. Each key
@@ -15,7 +15,10 @@ export interface Sent {
 
 /** Ask the very projection that serves the page. Probe both a complete record and
  * one missing every optional field: a list can fall back to the record's text. */
-export function sentBy(def: SpaceDef, view = sharedView(def)): Sent[] {
+export function sentBy(
+	def: SpaceDef,
+	view: Pick<SharedView, "def" | "tell"> = sharedView(def),
+): Sent[] {
 	// A chart grants a choice of periods for the entire answer, not just the chart.
 	const charts = partsOf(view.def, "Chart");
 	return Object.keys(view.def.queries).flatMap((id) => {

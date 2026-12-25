@@ -58,8 +58,25 @@ export function sharedView(def: SpaceDef): SharedView {
 	return shown;
 }
 
-function work(def: SpaceDef): SharedView {
-	const pages = pagesOf(def);
+/** For the owner's plan only. Isolate a part without testing reachability: the
+ * controls that supply its filters stand elsewhere. Its own visibility decides
+ * when it is shown, not what it reads. Reader disclosures use sharedView instead. */
+export function partReading(
+	def: SpaceDef,
+	el: El,
+): Pick<SharedView, "def" | "tell"> {
+	const { children: _children, visible: _visible, ...part } = el;
+	const page = {
+		id: "page",
+		name: "",
+		main: ["part"],
+		side: [],
+		els: { part },
+	};
+	return work({ ...def, pages: [page] }, [page]);
+}
+
+function work(def: SpaceDef, pages = pagesOf(def)): SharedView {
 	const { drawn, kinds } = drawnBy(def, pages);
 	const offers = new Set(pages.flatMap(entryKinds));
 	const shown = def.kinds.flatMap((kind) => kindOf(kind, offers, kinds) ?? []);
