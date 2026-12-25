@@ -79,9 +79,11 @@ for (const [name, live, least] of [
 	test(`${name}: of two changes neither hides the other`, async () => {
 		const plans = new Plans(live);
 		const all: Fit[] = [];
-		// A table without a title goes by the name of a query, so then it goes by two.
+		// A table without a title goes by the name of a query, so then it goes by two. A query that has
+		// no name goes by the field it is `of`.
+		const renames = /( queries\/\w+\/name|^added of queries\/\w+\/of)$/;
 		for await (const change of plans.singles())
-			if (!isRenumbering(change) && !/ queries\/\w+\/name$/.test(change.name))
+			if (!isRenumbering(change) && !renames.test(change.name))
 				all.push(change);
 		const silent: string[] = [];
 		let made = 0;
