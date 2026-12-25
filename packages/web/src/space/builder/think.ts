@@ -13,7 +13,7 @@ import { asLive, changesOf } from "./changes.ts";
 import { draw } from "./draw.ts";
 import { fitting, runQueries } from "./fitness.ts";
 import { hereOf } from "./here.ts";
-import { INSTRUCTIONS } from "./instructions.ts";
+import { instructionsFor } from "./instructions.ts";
 import { BUILDER } from "./limits.ts";
 import { bothIn } from "./on-page.ts";
 import { PlanError, type Planned } from "./plan.ts";
@@ -97,7 +97,10 @@ export async function think(
 	let empty = false;
 	for (;;) {
 		const answer = await askModel(
-			{ system: INSTRUCTIONS, text: messageOf(asked, retry) },
+			{
+				system: instructionsFor(asked.world.checker === true),
+				text: messageOf(asked, retry),
+			},
 			host,
 		);
 		const again = (wrong: string[]): Retry => {
