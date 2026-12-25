@@ -262,10 +262,12 @@ test("two pages with other words lose neither: after a reload both stand in the 
 
 test("words that were read on another page and changed there are still his on the first", async () => {
 	await open();
-	await f.type(".space-helper textarea", "A long wish");
 	const talk = await second();
-	expect(talk.text).toBe("A long wish");
-	talk.write("x");
+	talk.write("A long wish");
+	await reload();
+	expect(box()).toBe("A long wish");
+	await f.type(".space-helper textarea", "x");
+	// The browser tells the page that wrote them first.
 	await f.page.act(() => {
 		window.dispatchEvent(
 			Object.assign(new Event("storage"), {

@@ -83,7 +83,10 @@ test("words typed in the other page stay there, whatever becomes of the first on
 	await fill();
 	const { book, entry } = await second();
 	entry.write("bp", "note", "typed here");
-	await save();
+	const before = count();
+	await f.page.click(f.button("Save", ENTRY));
+	await f.until(() => count() === before + 1, "saved");
+	expect(f.find<HTMLInputElement>(`${ENTRY} [name="sys"]`)?.value).toBe("");
 	await tell();
 	expect(book.unsaved()).toBe(1);
 	expect(entry.typed("bp")).toMatchObject({ note: "typed here" });
@@ -125,16 +128,19 @@ const reload = async () => {
 	await f.open(server);
 	await f.show();
 };
-/** The browser tells the other pages of each write too. */
-const wrote = () =>
-	f.page.act(() => {
+/** The browser tells the other pages of each write too, and each of them looks. */
+const wrote = async () => {
+	await f.page.act(() => {
 		window.dispatchEvent(
 			Object.assign(new Event("storage"), {
 				key: "rt-space:owner:x",
 				newValue: "{}",
 			}),
 		);
+		// The first page of these tests stands without the listener of its shell.
+		f.book.follow();
 	});
+};
 
 test("two pages with other words for one form lose neither: after a reload both are there", async () => {
 	await start();
@@ -240,12 +246,13 @@ test("words of two pages for one record are both there after a reload, and go to
 	if (!first) throw new Error("no record");
 	const row = { ...first, value: null, text: "", when: "" };
 	const { space } = await second();
+	const theirs = space.correction(first.id).open(row);
 	f.book
 		.space(uuid(1))
 		.correction(first.id)
 		.open(row)
 		.write("note", "said on the first");
-	space.correction(first.id).open(row).write("note", "said on the second");
+	theirs.write("note", "said on the second");
 	await reload();
 	const mine = f.book.space(uuid(1));
 	const found = mine.correction(first.id);
