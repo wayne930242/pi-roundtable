@@ -161,8 +161,9 @@ export interface SpaceOptions {
 	/** `model`: `<provider>/<id>` of the model that plans a Space; default the coordinator's. */
 	builder?: { model?: string };
 	/**
-	 * Where the host tries the code of a custom part: `sealedBrowser()` of `pi-roundtable-browser`.
-	 * Without it no custom part is added or changed; those that are live go on.
+	 * Where the host tries the pages of a plan before they go live: `sealedBrowser()` of
+	 * `pi-roundtable-browser`. With it the Builder may write custom parts; without it none is added or
+	 * changed, and those that are live go on.
 	 */
 	checker?: SpaceChecker;
 }
