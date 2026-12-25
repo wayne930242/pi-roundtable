@@ -145,6 +145,39 @@ test("words return only to their writer, including after an account change in an
 	await visit.logout();
 	expect((await setup()).visit.hasWords()).toBeFalse();
 });
+test("an expired save is certainly not saved and resumes after signing back in", async () => {
+	localStorage.clear();
+	const { visit, bar } = await setup();
+	const words = visit.space?.words("entry");
+	if (!words) throw new Error("No entry");
+	words.write("bp", "sys", "124");
+	words.write("bp", "dia", "80");
+	words.write("bp", "note", "Before leaving");
+	bar("expired");
+	await words.save("bp");
+	expect(visit.expired).toBeTrue();
+	expect(words.doubt).toBeUndefined();
+	const { GuestPage } = await import("./page.tsx");
+	const { createElement } = await import("react");
+	await page.render(createElement(GuestPage, { visit }));
+	const entry = page.container.querySelector("[data-el=entry]");
+	expect(entry?.textContent).toContain(
+		"Your sign-in expired. This entry has not been saved.",
+	);
+	expect(entry?.querySelector('a[href="/login"] svg')).not.toBeNull();
+	await page.render(null);
+	const next = await setup();
+	expect(next.visit.space?.words("entry").typed("bp")).toEqual({
+		sys: "124",
+		dia: "80",
+		note: "Before leaving",
+	});
+	await page.render(createElement(GuestPage, { visit: next.visit }));
+	expect(page.container.textContent).toContain("Signed in. You can continue.");
+	await page.render(null);
+	await next.visit.logout();
+});
+
 test("expiry keeps content, ending removes it and losing one share returns to the shelf", async () => {
 	const { visit, bar } = await setup();
 	visit.space?.words("entry").write("bp", "sys", "124");
