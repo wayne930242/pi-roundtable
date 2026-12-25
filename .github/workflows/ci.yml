@@ -38,6 +38,8 @@ jobs:
         working-directory: packages/web
         run: |
           bad=0
-          bun test src/space/builder/{disclosure,builder-flow}.test.ts -t "seed 699|undo and the versions" || bad=1
-          bun test src/space/builder/{disclosure,builder-flow}.test.ts -t "seed 699|undo and the versions" || bad=1
+          bun test src/space/builder/builder-flow.test.ts -t "undo and the versions" || bad=1
+          bun test src/space/sources.test.ts web/space/custom/{held-press,writes,part}.test.tsx || bad=1
+          bun test src/space/builder/builder-flow.test.ts -t "undo and the versions" || bad=1
+          bun test src/space/sources.test.ts web/space/custom/{held-press,writes,part}.test.tsx || bad=1
           exit "$bad"

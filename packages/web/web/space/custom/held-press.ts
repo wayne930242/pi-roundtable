@@ -7,16 +7,19 @@ const WINDOW_MS = 10000;
 const rootOf = (box: Element) => box.closest("dialog, .space-scroll");
 
 /** The hold and its budget belong to the scroll box, not to any one frame in it. */
-const holds = new WeakMap<Element, (resize: boolean) => boolean>();
-export function partMoved(box: Element, resize = false): boolean {
+type Move = "height" | "layout" | "end";
+const holds = new WeakMap<Element, (cause: Move) => boolean>();
+export function partMoved(box: Element, cause: Move = "layout"): boolean {
 	const root = rootOf(box);
 	if (!root) return true;
 	const renew = holds.get(root);
-	if (renew) return renew(resize);
+	if (renew) return renew(cause);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let until = 0;
 	let frozen = false;
-	let intervals: { start: number; end: number }[] = [];
+	const all = rollingHold();
+	const heights = rollingHold();
+	let lastLayout = -Infinity;
 	const early = new Set<number>();
 	const stop = (event: Event) => {
 		event.preventDefault();
@@ -61,33 +64,60 @@ export function partMoved(box: Element, resize = false): boolean {
 		true,
 	);
 
-	const move = (resize: boolean) => {
-		if (resize && frozen) return false;
+	const move = (cause: Move) => {
 		const now = performance.now();
-		const end = now + AIM_MS;
-		const start = end - WINDOW_MS;
-		// Count the union, not the number of moves. During a new hold the rolling total
-		// cannot decrease, so its end is the most expensive instant to admit.
-		intervals = intervals.filter((one) => one.end > start);
-		const spent = intervals.reduce(
-			(sum, one) => sum + one.end - Math.max(start, one.start),
-			0,
-		);
-		if (spent + end - Math.max(now, until) > FREEZE_MS) {
-			if (resize) frozen = true;
+		if (cause === "layout") {
+			// Many animation frames of one window resize are a single move.
+			const continuing = now - lastLayout < AIM_MS;
+			lastLayout = now;
+			if (continuing || now < until) return true;
+		}
+		if (
+			cause === "height" &&
+			(frozen || heights.cost(now) > FREEZE_MS - AIM_MS)
+		) {
+			frozen = true;
 			return false;
 		}
-		const last = intervals.at(-1);
-		if (last && last.end >= now) last.end = end;
-		else intervals.push({ start: now, end });
-		until = end;
+		// A layout hold can defer, but never permanently freeze, a requested height.
+		if (all.cost(now) > FREEZE_MS - (cause === "end" ? 0 : AIM_MS))
+			return false;
+		if (cause === "height") heights.add(now);
+		all.add(now);
+		until = now + AIM_MS;
 		root.setAttribute("data-aim", "");
 		clearTimeout(timer);
 		timer = setTimeout(() => root.removeAttribute("data-aim"), AIM_MS);
 		return true;
 	};
 	holds.set(root, move);
-	return move(resize);
+	return move(cause);
+}
+
+/** Count the union. During a new hold the rolling total cannot decrease, so
+ * its end is the most expensive instant to admit. */
+function rollingHold() {
+	let intervals: { start: number; end: number }[] = [];
+	return {
+		cost(now: number) {
+			const start = now + AIM_MS - WINDOW_MS;
+			intervals = intervals.filter((one) => one.end > start);
+			return (
+				AIM_MS +
+				intervals.reduce(
+					(sum, one) =>
+						sum + Math.min(one.end, now) - Math.max(start, one.start),
+					0,
+				)
+			);
+		},
+		add(now: number) {
+			const end = now + AIM_MS;
+			const last = intervals.at(-1);
+			if (last && last.end >= now) last.end = end;
+			else intervals.push({ start: now, end });
+		},
+	};
 }
 
 /** Watch the position in the document, not where the person scrolled to. */
@@ -115,6 +145,6 @@ export function watchPlace(box: Element) {
 	let frame = window.requestAnimationFrame(check);
 	return () => {
 		window.cancelAnimationFrame(frame);
-		partMoved(box);
+		partMoved(box, "end");
 	};
 }

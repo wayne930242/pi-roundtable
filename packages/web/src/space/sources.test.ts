@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { describeDb, silentLogger } from "pi-roundtable/testing";
 import { until } from "../testing/app-fixture.ts";
 import {
@@ -398,65 +398,85 @@ describeDb("the numbers a host reads elsewhere", () => {
 		answer = () => first.promise;
 		const whose = { team: host.team, owner: OWNER };
 		let told = 0;
-		const HOLD = 600;
-		const sources = new SpaceSources(
-			{ database: host.sql, logger: silentLogger() },
-			{ watch: source },
-			() => {
-				told += 1;
-			},
-			40,
-			HOLD,
-		);
-		const fetch = async () => {
-			const lease = await host.sql.begin((tx) =>
-				sources.lease(tx, whose, "watch", "now"),
+		const HOLD = 120_000;
+		// Keep the source's own deadline independent of database latency. Each
+		// timeout is released explicitly, including the two-minute grace period.
+		const reads: AbortController[] = [],
+			waits: AbortController[] = [];
+		const clock = spyOn(Date, "now").mockReturnValue(Date.now());
+		const timeout = AbortSignal.timeout.bind(AbortSignal);
+		const timer = spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+			if (ms !== 40 && ms !== HOLD) return timeout(ms);
+			const pending = new AbortController();
+			(ms === 40 ? reads : waits).push(pending);
+			return pending.signal;
+		});
+		try {
+			const sources = new SpaceSources(
+				{ database: host.sql, logger: silentLogger() },
+				{ watch: source },
+				() => {
+					told += 1;
+				},
+				40,
+				HOLD,
 			);
-			expect(lease).toBeObject();
-			sources.fetch(lease as Lease);
-		};
-		const copy = async () =>
-			(await sources.copies(host.sql, whose, ["watch"])).watch;
-		const over = (times: number) =>
-			until(async () => (told === times ? true : undefined));
-		await fetch();
-		await over(1);
-		expect(await copy()).toMatchObject({ failed: true });
+			const fetch = async () => {
+				const lease = await host.sql.begin((tx) =>
+					sources.lease(tx, whose, "watch", "now"),
+				);
+				expect(lease).toBeObject();
+				sources.fetch(lease as Lease);
+			};
+			const copy = async () =>
+				(await sources.copies(host.sql, whose, ["watch"])).watch;
+			const over = (times: number) =>
+				until(async () => (told === times ? true : undefined));
+			await fetch();
+			await until(async () => asked[0]);
+			reads[0]!.abort();
+			await over(1);
+			expect(await copy()).toMatchObject({ failed: true });
 
-		// Simulate a database round trip taking longer than the test's hold.
-		await Bun.sleep(HOLD + 50);
-		// The second one waits for the end of the first, and is under way for the page meanwhile.
-		// Answer the second as soon as it starts: a database round trip can outlast its 40 ms.
-		answer = async () => ({ sleep: [{ day: today(), value: 2 }] });
-		await fetch();
-		expect(await copy()).toMatchObject({ busy: true });
-		expect(asked).toHaveLength(1);
-		first.resolve({ sleep: [{ day: daysBefore(today(), 1), value: 1 }] });
-		await over(2);
-		expect(asked).toHaveLength(2);
-		// The late first answer was discarded, only the second day is there.
-		expect((await kept()).map(({ value }) => value)).toEqual([2]);
-		answer = () => new Promise(() => undefined);
+			// The second one waits for the end of the first, and is under way for the page meanwhile.
+			// The same single call can still be in flight after the timeout.
+			answer = async () => ({ sleep: [{ day: today(), value: 2 }] });
+			await fetch();
+			expect(await copy()).toMatchObject({ busy: true });
+			expect(asked).toHaveLength(1);
+			first.resolve({ sleep: [{ day: daysBefore(today(), 1), value: 1 }] });
+			await over(2);
+			expect(asked).toHaveLength(2);
+			// The late first answer was discarded, only the second day is there.
+			expect((await kept()).map(({ value }) => value)).toEqual([2]);
+			answer = () => new Promise(() => undefined);
 
-		// One that never ends does not stop it for good.
-		await fetch();
-		await over(3);
-		const since = performance.now();
-		await fetch();
-		await until(async () => (asked.length === 4 ? true : undefined));
-		expect(performance.now() - since).toBeGreaterThan(HOLD / 3);
-		expect(performance.now() - since).toBeLessThan(HOLD * 2);
+			// One that never ends does not stop it for good.
+			await fetch();
+			await until(async () => asked[2]);
+			reads[2]!.abort();
+			await over(3);
+			await fetch();
+			expect(asked).toHaveLength(3);
+			expect(waits).toHaveLength(2);
+			waits[1]!.abort();
+			await until(async () => asked[3]);
+			reads[3]!.abort();
 
-		// Another process sees for how long this one may wait before it asks.
-		await over(4);
-		await fetch();
-		const [row] =
-			await host.sql`SELECT extract(epoch FROM until - clock_timestamp()) AS s
+			// Another process sees for how long this one may wait before it asks.
+			await over(4);
+			await fetch();
+			const [row] =
+				await host.sql`SELECT extract(epoch FROM until - asked_at) AS s
 			FROM web_space_sources WHERE team_id = ${host.team}`;
-		expect(Number(row.s)).toBeGreaterThan(30);
-		sources.stop();
-		await over(5);
-		expect(asked).toHaveLength(4);
+			expect(Number(row.s)).toBeGreaterThan(30);
+			sources.stop();
+			await over(5);
+			expect(asked).toHaveLength(4);
+		} finally {
+			timer.mockRestore();
+			clock.mockRestore();
+		}
 	});
 
 	test("only the owner of a Space has a source asked, for himself, and not for one that is archived", async () => {
