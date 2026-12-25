@@ -168,12 +168,16 @@ export interface SpaceOptions {
 	checker?: SpaceChecker;
 }
 
-/** A browser without any network that runs a script of the host's own, one at a time. */
+/** A browser without any network that runs a script of the host's own. */
 export interface SpaceChecker {
 	/** Throws an error that names the fix when it cannot run. */
 	check(): Promise<void>;
 	/** Answers with what the script wrote to its standard output. */
 	run(job: {
+		/** A private queue key, not part of the script or its arguments. */
+		owner?: string;
+		/** Only while waiting for a slot, not while the script runs. */
+		onQueue?(waiting: boolean): void;
 		dir: string;
 		script: string;
 		signal: AbortSignal;

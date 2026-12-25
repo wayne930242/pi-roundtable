@@ -6,6 +6,10 @@
 }
 
 /* The frame has the size of its box, so that nothing on it changes while it stands. */
+:where([data-aim]) .space-custom > iframe {
+	pointer-events: none;
+}
+
 .space-custom > iframe {
 	display: block;
 	width: 100%;

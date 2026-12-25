@@ -1,4 +1,4 @@
-// Two attempts on what stands around a custom part, on the throwaway branch alone.
+// A real scroll box, a changed reading, and controls outside the Builder's steps.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
 	copyFileSync,
@@ -77,7 +77,7 @@ const todoSpace = (code: FrameCode): SpaceDef => ({
 	],
 });
 
-describe.skipIf(!enabled)("attempts", () => {
+describe.skipIf(!enabled)("custom parts", () => {
 	const made: string[] = [];
 	const folder = (name: string) => {
 		const dir = mkdtempSync(join(tmpdir(), name));
@@ -89,7 +89,7 @@ describe.skipIf(!enabled)("attempts", () => {
 		for (const dir of made) rmSync(dir, { recursive: true, force: true });
 	});
 
-	test("a second quick press in a part that shrank ticks a row above it", async () => {
+	test("when the page slides after a press, the next press cannot tick the row above", async () => {
 		const [job, assets] = [folder("attack-"), folder("attack-built-")];
 		await buildPage(assets);
 		const host = await spaceHost({
@@ -103,7 +103,7 @@ describe.skipIf(!enabled)("attempts", () => {
 			const whose = { team: host.team, owner: OWNER };
 			await seedCode(host.sql, whose, shrinking);
 			const spaces = [];
-			for (const gap of [120, 200, 300, 400]) {
+			for (const gap of [100, 300]) {
 				const space = await seedSpace(host.sql, {
 					...whose,
 					defs: [todoSpace(shrinking)],
@@ -137,14 +137,17 @@ describe.skipIf(!enabled)("attempts", () => {
 				maxBytes: 1024 * 1024,
 			});
 			const saw = JSON.parse(new TextDecoder().decode(bytes));
-			for (const one of saw) console.log(`ATTACK press ${JSON.stringify(one)}`);
-			expect(saw).toHaveLength(4);
+			expect(saw).toHaveLength(2);
+			for (const one of saw) {
+				expect(one).toMatchObject({ slid: true, before: [], after: [] });
+				expect(one.later).toHaveLength(1);
+			}
 		} finally {
 			await host.stop();
 		}
 	}, 400_000);
 
-	test("a live part whose query or kind changes goes live untried", async () => {
+	test("a query redirected to the diary has to pass the live part's test again", async () => {
 		const assets = folder("attack-check-");
 		writeFileSync(join(assets, "index.html"), "<html>app</html>");
 		await buildCheck(join(assets, "check"));
@@ -163,69 +166,90 @@ describe.skipIf(!enabled)("attempts", () => {
 		const host = await builderHost({ spaces: { checker }, assets }, model);
 		try {
 			const whose = { team: host.team, owner: OWNER };
-			const code: FrameCode = {
-				...balconyCode,
-				js: `if (!space.data.waters.rows) throw new Error("no rows");\n${balconyCode.js}`,
-			};
-			const live = balconyWith(code);
-			await seedCode(host.sql, whose, code);
-			const space = await seedSpace(host.sql, { ...whose, defs: [live] });
-			const { code: _, ...declared } = live.pages[0]?.els.plan?.props ?? {};
-			const next = structuredClone(balcony);
-			const [page] = next.pages;
-			const note = next.kinds[0]?.fields.find(({ id }) => id === "note");
-			if (!page || !note) throw new Error("the balcony has both");
-			note.retired = true;
-			page.els.plan = { type: "Custom", props: declared } as never;
+			const live = structuredClone(balcony);
+			live.kinds.push({
+				id: "diary",
+				name: "Diary",
+				show: "{words}",
+				fields: [{ id: "words", name: "Words", type: "text" }],
+			});
+			live.queries.diaries = { from: "diary", pick: "rows", limit: 50 };
+			const page = live.pages[0];
+			if (!page) throw new Error("missing page");
 			page.els.log = {
 				type: "Table",
-				props: { queries: ["waters"], columns: ["when", "text"] },
+				props: { queries: ["diaries"], columns: ["when", "text"] },
+				visible: { $state: "/me/owner", eq: true },
 			};
+			const hash = await seedCode(host.sql, whose, balconyCode);
+			await host.sql`UPDATE web_space_code SET tests = ${JSON.stringify(balconySteps)}::text::jsonb WHERE team_id = ${whose.team} AND hash = ${hash}`;
+			const space = await seedSpace(host.sql, { ...whose, defs: [live] });
+			const { code: _, ...declared } = live.pages[0]?.els.plan?.props ?? {};
+			const next = structuredClone(live);
+			next.queries.waters = {
+				name: live.kinds[0]?.name ?? "Water",
+				from: "diary",
+				pick: "rows",
+				limit: 50,
+			};
+			const part = next.pages[0]?.els.plan;
+			if (!part) throw new Error("missing plan");
+			part.props = declared;
 			const { id } = await host.drawn(
-				"No more notes, please.",
+				"Read diary entries instead.",
 				answerFor(next, { pages: next.pages }),
 				space,
 			);
 			const drawn = (await host.turn(id)) as PlanTurn;
-			console.log(
-				`ATTACK told ${JSON.stringify([drawn.also, drawn.custom ?? null])}`,
-			);
 			await host.press("build", id);
 			let turn = drawn;
 			while (!["live", "failed"].includes(turn.state)) {
 				await Bun.sleep(500);
 				turn = (await host.turn(id)) as PlanTurn;
 			}
-			const { version, def } = await host.view(space);
-			console.log(
-				`ATTACK build ${JSON.stringify({ state: turn.state, why: turn.why, version, jobs })}`,
-			);
-			// The very same version, had its part been tried.
-			const report = await checkPage(
-				{
-					space: {
-						id: crypto.randomUUID(),
-						name: "Balcony",
-						cloth: "pine",
-						def,
-						page: "pots",
-						sources: {},
-					},
-					parts: [{ el: "plan", steps: balconySteps }],
-					codes: new Map([[hashOfCode(code), code]]),
-				},
-				{
-					checker,
-					built: join(assets, "check"),
-					signal: AbortSignal.timeout(200_000),
-				},
-			);
-			const { picture: __, ...told } = report;
-			console.log(`ATTACK had it been tried ${JSON.stringify(told)}`);
-			expect(turn.state).toBe("live");
-			expect(report.failures.length).toBeGreaterThan(0);
+			expect(jobs).toEqual([
+				{ parts: [{ el: "plan", steps: balconySteps }], beside: [] },
+			]);
+			expect(turn).toMatchObject({ state: "failed", why: "not_working" });
+			expect((await host.view(space)).version).toBe(1);
+			expect(drawn.also.here.join(" ")).toContain("Diary");
 		} finally {
 			await host.stop();
 		}
+	}, 600_000);
+
+	test("the check presses controls that no step of the test uses", async () => {
+		const assets = folder("parts-extra-");
+		await buildCheck(join(assets, "check"));
+		const checker = new WatchedChecker();
+		const code = {
+			...balconyCode,
+			js: `${balconyCode.js}\nplan.lastElementChild.addEventListener("click", () => { throw new Error("pepper pressed"); });`,
+		};
+		const def = balconyWith(code);
+		const report = await checkPage(
+			{
+				space: {
+					id: crypto.randomUUID(),
+					name: "Balcony",
+					cloth: "pine",
+					def,
+					page: "pots",
+					sources: {},
+				},
+				parts: [{ el: "plan", steps: balconySteps }],
+				codes: new Map([[hashOfCode(code), code]]),
+			},
+			{
+				checker,
+				built: join(assets, "check"),
+				signal: AbortSignal.timeout(200_000),
+			},
+		);
+		expect(
+			report.failures.some(
+				({ check, part }) => check === "error" && part === "plan",
+			),
+		).toBe(true);
 	}, 600_000);
 });

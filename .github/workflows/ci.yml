@@ -41,7 +41,10 @@ jobs:
           SPACE_CHECK_PICTURES: /tmp/pictures
         run: |
           mkdir -p /tmp/pictures
-          bun test src/space/attack.docker.test.ts
+          bun test src/space/parts.docker.test.ts
+          bun test src/space/custom-page.docker.test.ts
+          bun test src/space/builder/build-code.docker.test.ts
+          bun test src/space/check/check.docker.test.ts
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

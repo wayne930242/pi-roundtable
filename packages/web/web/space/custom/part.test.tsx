@@ -329,8 +329,61 @@ test("a press on what stands below a part is held back while the part has just m
 	await f.until(() => f.hosted.length === 2, "the part again");
 	await f.page.act(() => f.last().options.onHeight(210));
 	await press("Before");
+	expect(page()).toBe("one");
+	expect(
+		[...document.querySelectorAll(".toast")].at(-1)?.textContent,
+	).toContain("Press again");
+	await f.settle(520);
+	await press("Before");
 	expect(page()).toBe("two");
 });
+
+for (const move of ["end", "fault", "second part"])
+	test(`${move} keeps the hold in the whole scroll box`, async () => {
+		await start(
+			spaceOf({
+				map: custom(),
+				after: {
+					type: "Button",
+					props: { about: "x", label: "After" },
+					on: { press: { do: "page", page: "two" } },
+				},
+				low: custom({ title: "Low" }),
+			}),
+		);
+		await f.until(() => f.hosted.length === 2, "two parts");
+		const first = f.hosted[0]!;
+		for (const one of f.hosted) await f.ready(one);
+		if (move === "end") await f.end("moved", first);
+		else
+			await f.page.act(() => {
+				if (move === "fault") first.options.onError?.("x", 1);
+				else {
+					first.options.onHeight(200);
+					f.last().options.onHeight(180);
+				}
+			});
+		await f.page.act(() => {
+			f.button("After").dispatchEvent(
+				new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }),
+			);
+		});
+		expect(f.book.space(uuid(1)).page?.id).toBe("one");
+		await f.page.click(f.button("After"));
+		expect(f.book.space(uuid(1)).page?.id).toBe("two");
+	});
+
+test("continuous height changes freeze for this visit", async () => {
+	await start(mapped());
+	await f.ready();
+	for (let n = 0; n < 10; n++) {
+		await f.page.act(() => f.last().options.onHeight(200 + n));
+		await f.settle(350);
+	}
+	const height = f.height();
+	await f.page.act(() => f.last().options.onHeight(700));
+	expect(f.height()).toBe(height);
+}, 8000);
 
 test("Escape that the part has no use for shuts the dialog it stands in", async () => {
 	await start(

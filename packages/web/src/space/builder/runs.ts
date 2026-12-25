@@ -6,10 +6,12 @@ import { teamOf } from "../../pocket/access.ts";
 import { errorKind } from "../../pocket/error-kind.ts";
 import type { SpaceAccess } from "../access.ts";
 import type { BuildStep, PlanFault } from "../api-types.ts";
+import { cleanChecks } from "../check/sweep.ts";
 import type { Definitions } from "../definitions.ts";
 import { SpaceStore } from "../store.ts";
 import type { SpaceSync } from "../sync.ts";
 import { CustomBuild } from "./custom-build.ts";
+import { idsIn } from "./draw-seen.ts";
 import { faultOf, fitting, runQueries } from "./fitness.ts";
 import { BUILDER } from "./limits.ts";
 import { reopened } from "./login.ts";
@@ -51,6 +53,7 @@ interface Work {
 	row: TurnRow;
 	access: SpaceAccess;
 	signal: AbortSignal;
+	onQueue(waiting: boolean): void;
 }
 
 /**
@@ -62,6 +65,7 @@ export class BuilderRuns {
 	readonly #runs = new Map<string, Run>();
 	#sweeper: ReturnType<typeof setInterval> | undefined;
 	#sweeping: Promise<void> | undefined;
+	#stopCleaning: (() => Promise<void>) | undefined;
 	#stopped = false;
 	constructor(private readonly host: BuilderHost) {}
 
@@ -71,6 +75,12 @@ export class BuilderRuns {
 
 	/** Takes up what an earlier process left, and from then on what another one leaves. */
 	start(): void {
+		this.#stopCleaning = cleanChecks((error) =>
+			this.host.app.logger.warn(
+				errorKind(error),
+				"could not remove a stale check folder",
+			),
+		);
 		const sweep = () => {
 			this.#sweeping ??= this.#takeUp()
 				.catch((error: unknown) => {
@@ -91,6 +101,7 @@ export class BuilderRuns {
 	async stop(): Promise<void> {
 		this.#stopped = true;
 		clearInterval(this.#sweeper);
+		await this.#stopCleaning?.();
 		await this.#sweeping;
 		const runs = [...this.#runs.values()];
 		for (const { stop } of runs) stop.abort(new RowGone("the host stops"));
@@ -137,10 +148,27 @@ export class BuilderRuns {
 				if (error instanceof RowGone) stop.abort(error);
 			});
 		}, BUILDER.beatMs);
-		const limit = setTimeout(
-			() => stop.abort(new PlanError("too_slow")),
-			BUILDER.runMs,
+		const wall = setTimeout(
+			() => stop.abort(new PlanError("queue_timeout")),
+			BUILDER.wallMs,
 		);
+		let left = BUILDER.runMs;
+		let since = began;
+		const arm = () =>
+			setTimeout(() => stop.abort(new PlanError("too_slow")), left);
+		let limit: ReturnType<typeof setTimeout> | undefined = arm();
+		const onQueue = (waiting: boolean) => {
+			if (stop.signal.aborted) return;
+			if (waiting && limit !== undefined) {
+				clearTimeout(limit);
+				limit = undefined;
+				left -= performance.now() - since;
+				if (left <= 0) stop.abort(new PlanError("too_slow"));
+			} else if (!waiting && limit === undefined) {
+				since = performance.now();
+				limit = arm();
+			}
+		};
 		let space: string | null = null;
 		let made: string | undefined;
 		let access: SpaceAccess | undefined;
@@ -159,7 +187,7 @@ export class BuilderRuns {
 			space = row.space;
 			access = await reopened(this.host.app, turn.scope, row.body.login);
 			await access.recheck();
-			const work = { turn, row, access, signal: stop.signal };
+			const work = { turn, row, access, signal: stop.signal, onQueue };
 			if (row.state === "thinking") log(await this.#think(work));
 			else {
 				made = await this.#build(work);
@@ -180,6 +208,7 @@ export class BuilderRuns {
 			if (!own) return;
 		} finally {
 			clearInterval(beat);
+			clearTimeout(wall);
 			clearTimeout(limit);
 			access?.close();
 		}
@@ -267,7 +296,7 @@ export class BuilderRuns {
 	}
 	/** Undefined where the host has no browser to try a plan in. */
 	async #custom(
-		{ turn, row, access, signal }: Work,
+		{ turn, row, access, signal, onQueue }: Work,
 		plan: Planned,
 		at: (step: BuildStep) => Promise<void>,
 	): Promise<CustomBuild | undefined> {
@@ -287,17 +316,29 @@ export class BuilderRuns {
 			completions,
 			model: builder?.model ?? this.#model(),
 			signal,
+			onQueue,
 			check,
 			locale: app.presentation?.locale,
 			at,
 			failed: (kind) => this.#noAnswer(kind, turn),
-			told: (page, of) =>
-				app.logger[of.broken ? "warn" : "info"](
-					{ plan: turn.id, page, ...of },
-					of.broken
-						? "the check of a page could not run"
-						: "a page was tried in the sealed browser",
-				),
+			told: (id, { parts = [], ...of }) => {
+				const page = plan.def.pages.findIndex((one) => one.id === id);
+				const on = plan.def.pages[page];
+				const ids = on ? idsIn(on, [...on.main, ...on.side]) : [];
+				app.logger[of.broken || of.skipped ? "warn" : "info"](
+					{
+						plan: turn.id,
+						page: page + 1,
+						parts: parts.map((part) => ids.indexOf(part) + 1),
+						...of,
+					},
+					of.skipped
+						? "the check of a ready page ran out of time and was skipped"
+						: of.broken
+							? "the check of a page could not run"
+							: "a page was tried in the sealed browser",
+				);
+			},
 		});
 	}
 	#noAnswer(kind: object, { id }: HeldTurn): void {

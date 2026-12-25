@@ -83,6 +83,33 @@ const reasonOf = (work: Promise<unknown>) =>
 			error instanceof SealedBrowserError ? error.reason : String(error),
 	);
 
+test("two owner slots, one per owner, releasing a slot serves the next owner first", async () => {
+	const docker = fakeDocker(`if [ "$1" = run ]; then sleep 0.1; fi`);
+	const browser = docker.browser();
+	const events: string[] = [];
+	const works = ["a1", "a2", "a3", "b1", "c1", "b2"].map((name) =>
+		run(browser, {
+			owner: `private-${name[0]}`,
+			onQueue: (waiting: boolean) =>
+				events.push(name + (waiting ? " waits" : " starts")),
+		}).then(() => events.push(name + " ends")),
+	);
+	await Promise.all(works);
+	expect(events.filter((x) => x.endsWith(" waits"))).toEqual([
+		"a2 waits",
+		"a3 waits",
+		"c1 waits",
+		"b2 waits",
+	]);
+	const order = events
+		.filter((x) => x.endsWith(" starts"))
+		.map((x) => x.slice(0, 2));
+	expect(order[0]).toBe("c1");
+	expect(order.indexOf("a2")).toBeLessThan(order.indexOf("a3"));
+	expect(events.indexOf("a1 ends")).toBeLessThan(events.indexOf("a2 starts"));
+	expect(docker.calls().join(" ")).not.toContain("private-");
+});
+
 test("the container has no network and no way out: one read-only folder, no proxy, no privileges", () => {
 	const args = sealedContainerArgs(spec);
 	expect(all(args, "--network")).toEqual(["none"]);

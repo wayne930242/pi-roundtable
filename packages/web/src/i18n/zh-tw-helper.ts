@@ -105,6 +105,8 @@ export const ZH_TW_HELPER: Readonly<Record<string, string>> = {
 	"I cannot think now: the model chosen for this site is not there. Once another one is set, try again.":
 		"我現在沒辦法想，因為這個網站選的模型不能用。換一個模型以後，再試一次。",
 	"It was cut off halfway. Try again.": "做到一半斷了。再試一次。",
+	"It has been 30 minutes, including the wait for checks. Nothing changed. Try again later.":
+		"連同排隊等檢查，已經過了 30 分鐘。沒有換上，請稍後再試。",
 	"It took too long. Try again, or ask for a little less.":
 		"花太久了。再試一次，或是一次少改一點。",
 	"This Space looks different by now, so the drawing is out of date. Say it again and I draw it anew.":

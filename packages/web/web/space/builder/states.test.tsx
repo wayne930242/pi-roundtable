@@ -261,6 +261,7 @@ const FAULTS: Record<PlanFault, string> = {
 	no_model: "Once another one is set, try again",
 	cut: "Try again",
 	too_slow: "ask for a little less",
+	queue_timeout: "30 minutes",
 	moved: "Say it again and I draw it anew",
 	archived: "cannot be changed",
 	signed_out: "Try again now",

@@ -378,13 +378,14 @@ export class OpenSpace {
 	}
 
 	/** Tells of a new record, with the way back for the one who may take it. */
-	added(record: SpaceRecord, said: string): void {
+	added(record: SpaceRecord, said: string, full?: string): void {
 		tell(
 			said,
 			this.owner
 				? () => void this.settle(this.touch("remove", record), t("Taken back"))
 				: undefined,
 			this.login.ended,
+			full,
 		);
 	}
 	removed(record: SpaceRecord): void {

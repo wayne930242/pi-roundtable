@@ -1,49 +1,100 @@
-/** As long as a part refuses a press after it moved itself. */
+import { translate as t } from "../../lib/messages.ts";
+import { toast } from "../../lib/toast.ts";
+
 const AIM_MS = 500;
+const FREEZE_MS = 3000;
+const rootOf = (box: Element) => box.closest("dialog, .space-scroll");
 
-/**
- * A part sets its own height, twenty times a second if it likes, and so moves what stands below it.
- * A press that lands there just after was meant for something else, so it does nothing.
- */
-let moved: { box: Element; at: number } | undefined;
-let early = false;
-let parts = 0;
-
+/** The hold belongs to the scroll box. It outlives even the last frame in it. */
+const holds = new WeakMap<Element, () => void>();
 export function partMoved(box: Element): void {
-	moved = { box, at: performance.now() };
-}
-const isMoved = (target: EventTarget | null) =>
-	moved !== undefined &&
-	performance.now() - moved.at < AIM_MS &&
-	target instanceof Node &&
-	!!moved.box.closest("dialog, .space-scroll")?.contains(target) &&
-	!!(
-		moved.box.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING
-	);
-const onDown = ({ target }: Event) => {
-	early = isMoved(target);
-};
-const onClick = (event: MouseEvent) => {
-	const held = early || isMoved(event.target);
-	early = false;
-	// A key and a reader of the screen name what they press.
-	if (!held || !event.detail) return;
-	event.preventDefault();
-	event.stopPropagation();
-};
-
-/** Watches the page for as long as a part stands on it. */
-export function holdPresses(): () => void {
-	parts += 1;
-	if (parts === 1) {
-		window.addEventListener("pointerdown", onDown, true);
-		window.addEventListener("click", onClick, true);
+	const root = rootOf(box);
+	if (!root) return;
+	const renew = holds.get(root);
+	if (renew) {
+		renew();
+		return;
 	}
+	let timer: ReturnType<typeof setTimeout>;
+	let early = false;
+	let held = true;
+	const down = (event: Event) => {
+		early = held;
+		if (!held) return clear();
+		event.preventDefault();
+		event.stopPropagation();
+	};
+	const click = (event: Event) => {
+		if (!(event as MouseEvent).detail) return;
+		if (held || early) {
+			event.preventDefault();
+			event.stopPropagation();
+			toast(t("This page has just changed. Press again."));
+		}
+		early = false;
+		if (!held) clear();
+	};
+	const clear = () => {
+		root.removeEventListener("pointerdown", down, true);
+		root.removeEventListener("click", click, true);
+		holds.delete(root);
+	};
+	const move = () => {
+		held = true;
+		// The page cannot capture events inside an opaque frame. Hit its box instead.
+		root.setAttribute("data-aim", "");
+		clearTimeout(timer);
+		timer = setTimeout(() => {
+			root.removeAttribute("data-aim");
+			held = false;
+			if (!early) clear();
+		}, AIM_MS);
+	};
+	holds.set(root, move);
+	root.addEventListener("pointerdown", down, true);
+	root.addEventListener("click", click, true);
+	move();
+}
+
+/** One stream of changes cannot keep everybody else from using the page. */
+export function heightLimit() {
+	let last = -Infinity,
+		since = 0,
+		frozen = false;
 	return () => {
-		parts -= 1;
-		if (parts) return;
-		window.removeEventListener("pointerdown", onDown, true);
-		window.removeEventListener("click", onClick, true);
-		moved = undefined;
+		const now = performance.now();
+		if (now - last >= AIM_MS) since = now;
+		last = now;
+		if (now - since >= FREEZE_MS) frozen = true;
+		return !frozen;
+	};
+}
+
+/** Watch the position in the document, not where the person scrolled to. */
+export function watchPlace(box: Element) {
+	const root = rootOf(box);
+	if (!root) return;
+	const place = () => {
+		const rect = box.getBoundingClientRect(),
+			outer = root.getBoundingClientRect();
+		return [
+			rect.left - outer.left + root.scrollLeft,
+			rect.top - outer.top + root.scrollTop,
+			rect.width,
+			rect.height,
+		];
+	};
+	let before = place();
+	const check = () => {
+		const next = place();
+		if (next.some((value, i) => Math.abs(value - (before[i] ?? 0)) >= 1))
+			partMoved(box);
+		before = next;
+		frame = window.requestAnimationFrame(check);
+	};
+	let frame = window.requestAnimationFrame(check);
+	return () => {
+		window.cancelAnimationFrame(frame);
+		partMoved(box);
 	};
 }

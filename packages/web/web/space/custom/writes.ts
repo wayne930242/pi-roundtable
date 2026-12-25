@@ -24,6 +24,15 @@ export class PartWrites {
 	readonly write = async (write: FrameWrite): Promise<WriteAnswer> => {
 		if (this.space.preview)
 			return { ok: false, say: t("This is a preview. Nothing is recorded.") };
+		if (
+			Object.values(write.vals).some(
+				(value) => typeof value === "string" && invisible(value),
+			)
+		)
+			return {
+				ok: false,
+				say: t("Remove invisible characters before saving."),
+			};
 		return write.do === "add" ? this.#add(write) : this.#change(write);
 	};
 
@@ -82,7 +91,9 @@ export class PartWrites {
 		const ask = space.change({ id: record, version }, vals);
 		let outcome = await space.send(ask);
 		if (outcome.is === "saved")
-			space.done(t("Changed: {text}", { text: this.#text(outcome.record) }));
+			space.done(
+				t("Changed: {text}", { text: this.#text(outcome.record).all }),
+			);
 		else if (outcome.is === "lost")
 			outcome = await space.settle(ask, t("It was saved after all."));
 		if (outcome.is === "saved") return { ok: true, saved: outcome.record };
@@ -96,21 +107,41 @@ export class PartWrites {
 	}
 
 	/** Tells what the server saved, whatever the part shows of it. */
-	readonly added = (record: SpaceRecord): void =>
+	readonly added = (record: SpaceRecord): void => {
+		const { short, all } = this.#text(record);
+		const said = (text: string) => t("Recorded {text}", { text });
 		this.space.added(
 			record,
-			t("Recorded {text}", { text: this.#text(record) }),
+			said(short),
+			short === all ? undefined : said(all),
 		);
-	/** A record in full: its line, and the values that its line leaves out. */
-	#text({ kind: id, text, vals }: SpaceRecord): string {
+	};
+	/** Use the saved values, not the rounded numbers of a table or chart. */
+	#text({ kind: id, text, vals }: SpaceRecord) {
 		const kind = this.space.kind(id);
-		const others = kind?.fields.flatMap((field) => {
-			const value = this.wording.toldValue(field, vals[field.id]);
-			return value && !inLine(kind, field.id)
-				? [`${field.name} ${cutTo(value, TOLD).text}`]
-				: [];
-		});
-		return [cutTo(text, TOLD).text, ...(others ?? [])].join(" · ");
+		const line =
+			kind?.show.replace(/\{([^{}]+)\}/g, (_, key: string) =>
+				String(vals[key] ?? "—"),
+			) ?? text;
+		const pieces = [line];
+		for (const [key, raw] of Object.entries(vals)) {
+			if (kind && inLine(kind, key)) continue;
+			const field = kind?.fields.find((f) => f.id === key);
+			const value =
+				typeof raw === "number" || !field
+					? [raw, field?.unit].filter((v) => v !== undefined).join(" ")
+					: this.wording.toldValue(field, raw);
+			pieces.push(`${field?.name ?? key} ${value}`);
+		}
+		const short = pieces
+			.map((piece) => {
+				const cut = cutTo(piece, TOLD);
+				return cut.left
+					? `${cut.text} (${t("{count} more characters", { count: cut.left })})`
+					: piece;
+			})
+			.join(" · ");
+		return { short, all: pieces.join(" · ") };
 	}
 	#refused(outcome: Refused, id: string): string {
 		const { faultsOf, refusalText } = this.wording;
@@ -122,3 +153,10 @@ export class PartWrites {
 	}
 }
 const inLine = ({ show }: Kind, field: string) => show.includes(`{${field}}`);
+
+// Joiners, selectors and tags are meaningful inside an actual emoji sequence only.
+const invisible = (text: string) =>
+	!text.isWellFormed() ||
+	/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(
+		text.replace(/\p{RGI_Emoji}/gv, ""),
+	);

@@ -1,6 +1,6 @@
+import { partInput } from "../part-input.ts";
 import { partsOf } from "../parts.ts";
 import type { Id, PartProps, SpaceDef } from "../types.ts";
-import { elementsOf, same } from "./fitness.ts";
 
 export interface CustomPart {
 	el: Id;
@@ -27,9 +27,7 @@ export function untried(
 	def: SpaceDef,
 	live: SpaceDef | undefined,
 ): CustomPart[] {
-	const before = live && elementsOf(live);
-	return customIn(def).filter(({ el, props }) => {
-		const was = before?.get(el);
-		return was?.type !== "Custom" || !same(was.props, props);
-	});
+	return customIn(def).filter(
+		({ el }) => !live || partInput(def, el) !== partInput(live, el),
+	);
 }

@@ -1,9 +1,13 @@
+import { tmpdir } from "node:os";
+
 /** What bounds the work of the Builder. A test shortens them. */
 export const BUILDER = {
 	/** The longest one call of the model takes. */
 	callMs: 120_000,
 	/** The longest a plan thinks, or is built. */
 	runMs: 600_000,
+	/** Including the time in the queue for a browser. */
+	wallMs: 30 * 60_000,
 	/** How often an answer that is no plan, or no code of a part, is asked for again. */
 	reshapes: 2,
 	/** How often a plan that fails the checks is sent back. */
@@ -17,6 +21,8 @@ export const BUILDER = {
 	beatMs: 10_000,
 	/** How often a process looks for runs that nobody has any more. */
 	sweepMs: 15_000,
+	cleanMs: 60 * 60_000,
+	checkRoot: tmpdir,
 	/** The rows of the talk that the model reads. */
 	log: 12,
 	/** The turns, and the versions, that a page gets at once. */

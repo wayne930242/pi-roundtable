@@ -13,9 +13,10 @@ export function tell(
 	text: string,
 	undo: (() => void) | undefined,
 	ended: AbortSignal,
+	full?: string,
 ): void {
 	if (!undo) {
-		toast(text, "info", undefined, ended);
+		toast(text, "info", undefined, ended, full);
 		return;
 	}
 	last?.abort();
@@ -23,5 +24,5 @@ export function tell(
 	last = own;
 	if (ended.aborted) return;
 	ended.addEventListener("abort", () => own.abort(), { signal: own.signal });
-	toast(text, "info", { label: t("Undo"), run: undo }, own.signal);
+	toast(text, "info", { label: t("Undo"), run: undo }, own.signal, full);
 }

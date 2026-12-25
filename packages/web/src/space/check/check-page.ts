@@ -1,10 +1,11 @@
 import { copyFile, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SpaceChecker } from "../../options-types.ts";
 import { PAGE_HEADERS, SECURITY_HEADERS } from "../../page-headers.ts";
+import { BUILDER } from "../builder/limits.ts";
 import { type FrameCode, frameDocument } from "../frame/document.ts";
 import { readAnswer } from "./report.ts";
+import { CHECK_PREFIX } from "./sweep.ts";
 import type {
 	CheckAnswer,
 	CheckJob,
@@ -25,6 +26,8 @@ export interface PageCheck {
 	codes: ReadonlyMap<string, FrameCode>;
 }
 interface CheckHost {
+	owner?: string;
+	onQueue?(waiting: boolean): void;
 	checker: SpaceChecker;
 	/** Where `scripts/build-check.ts` left the page of the check and its runner. */
 	built: string;
@@ -85,7 +88,7 @@ type Attempt =
 
 async function attempt(
 	{ space, parts, codes }: PageCheck,
-	{ checker, built, signal }: CheckHost,
+	{ checker, built, signal, owner, onQueue }: CheckHost,
 ): Promise<Attempt> {
 	const job: CheckJob = {
 		space,
@@ -97,12 +100,14 @@ async function attempt(
 		headers: { ...SECURITY_HEADERS, ...PAGE_HEADERS },
 		budgetMs: BUDGET_MS,
 	};
-	const dir = await mkdtemp(join(tmpdir(), "space-check-"));
+	const dir = await mkdtemp(join(BUILDER.checkRoot(), CHECK_PREFIX));
 	try {
 		for (const name of await readdir(built))
 			await copyFile(join(built, name), join(dir, name));
 		await writeFile(join(dir, "job.json"), JSON.stringify(job));
 		const bytes = await checker.run({
+			...(owner && { owner }),
+			...(onQueue && { onQueue }),
 			dir,
 			script: "run.mjs",
 			signal,
@@ -118,6 +123,7 @@ async function attempt(
 			late: (error as { reason?: unknown } | null)?.reason === "timeout",
 		};
 	} finally {
+		onQueue?.(false);
 		await rm(dir, { recursive: true, force: true });
 	}
 }

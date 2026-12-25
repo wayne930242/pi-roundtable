@@ -65,9 +65,18 @@ describe("an answer with the code of a part", () => {
 		expect(wrongOf({ more: 1 })).toContain('no key "more"');
 	});
 
+	test("one act on a kind cannot stand for the other", () => {
+		expect(wrongOf({ tests: balconySteps.slice(0, 5) })).toContain("change");
+		expect(
+			wrongOf({
+				tests: [{ recorded: { kind: "water", vals: { litres: 1 } } }],
+			}),
+		).toContain("do");
+	});
+
 	test("has a test of steps that the check knows", () => {
 		const recorded = (vals: unknown, kind = "water") => ({
-			tests: [{ recorded: { kind, vals } }],
+			tests: [{ recorded: { do: "add", kind, vals } }],
 		});
 		for (const [tests, said] of [
 			[undefined, "list of 1 to 30"],

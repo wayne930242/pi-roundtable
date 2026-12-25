@@ -1,5 +1,6 @@
 import { PARTS, PRESSES } from "../catalog.ts";
 import { LIMITS } from "../limits.ts";
+import { partInput } from "../part-input.ts";
 import type {
 	El,
 	Id,
@@ -232,11 +233,19 @@ function checkCustom(
 			fourth.path,
 			`at most ${LIMITS.custom.parts} Custom parts`,
 		);
-	const live = new Map(
-		(previous?.pages ?? []).flatMap((page) => Object.entries(page.els)),
-	);
+	if (!found.length) return;
+	const def: SpaceDef = {
+		v: 1,
+		pages: [...pages],
+		kinds: [...w.kinds.values()],
+		queries: Object.fromEntries(
+			[...w.queries].flatMap(([id, known]) =>
+				known ? [[id, known.query]] : [],
+			),
+		),
+	};
 	const changed = found.filter(
-		({ el, id }) => sorted(live.get(id)?.props) !== sorted(el.props),
+		({ id }) => !previous || partInput(previous, id) !== partInput(def, id),
 	);
 	const open = new Set(pages.flatMap((page) => [...inSight(page)]));
 	for (const { id, path } of changed)
@@ -270,16 +279,6 @@ function inSight({ main, side, els }: Page): Set<Id> {
 	walk([...main, ...side]);
 	return open;
 }
-/** JSON with its keys in order: a stored definition comes back with them in another one. */
-const sorted = (value: unknown): string | undefined =>
-	JSON.stringify(value, (_, one: unknown) =>
-		one !== null && typeof one === "object" && !Array.isArray(one)
-			? Object.fromEntries(
-					Object.entries(one).sort(([a], [b]) => (a < b ? -1 : 1)),
-				)
-			: one,
-	);
-
 /** The page ids as written, before any page is read: a press may name a later one. */
 export function pageIds(raw: Raw): ReadonlySet<unknown> {
 	const pages: unknown[] = Array.isArray(raw.pages) ? raw.pages : [];

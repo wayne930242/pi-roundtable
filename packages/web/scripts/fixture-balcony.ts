@@ -99,12 +99,13 @@ export const balconySteps: CheckStep[] = [
 	{ press: { role: "button", name: "澆 1 公升" } },
 	{
 		recorded: {
+			do: "add",
 			kind: "water",
 			vals: { pot: "羅勒", litres: 1, note: "早上澆的" },
 		},
 	},
 	{ press: { role: "button", name: "其實是兩倍" } },
-	{ recorded: { kind: "water", vals: { litres: 2 } } },
+	{ recorded: { do: "change", kind: "water", vals: { litres: 2 } } },
 ];
 
 /** The same Space with other code in its part. */

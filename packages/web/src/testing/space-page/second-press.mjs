@@ -78,13 +78,24 @@ for (const { space, gap } of spaces) {
 	const before = await done();
 	if (at.row) {
 		await press(at.row[0], at.row[1], 1);
+		for (let n = 0; n < 50; n++) {
+			if (
+				await ask(
+					'document.querySelector("iframe").getBoundingClientRect().height < 150',
+				)
+			)
+				break;
+			await sleep(20);
+		}
 		await sleep(gap);
-		const now = await ask(
-			`(() => { const one = document.elementFromPoint(${at.row[0]}, ${at.row[1]}); return one && one.tagName + " " + one.textContent.slice(0, 30); })()`,
-		);
-		await press(at.row[0], at.row[1], 2);
-		await sleep(1_500);
-		saw.push({ gap, at, under: now, before, after: await done() });
+		const slid =
+			(await ask('document.querySelector(".space-scroll").scrollTop')) < at.top;
+		await press(...at.row, 2);
+		await sleep(750);
+		const after = await done();
+		await press(...at.row, 1);
+		await sleep(750);
+		saw.push({ gap, slid, before, after, later: await done() });
 	} else saw.push({ gap, at, before });
 	await page.close();
 }

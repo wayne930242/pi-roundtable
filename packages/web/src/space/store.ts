@@ -3,7 +3,6 @@ import { missing } from "../app/task-http.ts";
 import type { OpenSpace, SpaceAccess } from "./access.ts";
 import type { PlanLive, VersionUsed } from "./api-types.ts";
 import { type TriedPart, wasTried, withCode } from "./builder/custom-build.ts";
-import { same } from "./builder/fitness.ts";
 import type { VersionAct } from "./builder/input.ts";
 import { PlanError, type Planned } from "./builder/plan.ts";
 import {
@@ -12,7 +11,7 @@ import {
 	moveTalk,
 	replaceOthers,
 } from "./builder/turns.ts";
-import { type CustomPart, untried } from "./builder/untried.ts";
+import { untried } from "./builder/untried.ts";
 import type { Definitions } from "./definitions.ts";
 import { LIMITS } from "./limits.ts";
 import { leaveReceipt, markOf, receiptOf } from "./receipts.ts";
@@ -89,11 +88,13 @@ export class SpaceStore {
 			throw new PlanError("too_many");
 		const live = space && (await this.definitions.live(tx, space)).def;
 		// The one place where a version goes live, so whatever else went wrong ends here.
-		const isTried = ({ el, props }: CustomPart) =>
-			tried.some(
-				(one) => one.el === el && same(one.planned, props) && wasTried(one),
-			);
-		if (!untried(drawn.def, live).every(isTried))
+		const required = untried(drawn.def, live);
+		if (
+			tried.length !== required.length ||
+			!required.every(({ el }) =>
+				tried.some((one) => one.el === el && wasTried(one, drawn.def)),
+			)
+		)
 			throw new PlanError("no_tester");
 		await this.#keepCode(tx, tried);
 		const plan = { ...drawn, def: withCode(drawn.def, tried) };

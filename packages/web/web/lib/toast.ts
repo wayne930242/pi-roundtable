@@ -4,6 +4,8 @@ import { signal } from "./signal.ts";
 export interface Toast {
 	id: number;
 	text: string;
+	full?: string;
+	expanded?: boolean;
 	tone: "info" | "danger";
 	/** A button beside the words: the undo of what the notice reports. */
 	action?: { label: string; run(): void };
@@ -20,12 +22,13 @@ export function toast(
 	tone: Toast["tone"] = "info",
 	action?: Toast["action"],
 	until?: AbortSignal,
+	full?: string,
 ): void {
 	if (until?.aborted) return;
 	const id = next++;
 	toasts = [
 		...toasts.slice(-2),
-		{ id, text, tone, ...(action ? { action } : {}) },
+		{ id, text, tone, ...(action ? { action } : {}), ...(full && { full }) },
 	];
 	emit();
 	const dismiss = () => {
@@ -33,7 +36,18 @@ export function toast(
 		dismissToast(id);
 	};
 	until?.addEventListener("abort", dismiss);
-	setTimeout(dismiss, TOAST_MS);
+	setTimeout(() => {
+		if (!toasts.some((one) => one.id === id && one.expanded)) dismiss();
+	}, TOAST_MS);
+}
+
+export function expandToast(id: number): void {
+	toasts = toasts.map((one) =>
+		one.id === id && one.full
+			? { ...one, text: one.full, expanded: true }
+			: one,
+	);
+	emit();
 }
 
 export function dismissToast(id: number): void {

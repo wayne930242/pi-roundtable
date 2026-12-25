@@ -11,10 +11,11 @@ import type { FrameChange } from "../../../src/space/frame/writes.ts";
 import type { FrameData } from "../../../src/space/frame-protocol.ts";
 import type { Kind } from "../../../src/space/types.ts";
 import { useShown } from "../../lib/pane.ts";
+import { draftKey } from "../kept-parts.ts";
 import { bridge } from "./bridge.ts";
 import { ChangeSheet, isOfKind } from "./change-sheet.tsx";
 import type { CustomView } from "./custompart.tsx";
-import { holdPresses, partMoved } from "./held-press.ts";
+import { heightLimit, partMoved, watchPlace } from "./held-press.ts";
 import { lookOf, watchLook } from "./look.ts";
 import { watchSight } from "./sight.ts";
 import type { PartWrites } from "./writes.ts";
@@ -71,6 +72,9 @@ export function PartFrame(props: FrameOf) {
 		const element = frame.current;
 		if (!element) return;
 		const { loads } = bridge;
+		const draft = draftKey(space.view?.def, el);
+		const resize = heightLimit();
+		let fault = false;
 		loads.begin(space.id, el);
 		let opened = false;
 		let answer: ((yes: boolean) => void) | undefined;
@@ -85,7 +89,7 @@ export function PartFrame(props: FrameOf) {
 			start() {
 				const data = dataOf(latest.current.view);
 				given.current = JSON.stringify(data);
-				const kept = space.kept.text(el);
+				const kept = space.kept.text(draft);
 				return {
 					data,
 					look: lookOf(box.current ?? document.body),
@@ -98,11 +102,17 @@ export function PartFrame(props: FrameOf) {
 				loads.opened(space.id, el);
 			},
 			onHeight(px) {
+				if (px === latest.current.height || !resize()) return;
 				if (box.current) partMoved(box.current);
 				latest.current.onHeight(px);
 			},
-			onKeep: (text) => space.kept.keep(el, text),
-			onError: (_said, line) => latest.current.onFault(line),
+			onKeep: (text) => space.kept.keep(draft, text),
+			onError: (_said, line) => {
+				if (fault) return;
+				fault = true;
+				if (box.current) partMoved(box.current);
+				latest.current.onFault(line);
+			},
 			onEscape() {
 				element
 					.closest("dialog")
@@ -169,7 +179,10 @@ export function PartFrame(props: FrameOf) {
 		const stop = space.subscribe(aboutToMove);
 		return () => void stop();
 	}, [space]);
-	useEffect(holdPresses, []);
+	useLayoutEffect(
+		() => (box.current ? watchPlace(box.current) : undefined),
+		[],
+	);
 
 	return (
 		<>

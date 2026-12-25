@@ -70,6 +70,8 @@ export type PlanFault =
 	| "cut"
 	/** The whole build took too long. */
 	| "too_slow"
+	/** Half an hour elapsed including waits for the checker. */
+	| "queue_timeout"
 	/** Another version went live since it was drawn, so it can only be asked for anew. */
 	| "moved"
 	/** The Space was archived meanwhile. */
