@@ -8,6 +8,7 @@ import { currentRoute, navigate } from "../../lib/router.ts";
 import { signal } from "../../lib/signal.ts";
 import { toast } from "../../lib/toast.ts";
 import type { SpacesBook } from "../book.ts";
+import { tell } from "../notice.ts";
 import { newId } from "../writes.ts";
 import { askOnce } from "./asks.ts";
 import { Talk, type TalkHost } from "./talk.ts";
@@ -207,8 +208,8 @@ export class Talks implements TalkHost {
 				this.ended,
 			);
 	}
-	/** Shows the page a plan made and what is new on it. `tell`: with a notice that takes it back. */
-	async look({ live }: PlanTurn, tell = false): Promise<void> {
+	/** Shows the page a plan made and what is new on it. `told`: with a notice that takes it back. */
+	async look({ live }: PlanTurn, told = false): Promise<void> {
 		if (!live) return;
 		const over = this.#seen?.how === "over";
 		if (over) this.hide();
@@ -222,20 +223,15 @@ export class Talks implements TalkHost {
 		await space.load();
 		if (this.ended.aborted || space.view?.version !== live.version) return;
 		space.point(live.page, live.fresh);
-		if (!tell && !over) return;
+		if (!told && !over) return;
 		const { before, version } = live;
-		toast(
+		tell(
 			before === null
 				? t("{name} is ready", { name: space.view.name })
 				: t("Done. The new look is up."),
-			"info",
 			before === null
 				? undefined
-				: {
-						label: t("Undo"),
-						run: () =>
-							void this.back(live.space, before, version, wentBackOne()),
-					},
+				: () => void this.back(live.space, before, version, wentBackOne()),
 			this.ended,
 		);
 	}
@@ -270,19 +266,15 @@ export class Talks implements TalkHost {
 			}
 			const { version, before } = outcome.answer;
 			if (this.#seen?.how === "over") this.hide();
-			toast(
+			tell(
 				said,
-				"info",
-				{
-					label: t("Undo"),
-					run: () =>
-						void this.back(
-							id,
-							before,
-							version,
-							t("Taken back. It is as before."),
-						),
-				},
+				() =>
+					void this.back(
+						id,
+						before,
+						version,
+						t("Taken back. It is as before."),
+					),
 				this.ended,
 			);
 		};

@@ -15,6 +15,7 @@ import { toast } from "../lib/toast.ts";
 import { Correction } from "./correction.ts";
 import type { Device } from "./device.ts";
 import { type LeftWords, leftIn, leftOf, reachable } from "./left-words.ts";
+import { tell } from "./notice.ts";
 import { PageStore } from "./page-store.ts";
 import { Presses, shownBy } from "./press.ts";
 import { Ranges } from "./ranges.ts";
@@ -372,17 +373,19 @@ export class OpenSpace {
 
 	/** Tells of a new record, with the way back for the one who may take it. */
 	added(record: SpaceRecord, said: string): void {
-		this.#say(
+		tell(
 			said,
 			this.owner
 				? () => void this.settle(this.touch("remove", record), t("Taken back"))
 				: undefined,
+			this.login.ended,
 		);
 	}
 	removed(record: SpaceRecord): void {
-		this.#say(
+		tell(
 			t("Deleted {text}", { text: record.text }),
 			() => void this.settle(this.touch("restore", record), t("Put back")),
+			this.login.ended,
 		);
 	}
 	/** An act whose only place is its notice: what became of it, and the same again when nobody knows. */
@@ -407,18 +410,10 @@ export class OpenSpace {
 		);
 	}
 	done(text: string): void {
-		this.#say(text);
+		tell(text, undefined, this.login.ended);
 	}
 	say(text: string): void {
 		toast(text, "danger", undefined, this.login.ended);
-	}
-	#say(text: string, undo?: () => void): void {
-		toast(
-			text,
-			"info",
-			undo && { label: t("Undo"), run: undo },
-			this.login.ended,
-		);
 	}
 
 	/** Whether a row is ticked, as he sees it: his own tick stands before the server has it. */

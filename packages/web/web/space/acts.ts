@@ -8,6 +8,7 @@ import { currentRoute, navigate } from "../lib/router.ts";
 import { toast } from "../lib/toast.ts";
 import type { SpacesBook } from "./book.ts";
 import { askRefused } from "./builder/wording.ts";
+import { tell } from "./notice.ts";
 import { refusalText } from "./wording.ts";
 import { newId, refusalOf } from "./writes.ts";
 
@@ -60,9 +61,6 @@ async function perform<T>(book: SpacesBook, act: Act<T>): Promise<void> {
 	book.changed([space]);
 }
 
-const tell = (book: SpacesBook, text: string, undo?: () => void): void =>
-	toast(text, "info", undo && { label: t("Undo"), run: undo }, book.ended);
-
 interface Named {
 	id: string;
 	name: string;
@@ -82,11 +80,11 @@ export function share(
 		body: { requestId: newId() },
 		done: () =>
 			tell(
-				book,
 				sees
 					? t("{name} sees it now", { name: person.name })
 					: t("{name} does not see it any more", { name: person.name }),
 				() => void share(book, space, person, !sees),
+				book.ended,
 			),
 	});
 }
@@ -103,9 +101,9 @@ export function rename(
 		body: { requestId: newId(), name },
 		done: () =>
 			tell(
-				book,
 				t("It is called “{name}” now", { name }),
 				() => void rename(book, { id, name }, before),
+				book.ended,
 			),
 	});
 }
@@ -123,7 +121,6 @@ export function archive(book: SpacesBook, space: Named): Promise<void> {
 			const { pane, key } = currentRoute();
 			if (pane === "space" && key === id) navigate("space");
 			tell(
-				book,
 				going.length
 					? t("Archived “{name}”. This still runs by itself: {titles}", {
 							name,
@@ -133,6 +130,7 @@ export function archive(book: SpacesBook, space: Named): Promise<void> {
 						? t("Archived “{name}”, and its schedules are paused", { name })
 						: t("Archived “{name}”", { name }),
 				() => void bringBack(book, space, requestId),
+				book.ended,
 			);
 		},
 	});
@@ -151,12 +149,13 @@ export function bringBack(
 		body: { requestId: newId(), ...(undo !== undefined && { undo }) },
 		done: ({ paused }) =>
 			tell(
-				book,
 				paused.length
 					? t("“{name}” is back, and its schedules are still paused", { name })
 					: undo === undefined
 						? t("“{name}” is back", { name })
 						: t("“{name}” is back as it was", { name }),
+				undefined,
+				book.ended,
 			),
 	});
 }
