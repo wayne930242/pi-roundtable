@@ -11,7 +11,7 @@ import { trip, tripName } from "./fixture-trip.ts";
 
 const ownerName = "小安";
 const gates = ["sign", "app", "refused", "away"] as const;
-function samples(state: number) {
+export function samples(state: number) {
 	const today = new Date().toISOString().slice(0, 10);
 	const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
 	const sample = spaceServer(
