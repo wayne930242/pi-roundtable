@@ -1,3 +1,4 @@
+import { type ConsolePresentation, message } from "../../features.ts";
 import { answerHead } from "../answers.ts";
 import type { Cloth, PlanState } from "../api-types.ts";
 import type { Id, SpaceDef } from "../types.ts";
@@ -36,9 +37,15 @@ const QUOTED = 2000;
 export function messageOf(
 	{ request, talk, space, drawn, world }: Asked,
 	retry?: Retry,
+	presentation?: ConsolePresentation,
 ): string {
 	return JSON.stringify({
 		request,
+		words: {
+			space: message(presentation, "Space"),
+			helper: message(presentation, "Helper"),
+			coordinator: world.coordinator,
+		},
 		talk,
 		space: space
 			? { name: space.name, cloth: space.cloth, definition: space.def }

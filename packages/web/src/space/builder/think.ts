@@ -101,7 +101,7 @@ export async function think(
 		const answer = await askModel(
 			{
 				system: instructionsFor(asked.world.checker === true),
-				text: messageOf(asked, retry),
+				text: messageOf(asked, retry, host.presentation),
 			},
 			host,
 		);
