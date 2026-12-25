@@ -104,13 +104,19 @@ function Room({ visit, me, space }: Props & { space: OpenSpace }) {
 	const prefix = `space-${space.id}`;
 	const many = (visit.cards?.length ?? 0) > 1;
 	const inCard = visit.expired && page && entryKinds(page).length > 0;
-	const [continued, setContinued] = useState(visit.resumed);
+	const [continued, setContinued] = useState(false);
+	const resumed = visit.resumed;
+	useEffect(() => {
+		if (resumed) {
+			visit.resumed = false;
+			setContinued(true);
+		}
+	}, [resumed, visit]);
 	useEffect(() => {
 		if (!continued) return;
-		visit.resumed = false;
 		const timer = setTimeout(() => setContinued(false), 4500);
 		return () => clearTimeout(timer);
-	}, [continued, visit]);
+	}, [continued]);
 	return (
 		<OpenSpaceContext.Provider value={space}>
 			<div className="space-room">
@@ -176,7 +182,7 @@ function Room({ visit, me, space }: Props & { space: OpenSpace }) {
 							aria-labelledby={tabId(prefix, page.id)}
 						>
 							<EntrySignIn.Provider
-								value={inCard ? <Expired visit={visit} /> : null}
+								value={inCard ? <Expired visit={visit} inCard /> : null}
 							>
 								<PageBody space={space} def={view.def} page={page.id} />
 							</EntrySignIn.Provider>
@@ -205,9 +211,12 @@ function Retry({ visit, time }: { visit: Visit; time?: string }) {
 		</div>
 	);
 }
-function Expired({ visit }: { visit: Visit }) {
+function Expired({ visit, inCard }: { visit: Visit; inCard?: boolean }) {
 	return (
-		<div className="space-strip guest-expired" role="status">
+		<div
+			className={`${inCard ? "space-doubt" : "space-strip"} guest-expired`}
+			role="status"
+		>
 			<p>
 				<b>
 					{visit.hasWords()
@@ -253,6 +262,7 @@ function Account({ me, visit }: Props) {
 			</button>
 			<Sheet
 				key={confirm ? "confirm" : "account"}
+				iconClose
 				title={confirm ? t("An entry has not been saved") : me.name}
 				heading={
 					confirm ? undefined : (
@@ -275,7 +285,10 @@ function Account({ me, visit }: Props) {
 								<button
 									type="button"
 									className="secondary"
-									onClick={close}
+									onClick={() => {
+										visit.stay();
+										close();
+									}}
 									disabled={busy}
 								>
 									{t("Stay signed in for now")}

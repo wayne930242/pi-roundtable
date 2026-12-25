@@ -45,8 +45,14 @@ export async function sessionOf(
 	team: string,
 	hash: string,
 	consume: boolean,
-	excluded: Excluded,
+	excluded: Excluded & { ownerName: string },
+	named: string | null = null,
 ): Promise<GuestSeat | GuestSignedOut> {
+	// Match the page's guest in the same statement that spends the notice. Static files only peek.
+	const own = sql`team_id=${team} AND id_hash=${hash} AND guest_id=coalesce(${named}::text,guest_id) AND expires_at>clock_timestamp()`;
+	const notice = consume
+		? sql`DELETE FROM web_space_guest_endings WHERE ${own} RETURNING guest_id`
+		: sql`SELECT guest_id FROM web_space_guest_endings WHERE ${own}`;
 	const [row]: {
 		id: string;
 		name: string;
@@ -57,15 +63,17 @@ export async function sessionOf(
 		expired: boolean;
 		ended: boolean;
 	}[] = await sql`
-		WITH notice AS (DELETE FROM web_space_guest_endings WHERE team_id=${team} AND id_hash=${hash}
-			AND ${consume}::boolean AND expires_at>clock_timestamp() RETURNING 1)
+		WITH notice AS (${notice})
 		SELECT g.id,g.name,s.address,g.canonical,g.sub,s.expires_at,s.expires_at<=clock_timestamp() AS expired,false AS ended
 		FROM web_space_guest_sessions s JOIN web_space_guests g ON g.id=s.guest_id AND g.team_id=s.team_id
 		WHERE s.id_hash=${hash} AND s.team_id=${team} AND g.bound_at IS NOT NULL AND g.ended_at IS NULL
-		AND ${notOwner(sql)}
-		UNION ALL SELECT NULL,NULL,NULL,NULL,NULL,NULL,false,true FROM notice`;
+		AND s.expires_at>clock_timestamp()-interval '168 hours' AND ${notOwner(sql)}
+		UNION ALL SELECT guest_id,NULL,NULL,NULL,NULL,NULL,false,true FROM notice`;
 	if (!row) return { code: "signed_out" };
-	if (row.ended) return { code: "ended" };
+	if (row.ended)
+		return { code: "ended", id: row.id, ownerName: excluded.ownerName };
+	if (row.expired && named !== null && named !== row.id)
+		return { code: "signed_out" };
 	if (row.expired) return { code: "expired" };
 	const signedIn = parseAddress(row.address);
 	if (
@@ -88,5 +96,5 @@ export async function sessionOf(
 /** Leave an expired session long enough to tell its browser why. */
 export async function sweepGuests(sql: SQL, team: string) {
 	await sql`DELETE FROM web_space_guest_endings WHERE team_id=${team} AND expires_at<=now()`;
-	await sql`DELETE FROM web_space_guest_sessions WHERE team_id=${team} AND expires_at<now()-interval '24 hours'`;
+	await sql`DELETE FROM web_space_guest_sessions WHERE team_id=${team} AND expires_at<=now()-interval '168 hours'`;
 }

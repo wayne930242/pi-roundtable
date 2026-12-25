@@ -47,9 +47,10 @@ async function retire(
 ): Promise<Grant[]> {
 	await tx`UPDATE web_space_guests SET ended_at=clock_timestamp() WHERE team_id=${team} AND id=${id}`;
 	await tx`WITH ended AS (DELETE FROM web_space_guest_sessions WHERE team_id=${team} AND guest_id=${id}
-		RETURNING team_id,id_hash,expires_at)
-		INSERT INTO web_space_guest_endings (team_id,id_hash,expires_at)
-		SELECT team_id,id_hash,expires_at FROM ended WHERE expires_at>clock_timestamp()`;
+		RETURNING team_id,guest_id,id_hash,expires_at)
+		INSERT INTO web_space_guest_endings (team_id,guest_id,id_hash,expires_at)
+		SELECT team_id,guest_id,id_hash,expires_at + interval '168 hours' FROM ended
+		WHERE expires_at + interval '168 hours' > clock_timestamp()`;
 	return tx`DELETE FROM web_space_shares WHERE team_id=${team} AND person_id=${id}
 		RETURNING owner_id AS owner,space_id::text AS space`;
 }

@@ -22,9 +22,9 @@ export const guestsMigration: Migration = {
 			FOREIGN KEY (team_id,guest_id) REFERENCES web_space_guests(team_id,id) DEFERRABLE INITIALLY DEFERRED
 		)`;
 		await sql`CREATE INDEX IF NOT EXISTS web_space_guest_by_person ON web_space_guest_sessions (team_id,guest_id)`;
-		// End deletes the session. Only its hash remains to tell that browser once why it was signed out.
+		// End deletes the session. Keep a notice for that guest's own browser, not another tab's guest.
 		await sql`CREATE TABLE IF NOT EXISTS web_space_guest_endings (
-			id_hash text PRIMARY KEY, team_id text NOT NULL, expires_at timestamptz NOT NULL
+			id_hash text PRIMARY KEY, team_id text NOT NULL, guest_id text NOT NULL, expires_at timestamptz NOT NULL
 		)`;
 	},
 };

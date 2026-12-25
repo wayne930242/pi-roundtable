@@ -4,12 +4,18 @@ import { describeDb } from "pi-roundtable/testing";
 import { balcony, balconyCode, POTS } from "../scripts/fixture-balcony.ts";
 import { POCKET_RULES, ROUTES, SPACE_RULES } from "./authz.ts";
 import type { GuestMe } from "./guests/api-types.ts";
-import { GUEST_COOKIE, newToken, tokenHash } from "./guests/sessions.ts";
+import {
+	GUEST_COOKIE,
+	newToken,
+	sessionCookie,
+	tokenHash,
+} from "./guests/sessions.ts";
 import { entryWords } from "./i18n/zh-tw-guests.ts";
 import type { SpaceData, SpacesView } from "./space/api-types.ts";
 import { health, healthHost } from "./space/example/health.ts";
 import { frameDocument } from "./space/frame/document.ts";
 import type { TrialStart } from "./space/frame/trial-server.ts";
+import { sweepGuests } from "./space/guests/session-store.ts";
 import { bindGuest } from "./space/guests/store.ts";
 import type { GuestInvited } from "./space/share-types.ts";
 import { until } from "./testing/app-fixture.ts";
@@ -395,6 +401,80 @@ describeDb("the separate guest listener", () => {
 			await host.sql`DELETE FROM principal_identities WHERE provider=${provider} AND subject=${sub}`;
 		}
 	});
+	for (const code of ["ended", "expired"])
+		test(`a stale tab cannot consume another guest's ${code} notice or clear the cookie`, async () => {
+			const space = await seed();
+			const a = await session(space, crypto.randomUUID());
+			const b = await session(space, crypto.randomUUID());
+			if (code === "ended") await end(b.person);
+			else
+				await host.sql`UPDATE web_space_guest_sessions SET expires_at=now() WHERE id_hash=${b.hash}`;
+			for (const [path, method] of [
+				[`/api/spaces/${space}/records`, "POST"],
+				["/api/spaces", "GET"],
+				["/api/me", "GET"],
+				["/auth/logout", "POST"],
+			] as const) {
+				const stale = await call(path, method, {
+					cookie: b.cookie,
+					"x-space-guest": a.person,
+				});
+				expect(stale.status).toBe(401);
+				expect(await stale.json()).toEqual({ code: "signed_out" });
+				expect(stale.headers.has("set-cookie")).toBeFalse();
+			}
+			const own = await call("/api/spaces", "GET", {
+				cookie: b.cookie,
+				"x-space-guest": b.person,
+			});
+			expect(own.status).toBe(401);
+			expect(await own.json()).toMatchObject({
+				code,
+				...(code === "ended" && { id: b.person }),
+			});
+		});
+	test("opening after revocation can load the guest page and files before me consumes the ending", async () => {
+		const space = await seed();
+		const b = await session(space, crypto.randomUUID());
+		await end(b.person);
+		const headers = { cookie: b.cookie };
+		expect(await (await call("/", "GET", headers)).text()).toBe(
+			"<html>shared spaces</html>",
+		);
+		for (const path of ["/theme-init.js", "/assets/entry.js"])
+			expect((await call(path, "GET", headers)).status).toBe(200);
+		const me = await call("/api/me", "GET", headers);
+		expect(me.status).toBe(401);
+		expect(await me.json()).toMatchObject({
+			code: "ended",
+			id: b.person,
+			ownerName: guests.ownerName,
+		});
+		expect(await (await call("/api/me", "GET", headers)).json()).toEqual({
+			code: "signed_out",
+		});
+	});
+	test("the cookie lasts seven days beyond the thirty-day session", () => {
+		expect(sessionCookie(newToken())).toContain(`Max-Age=${37 * 86400}`);
+		expect(sessionCookie()).toContain("Max-Age=0");
+	});
+	test("the expiry grace week retains an explanation, not access", async () => {
+		const space = await seed();
+		const { cookie, hash } = await session(space, crypto.randomUUID());
+		const [{ seconds }] =
+			await host.sql`SELECT extract(epoch from expires_at-made_at)::int as seconds FROM web_space_guest_sessions WHERE id_hash=${hash}`;
+		expect(seconds).toBe(30 * 86400);
+		await host.sql`UPDATE web_space_guest_sessions SET expires_at=now()-interval '6 days' WHERE id_hash=${hash}`;
+		await sweepGuests(host.sql, host.team);
+		const denied = await call("/api/spaces", "GET", { cookie });
+		expect(denied.status).toBe(401);
+		expect(await denied.json()).toEqual({ code: "expired" });
+		await host.sql`UPDATE web_space_guest_sessions SET expires_at=now()-interval '8 days' WHERE id_hash=${hash}`;
+		await sweepGuests(host.sql, host.team);
+		expect(await (await call("/api/me", "GET", { cookie })).json()).toEqual({
+			code: "signed_out",
+		});
+	});
 	test("a revoked cookie hears ended exactly once, an expired one hears expired, no other cookie learns either", async () => {
 		const space = await seed();
 		const revoked = await session(space, "revoked");
@@ -524,8 +604,13 @@ describeDb("the separate guest listener", () => {
 					["GET", "/icons/192.png", 200, 200],
 					["GET", "/icons/mark.svg", 200, 200],
 					["GET", `${testAt}/${uuid}/arrived`, 404, 404],
-					["GET", "/assets/entry.js", 404, 200],
-					["GET", "/theme-init.js", 404, 200],
+					[
+						"GET",
+						"/assets/entry.js",
+						current === ended.cookie ? 200 : 404,
+						200,
+					],
+					["GET", "/theme-init.js", current === ended.cookie ? 200 : 404, 200],
 					["GET", "/api/me", 401, 200],
 					["GET", "/api/spaces", 401, 200],
 					["GET", at, 401, 200],

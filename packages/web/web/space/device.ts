@@ -33,6 +33,8 @@ function markOf(text: string): string {
  * a page that outlives its login neither reads nor writes any more. Each page keeps a copy of its own.
  */
 export class Device extends DeviceCopies<unknown> {
+	/** A person edited a draft, not a late save response or a copy arriving from another tab. */
+	onEdit?: () => void;
 	constructor(owner: string, storage = local()) {
 		super(owner, storage, SPACES);
 	}

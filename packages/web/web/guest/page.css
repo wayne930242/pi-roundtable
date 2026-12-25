@@ -67,6 +67,10 @@
 	overflow-wrap: anywhere;
 	padding: 0 10px 8px;
 }
+.guest .sheet-head .icon-button {
+	min-width: 44px;
+	min-height: 44px;
+}
 .guest-identity {
 	display: grid;
 	gap: 2px;
@@ -151,15 +155,13 @@
 	color: light-dark(#1f1f1f, #e3e3e3);
 	border-color: light-dark(#747775, #8e918f);
 }
-.guest .space-part .guest-expired {
-	width: 100%;
-	padding: 12px;
-	gap: 10px;
+.space-doubt.guest-expired {
 	line-height: 1.6;
-	align-items: stretch;
-	flex-direction: column;
 }
-.guest .space-part .guest-expired b {
+:where(.space-doubt).guest-expired a {
+	width: 100%;
+}
+.space-doubt.guest-expired b {
 	display: block;
 }
 .guest-ended {

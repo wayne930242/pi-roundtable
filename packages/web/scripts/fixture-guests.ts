@@ -159,6 +159,17 @@ export async function guestFixture(port: number): Promise<never> {
 			if (file) return new Response(file);
 			if (state === 72 && request.method === "POST") secondAccount = true;
 			const changed = state === 72 && secondAccount;
+			if (state === 70 || (state === 71 && request.method === "POST"))
+				return Response.json(
+					{
+						code: "ended",
+						id: `guest:reader-${state}`,
+						ownerName,
+						locale: "zh-TW",
+						look: "vellum",
+					},
+					{ status: 401 },
+				);
 			if (path === "/api/me")
 				return Response.json({
 					id: changed ? "guest:other" : `guest:reader-${state}`,
@@ -173,8 +184,6 @@ export async function guestFixture(port: number): Promise<never> {
 			if (path === "/auth/logout") return Response.json({ signedOut: true });
 			if (changed && request.headers.get("x-space-guest") !== "guest:other")
 				return Response.json({ code: "signed_out" }, { status: 401 });
-			if (state === 70 || (state === 71 && request.method === "POST"))
-				return Response.json({ code: "ended" }, { status: 401 });
 			if (request.method === "POST" && state === 67)
 				return Response.json({ code: "expired" }, { status: 401 });
 			if (request.method === "POST" && state === 69)

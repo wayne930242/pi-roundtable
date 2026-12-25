@@ -43,8 +43,10 @@ export function Sheet(props: {
 	open: boolean;
 	title: string;
 	ariaLabel?: string;
-	/** A status heading with a visible close label, in addition to the dialog's accessible title. */
+	/** A rich heading, in addition to the dialog's accessible title. */
 	heading?: ReactNode;
+	/** Keep the usual close icon even with a rich heading. */
+	iconClose?: boolean;
 	/** History-backed sheets give up their own step before another tap can replace them. */
 	immediate?: boolean;
 	/**
@@ -69,6 +71,7 @@ export function Sheet(props: {
 		undefined,
 	);
 	const { open, holdsWords, onClose } = props;
+	const labelClose = props.heading && !props.iconClose;
 	const pane = usePane();
 	const restoreFocus = useRef(props.restoreFocus);
 	restoreFocus.current = props.restoreFocus;
@@ -237,12 +240,12 @@ export function Sheet(props: {
 					<h2 title={props.title}>{props.heading ?? props.title}</h2>
 					<button
 						type="button"
-						className={props.heading ? "sheet-close" : "icon-button"}
+						className={labelClose ? "sheet-close" : "icon-button"}
 						aria-label={t("Close")}
 						onClick={dismiss}
 					>
 						<Icon name="close" />
-						{props.heading ? t("Close") : null}
+						{labelClose ? t("Close") : null}
 					</button>
 				</div>
 			)}

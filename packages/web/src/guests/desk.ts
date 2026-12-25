@@ -21,7 +21,11 @@ export interface GuestDesk {
 		hash: string,
 		previous?: string,
 	): Promise<boolean>;
-	session(hash: string, consume: boolean): Promise<GuestSeat | GuestSignedOut>;
+	session(
+		hash: string,
+		consume: boolean,
+		named?: string | null,
+	): Promise<GuestSeat | GuestSignedOut>;
 	logout(seat: GuestSeat): Promise<void>;
 	serve(seat: GuestSeat, ask: GuestAsk, request: Request): Promise<Response>;
 }
