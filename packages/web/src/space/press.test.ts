@@ -208,6 +208,20 @@ describeDb("a button that starts a task", () => {
 		} finally {
 			if (isFixedEntry) directory.isFixedEntry = isFixedEntry;
 		}
+		// Nor one that the Builder is not told of, such as a helper; its name is not shown either.
+		const { agents } = directory;
+		directory.agents = () =>
+			agents
+				.call(directory)
+				.map((one) =>
+					one.name === "health" ? { ...one, parent: "guide" } : one,
+				);
+		try {
+			expect(await refused(other)).toMatchObject({ status: 409, code: "gone" });
+			expect((await host.view(other)).knights).toEqual({ health: null });
+		} finally {
+			directory.agents = agents;
+		}
 		// What was done before is told all the same.
 		expect(await host.press(space, body)).toEqual(first);
 		expect(await left()).toEqual(before);
