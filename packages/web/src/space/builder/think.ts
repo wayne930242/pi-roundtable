@@ -237,6 +237,7 @@ function planned(
 		show,
 		fresh,
 		drawing,
+		mark: crypto.randomUUID(),
 		drops,
 		also: {
 			...also,

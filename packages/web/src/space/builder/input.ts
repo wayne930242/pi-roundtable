@@ -1,3 +1,4 @@
+import { PLAN_STATES, type PlanSeen } from "../api-types.ts";
 import { read, requestId, versionOf } from "../input.ts";
 import { LIMITS } from "../limits.ts";
 import { badRequest, SpaceError } from "../refusal.ts";
@@ -7,12 +8,14 @@ import { badRequest, SpaceError } from "../refusal.ts";
 export interface AskAct {
 	requestId: string;
 	text: string;
+	/** The last plan on the page he spoke at. */
+	saw: (PlanSeen & { plan: string }) | undefined;
 }
 /** The Space it is about, before anything else of the request is judged; null for a new one. */
 export async function askInput(
 	request: Request,
 ): Promise<{ space: string | null; act(): AskAct }> {
-	const body = await read(request, "requestId", "space", "text");
+	const body = await read(request, "requestId", "space", "text", "saw");
 	const { space = null, text } = body;
 	if (space !== null && typeof space !== "string") throw badRequest();
 	return {
@@ -26,13 +29,43 @@ export async function askInput(
 			)
 				throw badRequest();
 			if ([...text].length > LIMITS.talk) throw new SpaceError("too_long");
-			return { requestId: requestId(body.requestId), text };
+			return {
+				requestId: requestId(body.requestId),
+				text,
+				saw: sawOf(body.saw),
+			};
 		},
 	};
 }
 
-export async function onceInput(request: Request): Promise<string> {
-	return requestId((await read(request, "requestId")).requestId);
+function sawOf(value: unknown): AskAct["saw"] {
+	if (value === undefined) return undefined;
+	if (typeof value !== "object" || value === null) throw badRequest();
+	const { plan, ...seen } = value as Record<string, unknown>;
+	return { plan: requestId(plan), ...seenOf(seen) };
+}
+function seenOf({ state, mark, ...more }: Record<string, unknown>): PlanSeen {
+	const known = PLAN_STATES.find((one) => one === state);
+	if (
+		!known ||
+		(mark !== undefined && typeof mark !== "string") ||
+		Object.keys(more).length
+	)
+		throw badRequest();
+	return { state: known, ...(mark !== undefined && { mark }) };
+}
+
+/** A press on a plan, and what of the plan it was pressed on. */
+export async function pressInput(
+	request: Request,
+): Promise<{ requestId: string; saw: PlanSeen }> {
+	const { requestId: id, ...seen } = await read(
+		request,
+		"requestId",
+		"state",
+		"mark",
+	);
+	return { requestId: requestId(id), saw: seenOf(seen) };
 }
 
 export interface VersionAct {

@@ -32,7 +32,7 @@ describeDb("a press on a plan that is not what he saw", () => {
 		(await host.model.next()).fail(new Error("away"));
 		return host.settled(turn.id, "failed");
 	};
-	const CHANGED = [409, "changed"];
+	const CHANGED: [number, "changed"] = [409, "changed"];
 
 	beforeAll(async () => {
 		host = await builderHost();

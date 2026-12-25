@@ -5,6 +5,7 @@ import type {
 	PlanDrawing,
 	PlanFault,
 	PlanLive,
+	PlanSeen,
 	PlanState,
 	PlanTurn,
 	TalkTurn,
@@ -47,6 +48,8 @@ export interface Planned {
 	show: Id;
 	fresh: Id[];
 	drawing: PlanDrawing;
+	/** Of this drawing alone: a press says which one it is about. */
+	mark: string;
 	drops: string[];
 	also: PlanTurn["also"];
 	/** Someone it is shared with can add an entry on the page of the drawing. */
@@ -92,6 +95,14 @@ export type Step = (typeof STEPS)[number];
 export const outdated = ({ base, cur }: Pick<TurnRow, "base" | "cur">) =>
 	base !== cur;
 
+/** Whether a plan still is what stood on the page. */
+export const isAs = (
+	{ state, body: { plan } }: TurnRow,
+	saw: PlanSeen,
+): boolean =>
+	state === saw.state &&
+	(state === "replaced" ? undefined : plan?.mark) === saw.mark;
+
 function mayOf(row: TurnRow): PlanTurn["may"] {
 	const { state, step, body } = row;
 	if (state === "open") return "build";
@@ -124,7 +135,10 @@ export function toldTurn(
 		...(plan && {
 			will: plan.will,
 			did: plan.did,
-			...(state !== "replaced" && { drawing: plan.drawing }),
+			...(state !== "replaced" && {
+				drawing: plan.drawing,
+				mark: plan.mark,
+			}),
 		}),
 		drops: plan?.drops ?? [],
 		also: { pages: [], added: [], kinds: [], here: [], ...plan?.also },
