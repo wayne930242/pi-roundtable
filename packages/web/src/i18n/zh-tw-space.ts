@@ -242,4 +242,35 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"{name} goes in steps of {step}.": "{name}要以 {step} 為一格。",
 	"Choose one for {name}.": "{name}請選一個。",
 	"{name} holds a character that cannot be kept.": "{name}裡有存不了的字元。",
+	// A custom part
+	"Open this in Chrome on a computer.": "請用電腦版 Chrome 開",
+	"This could not be checked.": "這一塊能不能在這裡打開，沒有檢查成功。",
+	"The page stood still when this Space was open last, so this part was not opened.":
+		"上次開這個空間的時候頁面停住了，所以這一塊先不打開。",
+	"Show this part": "打開這一塊",
+	"This part did not open.": "這一塊沒有打開。",
+	"This part took the cursor while you typed elsewhere and was closed.":
+		"你在別的地方打字的時候，這一塊把游標搶走了，所以關掉了。",
+	"This part was too slow and was closed.": "這一塊太慢，所以關掉了。",
+	"There is too much in this part to show it.":
+		"這一塊要看的東西太多，放不下。",
+	"This part did something it may not do and was closed.":
+		"這一塊做了不該做的事，所以關掉了。",
+	"Everything else works.": "其他的都可以用。",
+	"Open it again": "再打開",
+	"Something in this part went wrong.": "這一塊有地方出錯了。",
+	"Ask the Helper to look": "請小幫手看看",
+	"Something in “{title}” goes wrong at line {line} of its code. Please look into it.":
+		"「{title}」的程式第 {line} 行出錯了，幫我看看。",
+	"“{title}” went wrong. Please look into it.": "「{title}」出錯了，幫我看看。",
+	"“{title}” does not open. Please look into it.":
+		"「{title}」沒有打開，幫我看看。",
+	"Change this record?": "要改這一筆嗎？",
+	"{name} now": "{name}現在是",
+	"Changes to": "改成",
+	"Change it": "改",
+	"Leave it as it is": "先不要改",
+	"Changed: {text}": "改好了：{text}",
+	"{count} more characters": "還有 {count} 個字",
+	empty: "空的",
 };

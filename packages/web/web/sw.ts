@@ -58,8 +58,9 @@ const shell = new URL("index.html", base).href;
 const precached = new Set(__PRECACHE__.map((file) => new URL(file, base).href));
 // Not precached (see scripts/build-page.ts): cached the first time a round table opens.
 const LAZY = /\/chunk-table3d-[a-z0-9]+\.js$/;
-// The Spaces, which many hosts do not have: cached once a page of a host that has them asks.
-const LAZY_SPACE = /\/chunk-space-[a-z0-9]+\.js$/;
+// The Spaces, which many hosts do not have, and what a custom part in one needs: cached once a page
+// of a host that has them asks.
+const LAZY_SPACE = /\/chunk-(?:space|custompart)-[a-z0-9]+\.js$/;
 // The files pane's editor and the languages it highlights, cached the first time a file opens. The
 // code they share may be hoisted into a chunk the bundler names `index`; that one is kept out of the
 // precache by what it carries (build-page.ts) and left to the browser's own cache, as hashed files

@@ -6,7 +6,7 @@
 //   PORT                          the app (default 4180); PORT + 1 is the control port below
 //   LOOK                          the host's look, `modern` (default), `camelot` or `vellum`
 //   HOME_CHATS                   `1` opens the app on the chat list (`appearance.home: "chats"`)
-//   FIXTURE_TASKS                `1` makes it a task workspace: a coordinator, a second fixed entry, tasks in every section, schedules and a notebook whose knights suggest something for every plain paragraph; with FIXTURE_SPACES=1 also three Spaces (fixture-spaces.ts) and a scripted Builder (fixture-builder.ts)
+//   FIXTURE_TASKS                `1` makes it a task workspace: a coordinator, a second fixed entry, tasks in every section, schedules and a notebook whose knights suggest something for every plain paragraph; with FIXTURE_SPACES=1 also four Spaces (fixture-spaces.ts) and a scripted Builder (fixture-builder.ts)
 //   FIXTURE_NOTES                 how many more notes the notebook holds (default 0)
 //   LOCALE                       the presentation locale, for example `zh-TW` (default: none, English); with `zh-TW` the host's zone is Asia/Taipei
 //   FIXTURE_SKILLS               `registry` lists the host's real skill registry (the built-in skills, plus

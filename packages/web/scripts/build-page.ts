@@ -9,9 +9,10 @@ const HASHED = /-[a-z0-9]{6,}\.[a-z0-9]+$/;
 // cached by the worker then, so a fresh install does not download it. The 2D table and the module
 // that picks between the two are small and are precached. The files pane's editor (CodeMirror,
 // about 100 KB gzip) and its language wrappers are the same: fetched when a file first opens.
-// So are the Spaces, which many hosts do not have.
+// So are the Spaces, which many hosts do not have, and the side of the page of a custom part in one.
 // `web/sw.ts` keeps the same names in its `LAZY` pattern.
-const NOT_PRECACHED = /^chunk-(table3d|codeeditor|space|lang-[a-z]+)-/;
+const NOT_PRECACHED =
+	/^chunk-(table3d|codeeditor|space|custompart|lang-[a-z]+)-/;
 /**
  * Whatever carries the editor stays out of the precache whatever the bundler named it: a module
  * the editor and a language wrapper both import may be hoisted into a chunk with no name of its own.

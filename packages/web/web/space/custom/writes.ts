@@ -1,0 +1,124 @@
+import type { RecordAdd, SpaceRecord } from "../../../src/api-types.ts";
+import type {
+	FrameWrite,
+	WriteAnswer,
+} from "../../../src/space/frame/writes.ts";
+import type { Kind } from "../../../src/space/types.ts";
+import { translate as t } from "../../lib/messages.ts";
+import type { Wording } from "../custom-place.tsx";
+import type { OpenSpace } from "../open-space.ts";
+import type { Ask, Refused } from "../writes.ts";
+import { cutTo } from "./cut.ts";
+
+const TOLD = 80;
+
+/** What a custom part saves, as any form of the page would. */
+export class PartWrites {
+	/** An add whose answer is not known. */
+	#doubt: RecordAdd | undefined;
+	constructor(
+		private readonly space: OpenSpace,
+		private readonly wording: Wording,
+	) {}
+
+	readonly write = async (write: FrameWrite): Promise<WriteAnswer> => {
+		if (this.space.preview)
+			return { ok: false, say: t("This is a preview. Nothing is recorded.") };
+		return write.do === "add" ? this.#add(write) : this.#change(write);
+	};
+
+	async #add({
+		kind,
+		vals,
+	}: Extract<FrameWrite, { do: "add" }>): Promise<WriteAnswer> {
+		const known = this.#doubt;
+		// The part only learns that it went wrong, and he presses again: it is still the same record.
+		const isSame =
+			known?.kind === kind &&
+			JSON.stringify(known.vals) === JSON.stringify(vals);
+		const body = isSame
+			? known
+			: {
+					requestId: crypto.randomUUID(),
+					kind,
+					at: new Date().toISOString(),
+					vals,
+				};
+		const ask: Ask = {
+			method: "POST",
+			path: `spaces/${this.space.id}/records`,
+			body,
+		};
+		const outcome = await this.space.send(ask);
+		if (outcome.is === "lost") {
+			this.#doubt = body;
+			const say = t("Not sure whether it was saved.");
+			this.space.unsure(say, () => void this.#again(ask));
+			return { ok: false, say };
+		}
+		this.#doubt = undefined;
+		if (outcome.is === "saved") return { ok: true, saved: outcome.record };
+		return { ok: false, say: this.#refused(outcome, kind) };
+	}
+	async #again(ask: Ask): Promise<void> {
+		const outcome = await this.space.send(ask);
+		if (outcome.is === "lost") {
+			this.space.unsure(
+				t("Not sure whether it was saved."),
+				() => void this.#again(ask),
+			);
+			return;
+		}
+		if (this.#doubt?.requestId === ask.body.requestId) this.#doubt = undefined;
+		if (outcome.is === "saved") this.added(outcome.record);
+		else this.space.say(this.wording.refusalText(outcome));
+	}
+	async #change({
+		record,
+		version,
+		vals,
+	}: Extract<FrameWrite, { do: "change" }>): Promise<WriteAnswer> {
+		const { space } = this;
+		const ask = space.change({ id: record, version }, vals);
+		let outcome = await space.send(ask);
+		if (outcome.is === "saved")
+			space.done(t("Changed: {text}", { text: this.#text(outcome.record) }));
+		else if (outcome.is === "lost")
+			outcome = await space.settle(ask, t("It was saved after all."));
+		if (outcome.is === "saved") return { ok: true, saved: outcome.record };
+		return {
+			ok: false,
+			say:
+				outcome.is === "lost"
+					? t("Not sure whether it was saved.")
+					: this.wording.refusalText(outcome),
+		};
+	}
+
+	/** Tells what the server saved, whatever the part shows of it. */
+	readonly added = (record: SpaceRecord): void =>
+		this.space.added(
+			record,
+			t("Recorded {text}", { text: this.#text(record) }),
+		);
+	/** A record in full: its line, and the values that its line leaves out. */
+	#text({ kind: id, text, vals }: SpaceRecord): string {
+		const kind = this.space.kind(id);
+		const others = kind?.fields.flatMap((field) => {
+			const value = this.wording.toldValue(field, vals[field.id]);
+			return value && !inLine(kind, field.id)
+				? [`${field.name} ${cutTo(value, TOLD).text}`]
+				: [];
+		});
+		return [cutTo(text, TOLD).text, ...(others ?? [])].join(" · ");
+	}
+	#refused(outcome: Refused, id: string): string {
+		const { faultsOf, refusalText } = this.wording;
+		const kind = this.space.kind(id);
+		return [
+			refusalText(outcome),
+			...Object.values(kind ? faultsOf(kind, outcome.fields ?? {}) : {}),
+		].join(" ");
+	}
+}
+const inLine = ({ show }: Kind, field: string) => show.includes(`{${field}}`);

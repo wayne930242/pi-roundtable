@@ -98,7 +98,7 @@ export class SpacesBook {
 		const names = new Set(
 			this.device
 				.names("")
-				.filter((name) => /\/(words|changes)\/|\/talk$/.test(name)),
+				.filter((name) => /\/(words|changes|kept)\/|\/talk$/.test(name)),
 		);
 		// What the device had no room for stands on the page alone.
 		for (const space of this.#open.values())

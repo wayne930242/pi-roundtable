@@ -14,6 +14,7 @@ import { signal } from "../lib/signal.ts";
 import { toast } from "../lib/toast.ts";
 import { Correction } from "./correction.ts";
 import type { Device } from "./device.ts";
+import { KeptParts } from "./kept-parts.ts";
 import { type LeftWords, leftIn, leftOf, reachable } from "./left-words.ts";
 import { tell } from "./notice.ts";
 import { PageStore } from "./page-store.ts";
@@ -62,6 +63,7 @@ export class OpenSpace {
 	readonly store = new PageStore();
 	readonly ranges: Ranges;
 	readonly presses: Presses;
+	readonly kept: KeptParts;
 	/** Its owner looks at it as someone else: nothing he does is kept. */
 	readonly preview: boolean = false;
 	view: SpaceView | undefined;
@@ -108,6 +110,7 @@ export class OpenSpace {
 			},
 			login.server,
 		);
+		this.kept = new KeptParts(id, login.device);
 		const page = login.device.shared(`${id}/page`);
 		if (typeof page === "string") this.#page = page;
 		login.ended.addEventListener("abort", () => clearTimeout(this.#again));
@@ -300,6 +303,7 @@ export class OpenSpace {
 			...corrections.flatMap((one) =>
 				leftOf(one, reach, () => void one.askAgain()),
 			),
+			...this.kept.left(def),
 		];
 	}
 	async #askAgain(words: Words, beside?: Aside): Promise<void> {
@@ -327,6 +331,7 @@ export class OpenSpace {
 			...corrections.flatMap((one) =>
 				one.held ? `${this.id}/changes/${one.id}` : [],
 			),
+			...this.kept.held(),
 		];
 	}
 	/** Copies whose words another page of this login wrote on, saved or let go go the same way. */
@@ -338,6 +343,7 @@ export class OpenSpace {
 		const { words, corrections } = this.#kept();
 		for (const one of words) one.clear();
 		for (const one of corrections) one.clear();
+		this.kept.clear();
 		this.#emit();
 	}
 	/** Something of it changed that its parts do not hear of by themselves. */

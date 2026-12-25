@@ -5,16 +5,23 @@ import { reading, readingHost } from "../src/space/fixtures/defs/every-part.ts";
 import type { SpaceDef, SpaceSource } from "../src/space/types.ts";
 import {
 	sampleRecords,
+	seedCode,
 	seedRecords,
 	seedSources,
 	seedSpace,
 } from "../src/testing/space-seed.ts";
+import {
+	balcony,
+	balconyCode,
+	balconyName,
+	balconyRecords,
+} from "./fixture-balcony.ts";
 import { trip, tripName } from "./fixture-trip.ts";
 import { tripRecords } from "./fixture-trip-records.ts";
 
 // The Spaces of the fixture (FIXTURE_TASKS=1 FIXTURE_SPACES=1): the health example over two months
-// of invented records and numbers, one with every part there is and nothing in it, and a trip of
-// three days with tabs, folds, a dialog and filters in use.
+// of invented records and numbers, one with every part there is and nothing in it, a trip of three
+// days with tabs, folds, a dialog and filters in use, and a balcony with a custom part.
 
 const spacesOn = process.env.FIXTURE_SPACES === "1";
 const known = { ...healthHost.sources, ...readingHost.sources };
@@ -60,6 +67,14 @@ export async function seedSpaces(
 		cloth: "bark",
 	});
 	await seedRecords(sql, { ...whose, space: away }, tripRecords());
+	await seedCode(sql, whose, balconyCode);
+	const pots = await seedSpace(sql, {
+		...whose,
+		defs: [balcony],
+		name: balconyName,
+		cloth: "ink",
+	});
+	await seedRecords(sql, { ...whose, space: pots }, balconyRecords());
 	const space = await seedSpace(sql, {
 		...whose,
 		defs: [

@@ -5,6 +5,7 @@ import type {
 import { type ComponentType, type JSX, type ReactNode, useRef } from "react";
 import type { Id, PartProps, PartType } from "../../../src/space/types.ts";
 import { translate as t } from "../../lib/messages.ts";
+import { CustomPlace } from "../custom-place.tsx";
 import { ButtonPart } from "./button.tsx";
 import { ChartPart } from "./chart.tsx";
 import { EntryPart } from "./entry.tsx";
@@ -104,6 +105,7 @@ export const PARTS: ComponentRegistry = {
 	List: framed("List", ListPart),
 	Button: framed("Button", ButtonPart, true),
 	Schedule: framed("Schedule", SchedulePart, true),
+	Custom: framed("Custom", CustomPlace),
 	Stack: framed("Stack", StackPart),
 	Grid: framed("Grid", GridPart),
 	Section: framed("Section", SectionPart),
