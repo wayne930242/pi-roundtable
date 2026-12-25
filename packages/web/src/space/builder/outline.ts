@@ -3,7 +3,7 @@ import { cut, widthOf } from "./widths.ts";
 
 /**
  * What a custom part will roughly look like, as the Builder gives it: a few shapes, placed in
- * hundredths of the box from its upper left corner. It is data, and is drawn dashed.
+ * a square of 100 by 100 units from its upper left corner. It is data, and is drawn dashed.
  */
 export type Shape =
 	| { rect: [x: number, y: number, w: number, h: number] }
@@ -47,8 +47,10 @@ export function outlined(
 	w: number,
 	h: number,
 ): string {
-	const x = (n: number) => left + (n / 100) * w;
-	const y = (n: number) => top + (n / 100) * h;
+	const side = Math.min(w, h);
+	const unit = side / 100;
+	const x = (n: number) => left + (w - side) / 2 + n * unit;
+	const y = (n: number) => top + (h - side) / 2 + n * unit;
 	const labels: string[] = [];
 	const marks = shapes
 		.map((shape) => {
@@ -57,8 +59,8 @@ export function outlined(
 				return rect(
 					x(at),
 					y(down),
-					(Math.min(wide, 100 - at) / 100) * w,
-					(Math.min(high, 100 - down) / 100) * h,
+					Math.min(wide, 100 - at) * unit,
+					Math.min(high, 100 - down) * unit,
 					"rough",
 				);
 			}
@@ -69,14 +71,8 @@ export function outlined(
 			if ("circle" in shape) {
 				const [at, down, r] = shape.circle;
 				// Within the box, whatever was asked for.
-				const most = Math.min(at, 100 - at) * (w / 100);
-				const high = Math.min(down, 100 - down) * (h / 100);
-				return dot(
-					x(at),
-					y(down),
-					Math.min((r / 100) * w, most, high),
-					"rough",
-				);
+				const radius = Math.min(r, at, 100 - at, down, 100 - down);
+				return dot(x(at), y(down), radius * unit, "rough");
 			}
 			const [at, down] = shape.text;
 			// Paint labels last on the same ground as the box, even when the model
