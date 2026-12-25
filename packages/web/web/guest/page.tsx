@@ -10,10 +10,13 @@ import { clock } from "../lib/format.ts";
 import { translate as t } from "../lib/messages.ts";
 import { setTheme, useTheme } from "../lib/theme.ts";
 import { Cover } from "../space/cover.tsx";
+import { guestInitial } from "../space/guest-initial.ts";
 import { LeftStrip } from "../space/left-strip.tsx";
 import type { OpenSpace } from "../space/open-space.ts";
 import { PageBody } from "../space/page-body.tsx";
+import { EntrySignIn } from "../space/parts/entry.tsx";
 import { OpenSpaceContext, useFollow } from "../space/space-context.ts";
+import { SignInLink } from "./sign-in.tsx";
 import type { Visit } from "./visit.ts";
 
 export function GuestPage({ visit }: { visit: Visit }) {
@@ -100,6 +103,14 @@ function Room({ visit, me, space }: Props & { space: OpenSpace }) {
 	const name = me.ownerName;
 	const prefix = `space-${space.id}`;
 	const many = (visit.cards?.length ?? 0) > 1;
+	const inCard = visit.expired && page && entryKinds(page).length > 0;
+	const [continued, setContinued] = useState(visit.resumed);
+	useEffect(() => {
+		if (!continued) return;
+		visit.resumed = false;
+		const timer = setTimeout(() => setContinued(false), 4500);
+		return () => clearTimeout(timer);
+	}, [continued, visit]);
 	return (
 		<OpenSpaceContext.Provider value={space}>
 			<div className="space-room">
@@ -142,8 +153,15 @@ function Room({ visit, me, space }: Props & { space: OpenSpace }) {
 						onChange={(id) => space.turn(id)}
 					/>
 				) : null}
+				{continued && !visit.expired ? (
+					<p className="space-strip" role="status">
+						{t("Signed in. You can continue.")}
+					</p>
+				) : null}
 				{visit.expired ? (
-					<Expired visit={visit} />
+					inCard ? null : (
+						<Expired visit={visit} />
+					)
 				) : visit.away || away || state === "failed" ? (
 					<Retry visit={visit} time={readAt && clock(readAt, me.timeZone)} />
 				) : null}
@@ -157,7 +175,11 @@ function Room({ visit, me, space }: Props & { space: OpenSpace }) {
 							id={panelId(prefix, page.id)}
 							aria-labelledby={tabId(prefix, page.id)}
 						>
-							<PageBody space={space} def={view.def} page={page.id} />
+							<EntrySignIn.Provider
+								value={inCard ? <Expired visit={visit} /> : null}
+							>
+								<PageBody space={space} def={view.def} page={page.id} />
+							</EntrySignIn.Provider>
 						</div>
 					</>
 				) : null}
@@ -194,7 +216,7 @@ function Expired({ visit }: { visit: Visit }) {
 				</b>{" "}
 				{t("Your words stay on this device. Sign in to continue.")}
 			</p>
-			<a href="/login">{t("Sign in with Google")}</a>
+			<SignInLink />
 		</div>
 	);
 }
@@ -227,7 +249,7 @@ function Account({ me, visit }: Props) {
 				aria-label={title}
 				onClick={() => set("account")}
 			>
-				<span>{Array.from(me.name)[0]}</span>
+				<span>{guestInitial(me.name)}</span>
 			</button>
 			<Sheet
 				title={confirm ? t("An entry has not been saved") : me.name}

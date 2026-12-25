@@ -116,6 +116,24 @@
 	background: var(--surface);
 	color: var(--text);
 }
+.guest-expired a {
+	gap: 11px;
+	font-weight: 560;
+	background: light-dark(#fff, #131314);
+	color: light-dark(#1f1f1f, #e3e3e3);
+	border-color: light-dark(#747775, #8e918f);
+}
+.guest .space-part .guest-expired {
+	width: 100%;
+	padding: 12px;
+	gap: 10px;
+	line-height: 1.6;
+	align-items: stretch;
+	flex-direction: column;
+}
+.guest .space-part .guest-expired b {
+	display: block;
+}
 .guest-ended {
 	display: flex;
 	align-items: center;

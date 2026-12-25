@@ -27,6 +27,8 @@ export const ZH_TW_GUEST_PAGE = {
 	"Your sign-in expired.": "登入過期了。",
 	"Your words stay on this device. Sign in to continue.":
 		"字留在這台裝置上，登入以後接著記。",
+	"{entry}, {note}": "{entry}，{note}",
+	"Signed in. You can continue.": "登入好了，可以接著記",
 	"Sign in with Google": "使用 Google 帳號登入",
 	"{name} ended this invitation": "{name}結束了這次分享",
 	"You can no longer see the contents. Your entries are still there. Ask to be invited again to see them.":

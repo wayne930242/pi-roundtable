@@ -1,3 +1,5 @@
+import type { Kind } from "../../src/space/types.ts";
+import { translate as t } from "../lib/messages.ts";
 import {
 	keyOf,
 	keysOf,
@@ -39,11 +41,22 @@ export function remaining(
 	preview = false,
 ) {
 	const lines = new Set<string>();
-	const add = (typed: Typed, name?: string) => {
-		const text = Object.values(typed)
-			.filter((value) => value !== "")
-			.join(" / ");
-		if (text) lines.add(name ? `${name} ${text}` : text);
+	const add = (typed: Typed, kind?: Kind) => {
+		const used = new Set<string>();
+		const display = kind?.show.replace(/\{([^{}]+)\}/g, (_, field: string) => {
+			used.add(field);
+			return String(typed[field] ?? "");
+		});
+		const values = Object.entries(typed).flatMap(([field, value]) =>
+			value !== "" && !used.has(field) ? [String(value)] : [],
+		);
+		if (display && [...used].some((field) => typed[field] !== undefined))
+			values.unshift(display);
+		if (!values.length) return;
+		const text = values.reduce((entry, note) =>
+			t("{entry}, {note}", { entry, note }),
+		);
+		lines.add(kind ? `${kind.name} ${text}` : text);
 	};
 	for (const space of spaces) {
 		for (const key of space.held()) {
@@ -54,7 +67,7 @@ export function remaining(
 				...words.kinds().map((kind) => ({ kind, typed: words.typed(kind) })),
 				...words.beside,
 			]) {
-				add(typed, preview ? space.kind(kind)?.name : undefined);
+				add(typed, preview ? space.kind(kind) : undefined);
 			}
 		}
 		for (const text of space.kept.texts()) lines.add(text);

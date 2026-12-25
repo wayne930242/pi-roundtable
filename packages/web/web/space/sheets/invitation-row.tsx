@@ -1,15 +1,16 @@
 import type { GuestInvited } from "../../../src/space/share-types.ts";
-import { initialsOf } from "../../components/host-picture.tsx";
 import { Icon } from "../../components/icons.tsx";
 import { locale, translate as t } from "../../lib/messages.ts";
+import { guestInitial } from "../guest-initial.ts";
 
 export type Guest = GuestInvited["person"];
 export function dateOf(person: Guest, timeZone: string) {
-	return new Intl.DateTimeFormat(locale(), {
+	const formatted = new Intl.DateTimeFormat(locale(), {
 		month: "long",
 		day: "numeric",
 		timeZone,
 	}).format(new Date(person.guest.lapsesAt));
+	return formatted.replace(/(\d)(\u6708)(\d)/u, "$1 $2 $3");
 }
 export function InvitationRow({
 	person,
@@ -53,7 +54,7 @@ export function InvitationRow({
 	const label = (
 		<>
 			<span className="space-initial" aria-hidden="true">
-				{state === "active" ? initialsOf(name) : address[0]?.toUpperCase()}
+				{state === "active" ? guestInitial(name) : address[0]?.toUpperCase()}
 			</span>
 			<span>
 				<b>{name}</b>

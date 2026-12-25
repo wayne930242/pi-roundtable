@@ -11,7 +11,7 @@ async function setup(
 	options: { save?: Promise<void>; loseLogout?: boolean } = {},
 ) {
 	const { Visit } = await import("./visit.ts");
-	const server = spaceServer([{ more: { by: "Sam" } }]);
+	const server = spaceServer([{ more: { by: "Sam", schedules: {} } }]);
 	let account = "guest:a";
 	let status = "";
 	const urls: string[] = [];
@@ -153,6 +153,7 @@ test("an expired save is certainly not saved and resumes after signing back in",
 	words.write("bp", "sys", "124");
 	words.write("bp", "dia", "80");
 	words.write("bp", "note", "Before leaving");
+	expect(visit.preview()).toContain("124/80, Before leaving");
 	bar("expired");
 	await words.save("bp");
 	expect(visit.expired).toBeTrue();
