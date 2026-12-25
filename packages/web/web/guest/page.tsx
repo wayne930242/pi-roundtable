@@ -22,7 +22,8 @@ export function GuestPage({ visit }: { visit: Visit }) {
 	useEffect(() => {
 		if (left) location.replace("/");
 	}, [left]);
-	if (endedBy !== undefined) return <Ended name={endedBy} />;
+	if (endedBy !== undefined)
+		return <Ended name={endedBy} unsaved={visit.unsaved} />;
 	if (!me || visit.checking)
 		return visit.away ? <Retry visit={visit} /> : <main aria-busy="true" />;
 	// Only timeZone is read by the shared parts. Never fetch a console configuration.
@@ -304,7 +305,16 @@ function Account({ me, visit }: Props) {
 		</>
 	);
 }
-function Ended({ name }: { name: string }) {
+function Ended({ name, unsaved }: { name: string; unsaved: string }) {
+	const [copied, set] = useState<boolean>();
+	const copy = async () => {
+		try {
+			await navigator.clipboard.writeText(unsaved);
+			set(true);
+		} catch {
+			set(false);
+		}
+	};
 	return (
 		<main className="guest-ended">
 			<span className="space-cloth" aria-hidden="true">
@@ -318,6 +328,27 @@ function Ended({ name }: { name: string }) {
 						"You can no longer see the contents. Your entries are still there. Ask to be invited again to see them.",
 					)}
 				</p>
+				{unsaved ? (
+					<div className="guest-unsaved">
+						<p>
+							{t(
+								"These words were not saved. They will disappear when you leave this page.",
+							)}
+						</p>
+						<p>{unsaved}</p>
+						<button
+							type="button"
+							className="secondary"
+							onClick={() => void copy()}
+							aria-live="polite"
+						>
+							{copied ? t("Copied") : t("Copy")}
+						</button>
+						{copied === false ? (
+							<p role="alert">{t("Could not copy.")}</p>
+						) : null}
+					</div>
+				) : null}
 				<a href="/">{t("Back to sign-in")}</a>
 			</section>
 		</main>

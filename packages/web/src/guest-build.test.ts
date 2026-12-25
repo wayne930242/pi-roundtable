@@ -30,6 +30,22 @@ test("the published guest page ships alone, with only its own words and no owner
 			expect(name).toMatch(/^assets\/[\w.-]+\.(js|css)$/);
 		for (const [, path] of html.matchAll(/(?:src|href)="\/(assets\/[^"?]+)"/g))
 			expect(files).toContain(path ?? "");
+		const linked = [
+			...html.matchAll(/<link rel="stylesheet" href="\/([^"]+)"/g),
+		].map(([, name]) => name ?? "");
+		const styles = linked.map(text).join("\n");
+		for (const rule of [
+			".guest-ended",
+			"-webkit-font-smoothing",
+			".space-books",
+			".space-part-head",
+			".space-custom-kept",
+			"--text-base:",
+		])
+			expect(styles.includes(rule)).toBeTrue();
+		expect(linked.toSorted()).toEqual(
+			files.filter((file) => file.endsWith(".css")).sort(),
+		);
 		const custom = files.filter((file) =>
 			text(file).includes("no frame was shown to hold in this browser"),
 		);
@@ -45,7 +61,10 @@ test("the published guest page ships alone, with only its own words and no owner
 					0,
 				);
 		const js = bytes(".js");
-		const css = bytes(".css");
+		const css = linked.reduce(
+			(sum, file) => sum + gzipSync(text(file), { level: 9 }).length,
+			0,
+		);
 		console.info("Guest first load, gzip bytes:", { js, css });
 		expect(js).toBeGreaterThan(0);
 		expect(css).toBeGreaterThan(0);
@@ -54,7 +73,7 @@ test("the published guest page ships alone, with only its own words and no owner
 		const all = files.map(text).join("\n");
 		expect(
 			all.match(
-				/.{0,45}(?:rooms|approval|coordinator|\/talk|\/plans|\/press|\/shares|\.serviceWorker|WebSocket).{0,45}/gi,
+				/.{0,45}(?:rooms|approval|coordinator|a knight|the Helper|\/talk|\/plans|\/press|\/shares|\.serviceWorker|WebSocket).{0,45}/gi,
 			),
 		).toBeNull();
 		const allowed = new Set(Object.values(guestMessages));

@@ -117,13 +117,20 @@ export function guestListener({
 			response.headers.set("set-cookie", sessionCookie());
 		return response;
 	};
+	// A Response can share a Blob's immutable bytes, even while several tabs are still reading it.
+	const blobs = new Map<string, Blob>();
 	function asset(path: string) {
 		const file = assets.get(path === "/" ? "index.html" : path.slice(1));
 		if (!file)
 			return path === "/theme-init.js"
 				? (servePwa("theme-init.js", pwa) ?? missing())
 				: missing();
-		return new Response(new Uint8Array(file.body), {
+		let body = blobs.get(path);
+		if (!body) {
+			body = new Blob([file.body]);
+			blobs.set(path, body);
+		}
+		return new Response(body, {
 			headers: {
 				"content-type": file.type,
 				"cache-control": path.startsWith("/assets/")

@@ -2,6 +2,7 @@ import type { ValueFault } from "../../src/api-types.ts";
 import { LIMITS } from "../../src/space/limits.ts";
 import type { Field, Id, Kind } from "../../src/space/types.ts";
 import { translate as t } from "../lib/messages.ts";
+import { ownerCopy } from "./owner-copy.ts";
 import type { Refused } from "./writes.ts";
 
 /** What a refusal says to the person. The server's own words are English and for a developer. */
@@ -41,7 +42,7 @@ export function refusalText({ code }: Pick<Refused, "code">): string {
 		case "closed":
 			return t("The task it belongs to is over.");
 		case "passed":
-			return t("That time has passed. Ask a knight to set a new one.");
+			return ownerCopy?.passed() ?? t("That could not be saved.");
 		case "no_pause":
 			return t("This host cannot pause it. It still runs.");
 		case "bad_request":

@@ -7,7 +7,9 @@ afterAll(async () => {
 	await page.unmount();
 	await releaseDom();
 });
-async function setup() {
+async function setup(
+	options: { save?: Promise<void>; loseLogout?: boolean } = {},
+) {
 	const { Visit } = await import("./visit.ts");
 	const server = spaceServer([{ more: { by: "Sam" } }]);
 	let account = "guest:a";
@@ -34,7 +36,14 @@ async function setup() {
 			});
 		if (new Headers(init.headers).get("x-space-guest") !== account)
 			return Response.json({ code: "signed_out" }, { status: 401 });
-		if (path === "/auth/logout") return Response.json({ signedOut: true });
+		if (path === "/auth/logout") {
+			if (options.loseLogout) {
+				status = "signed_out";
+				throw new TypeError("Lost answer");
+			}
+			return Response.json({ signedOut: true });
+		}
+		if (init.method === "POST") await options.save;
 		const url = new URL(path, "https://example.test");
 		return (
 			(await server.answer(url.pathname.slice(1), url.searchParams, init)) ??
@@ -55,6 +64,53 @@ async function setup() {
 		},
 	};
 }
+test("a confirmed sign-out closes every late writer before an unanswered save settles", async () => {
+	localStorage.clear();
+	const save = Promise.withResolvers<void>();
+	const { visit } = await setup({ save: save.promise });
+	const space = visit.space;
+	if (!space) throw Error("No Space");
+	const words = space.words("entry");
+	words.write("bp", "sys", "124");
+	words.write("bp", "dia", "80");
+	words.write("bp", "note", "Not sent yet");
+	const saving = words.save("bp");
+	await Bun.sleep(0);
+	expect(visit.hasWords()).toBeTrue();
+	await visit.logout();
+	save.resolve();
+	await saving;
+	space.kept.keep("part/x", "late");
+	space.turn("trends");
+	expect(localStorage.length).toBe(0);
+	expect((await setup()).visit.hasWords()).toBeFalse();
+});
+test("a confirmed discard survives losing the logout answer", async () => {
+	localStorage.clear();
+	const { visit } = await setup({ loseLogout: true });
+	visit.space?.words("entry").write("bp", "note", "discard");
+	await expect(visit.logout()).rejects.toThrow("Lost answer");
+	await visit.refresh();
+	expect(visit.left).toBeTrue();
+	expect(localStorage.length).toBe(0);
+});
+test("ending erases every local key, leaving only the unsaved text to copy on the open page", async () => {
+	localStorage.clear();
+	const { visit, bar } = await setup();
+	visit.space?.words("entry").write("bp", "note", "entry draft");
+	visit.space?.kept.keep("part/x", "custom draft");
+	visit.space?.turn("trends");
+	bar("ended");
+	await visit.refresh();
+	expect(localStorage.length).toBe(0);
+	const { GuestPage } = await import("./page.tsx");
+	const { createElement } = await import("react");
+	await page.render(createElement(GuestPage, { visit }));
+	expect(page.container.textContent).toContain("entry draft");
+	expect(page.container.textContent).toContain("custom draft");
+	expect(page.container.querySelector("button")?.textContent).toContain("Copy");
+	await page.render(null);
+});
 test("the first opening asks in stages; three frames never crowd out a reader", async () => {
 	const { urls, peak, visit } = await setup();
 	expect(urls).toEqual([

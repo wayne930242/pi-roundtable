@@ -3,7 +3,7 @@ import { silentLogger } from "pi-roundtable/testing";
 import { guestListener } from "./guests/door.ts";
 import { GUEST_COOKIE, newToken } from "./guests/sessions.ts";
 
-function fixture(hold?: Promise<void>) {
+function fixture(hold?: Promise<void>, bytes = new Uint8Array([1])) {
 	const hostname = "shared.example.test";
 	const origin = `https://${hostname}`;
 	const calls: string[] = [];
@@ -18,10 +18,7 @@ function fixture(hold?: Promise<void>) {
 		},
 		key: Buffer.alloc(32),
 		assets: new Map([
-			[
-				"assets/page.js",
-				{ body: new Uint8Array([1]), type: "text/javascript" },
-			],
+			["assets/page.js", { body: bytes, type: "text/javascript" }],
 		]),
 		logger: silentLogger(),
 		presentation: { timeZone: "UTC", locale: "zh-TW", look: "modern" },
@@ -71,6 +68,16 @@ function fixture(hold?: Promise<void>) {
 		);
 	return { call, calls };
 }
+
+test("the listener snapshots each asset once and reuses it even with unread responses", async () => {
+	const bytes = new Uint8Array([65]);
+	const { call } = fixture(undefined, bytes);
+	const first = await call("/assets/page.js");
+	bytes[0] = 66;
+	const second = await call("/assets/page.js");
+	expect(await first.text()).toBe("A");
+	expect(await second.text()).toBe("A");
+});
 
 for (const id of ["guest:one", undefined])
 	test(`a stale tab (${id ?? "unmarked"}) cannot send a draft or sign out as the next guest`, async () => {

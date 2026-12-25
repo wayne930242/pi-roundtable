@@ -1,7 +1,7 @@
 import type { RecordAdd, SpaceRecord } from "../../src/api-types.ts";
 import type { Id } from "../../src/space/types.ts";
 import { signal } from "../lib/signal.ts";
-import { KeptWords, type SentWords } from "./device.ts";
+import { type Device, KeptWords, SentWords } from "./device.ts";
 import type { OpenSpace } from "./open-space.ts";
 import { beyond, readTyped, sameWords, type Typed, wordsOf } from "./typed.ts";
 import {
@@ -100,6 +100,16 @@ function without({ kind, vals }: RecordAdd, kept: Kept): Kept {
 }
 
 const asText = (kind: Id, typed: Typed) => `${kind} ${wordsOf(typed)}`;
+
+/** Unopened forms and copies another tab wrote after this one last read the form. */
+export function unreadDrafts(device: Device, name: string): Typed[] {
+	const copies = device.read(name, true) as Kept[];
+	const { typed = {}, beside = [] } = unsaved(
+		join(copies),
+		new SentWords(device.sent()),
+	);
+	return [...Object.values(typed), ...beside.map((one) => one.typed)];
+}
 /** What stands here without the entries that another page saved. */
 function unsaved(kept: Kept, sent: SentWords): Kept {
 	const { typed = {}, doubt, beside = [], ...more } = kept;

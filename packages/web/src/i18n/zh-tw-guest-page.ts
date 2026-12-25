@@ -4,6 +4,8 @@ export const GUEST_ONLY = {
 	"Shared by {name}. You can add an entry.": "{name}分享給你，可以記一筆",
 };
 export const ZH_TW_GUEST_PAGE = {
+	"These words were not saved. They will disappear when you leave this page.":
+		"這些字還沒記下來，離開這頁就沒有了。",
 	"{name} shared with you": "{name}分享給你的",
 	"{name}’s Spaces": "{name}的空間",
 	"No Spaces are shared with you right now": "現在沒有分享給你的空間",

@@ -47,6 +47,10 @@ const guest: Bun.BunPlugin = {
 				contents: `export const PARTS=${JSON.stringify(parts)},SERIES_FIELD=${JSON.stringify(SERIES_FIELD)}, RESERVED_IDS=new Set(${JSON.stringify([...RESERVED_IDS])}), ROW_KEYS=${JSON.stringify(ROW_KEYS)};`,
 			};
 		});
+		build.onLoad({ filter: /\/space\/owner-copy\.ts$/ }, () => ({
+			loader: "js",
+			contents: "export const ownerCopy=undefined;",
+		}));
 		build.onResolve({ filter: /\/page-kit\.ts$/ }, () => ({
 			path: join(root, "kit.tsx"),
 		}));
@@ -79,22 +83,20 @@ export async function buildGuest(outdir: string) {
 		},
 		plugins: [guest],
 	});
-	const find = (type: string) => {
-		const file = result.outputs.find(
-			(one) => one.path.endsWith(type) && /\/(?:main|page)-/.test(one.path),
-		);
-		if (!file)
-			throw new Error(
-				`Missing guest ${type}: ${result.outputs.map((one) => one.path).join(", ")}`,
-			);
-		return relative(outdir, file.path);
-	};
+	// A JS chunk may emit CSS too. Its order relative to the explicit entry is not stable.
+	const paths = result.outputs.map((file) => relative(outdir, file.path));
+	const script = paths.find((path) => /^assets\/main-[\w-]+\.js$/.test(path));
+	const styles = paths
+		.filter((path) => path.endsWith(".css"))
+		.map((path) => `<link rel="stylesheet" href="/${path}">`)
+		.join("");
+	if (!script || !styles) throw new Error("Missing guest script or stylesheet");
 	const page = join(outdir, "index.html"),
 		theme = join(outdir, "theme-init.js");
 	writeFileSync(theme, THEME_INIT_SCRIPT);
 	writeFileSync(
 		page,
-		`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Spaces</title><link rel="icon" href="/icons/192.png"><script src="/theme-init.js"></script><link rel="stylesheet" href="/${find(".css")}"><script type="module" src="/${find(".js")}"></script></head><body><div id="guest"></div></body></html>`,
+		`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Spaces</title><link rel="icon" href="/icons/192.png"><script src="/theme-init.js"></script>${styles}<script type="module" src="/${script}"></script></head><body><div id="guest"></div></body></html>`,
 	);
 	return [page, theme, ...result.outputs.map((output) => output.path)];
 }
