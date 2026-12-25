@@ -73,6 +73,7 @@ async function runCases(
 		maxBytes: 8 * 1024 * 1024,
 	});
 	const report = JSON.parse(new TextDecoder().decode(bytes)) as ProbeReport;
+	for (const line of report.progress) console.log(line);
 	const { product, cost, results } = report;
 	const each = Object.values(results).map((one) => one.ms);
 	// The measured cost of a run is what its limits are set from.
@@ -346,14 +347,22 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 		expect(endsOf(report, "hangs")).toEqual([["hangs", "stuck"]]);
 	}, 120_000);
 
+	// All fourteen together took 68 s of a sealed run's 90 s on CI. Keep each set of
+	// controls with its guarded case, but give the two groups separate browsers.
+	const pin = (one: ProbeCase) => one.name.startsWith("pin");
+	let trials: Promise<ProbeReport> | undefined;
+	const tried = () => {
+		trials ??= runCases([...trialCases(), ...hostileCases().filter(pin)]);
+		return trials;
+	};
 	let attacks: Promise<ProbeReport> | undefined;
-	const attacked = async () => {
-		attacks ??= runCases([...trialCases(), ...hostileCases()]);
+	const attacked = () => {
+		attacks ??= runCases(hostileCases().filter((one) => !pin(one)));
 		return attacks;
 	};
 
 	test("gives a part nothing before this browser has shown that it holds a frame", async () => {
-		const report = await attacked();
+		const report = await tried();
 		/** Whether the login came along, for each frame that arrived. */
 		const cameTo = (name: string) =>
 			caseOf(report, name)
@@ -390,7 +399,7 @@ describe.skipIf(!enabled)("the frame of a custom part", () => {
 	}, 120_000);
 
 	test("a word typed beside the part saves nothing, and the part that took the keys is over", async () => {
-		const report = await attacked();
+		const report = await tried();
 		for (const [name, ends] of [
 			["pin", [["part", "moved"]]],
 			["pin-unnoticed", [["part", "focus"]]],
