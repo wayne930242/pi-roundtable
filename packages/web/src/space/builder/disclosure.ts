@@ -99,24 +99,48 @@ function measure(q: Query, say: Say): string {
 	}
 }
 
+/** Two fields can share one heading only when every qualification applies to both. */
+function sameReading(a: Query, b: Query): boolean {
+	return (
+		a.pick === b.pick &&
+		a.days === b.days &&
+		limit(a) === limit(b) &&
+		same(filters(a), filters(b))
+	);
+}
+
 /** This describes the range, never decides whether to disclose it. */
-function span(q: Query, prior: Sent[], say: Say): string {
+function span(q: Query, prior: Sent[], now: Sent[], say: Say): string {
 	// An undated count must not hide a date restriction lifted from the rows.
 	const rows = prior.filter(({ query }) => query.pick === "rows");
 	const comparable = q.pick === "rows" && rows.length ? rows : prior;
-	if (
+	const more =
 		q.pick === "rows" &&
 		comparable.some(
 			({ query: old }) =>
 				old.days === q.days &&
 				same(filters(old), filters(q)) &&
 				(old.pick !== "rows" || limit(old) < limit(q)),
-		)
-	)
-		return say("more records");
-	if (q.days) return fill(say("up to {count} days back"), { count: q.days });
-	if (comparable.some(({ query }) => query.days)) return say("all dates");
-	return "";
+		);
+	const others = now.filter(
+		({ query }) => query.from === q.from && !sameReading(query, q),
+	);
+	if (more && q.days && !others.length) return say("more records");
+	const dates = q.days
+		? fill(say("up to {count} days back"), { count: q.days })
+		: say("all dates");
+	const caps =
+		q.pick === "rows" &&
+		others.some(
+			({ query }) => query.pick === "rows" && limit(query) !== limit(q),
+		);
+	return [
+		dates,
+		more && say("more records"),
+		caps && fill(say("up to {count} records"), { count: limit(q) }),
+	]
+		.filter(Boolean)
+		.join(" · ");
 }
 
 /** Compare the union of what reaches the reader, not pairs of queries or parts. */
@@ -145,7 +169,7 @@ export function readings(
 		);
 		return [...new Set(kinds)].map(name);
 	}
-	const lines = new Map<Id, { ids: Id[]; details: Set<string> }>();
+	const lines: { query: Query; ids: Id[]; details: Set<string> }[] = [];
 	for (const { query: q, facts } of now) {
 		const prior = before.filter((a) => a.query.from === q.from);
 		const covering = prior.filter(({ query: a }) => {
@@ -170,11 +194,19 @@ export function readings(
 				),
 		);
 		if (!added.length) continue;
-		const group = lines.get(q.from) ?? { ids: [], details: new Set<string>() };
+		let group = lines.find(
+			({ query }) =>
+				query.from === q.from && (mode !== "shared" || sameReading(query, q)),
+		);
+		if (!group) {
+			group = { query: q, ids: [], details: new Set() };
+			lines.push(group);
+		}
 		group.ids.push(...added.flatMap(([, ids]) => ids));
 		const parts =
 			mode !== "shared" && q.pick === "last" ? [] : [measure(q, say)];
-		if (mode === "shared" && !covering.length) parts.push(span(q, prior, say));
+		if (mode === "shared")
+			parts.push(span(q, covering.length ? [] : prior, now, say));
 		const by = (one: Query) => {
 			const filters = [...(one.all ?? []), ...(one.any ?? [])].map((c) => c.f);
 			const other = one.onDays;
@@ -226,9 +258,9 @@ export function readings(
 		}
 		const detail = parts.filter(Boolean).join(" · ");
 		if (detail) group.details.add(detail);
-		lines.set(q.from, group);
 	}
-	return [...lines].map(([from, group]) => {
+	return lines.map((group) => {
+		const { from } = group.query;
 		const record = name(from);
 		const labels = fields(
 			from,

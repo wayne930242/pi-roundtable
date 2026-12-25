@@ -143,6 +143,7 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"{now} instead of {before}": "{now}，不再讀{before}",
 	"more records": "更多紀錄",
 	"up to {count} days back": "往前看 {count} 天",
+	"up to {count} records": "最多 {count} 筆",
 	"all dates": "不限日期",
 	"filtered by {fields}": "依{fields}篩選",
 	"previous filter: {fields}": "原本依{fields}篩選",
