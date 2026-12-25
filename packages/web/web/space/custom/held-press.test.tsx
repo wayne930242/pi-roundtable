@@ -108,21 +108,21 @@ test("the window moving for three seconds does not spend the height budget", asy
 	}
 });
 
-test("pauses of 510 ms spend the same three seconds of holds, then freeze for this visit", async () => {
+test("pauses of 510 ms leave 500 ms for a final move and freeze heights for this visit", async () => {
 	await start();
 	let at = performance.now();
 	const clock = spyOn(performance, "now").mockImplementation(() => at);
 	try {
-		for (let i = 0; i < 6; i++) {
+		for (let i = 0; i < 5; i++) {
 			await resize(200 + i);
 			expect(f.height()).toContain(`${200 + i}px`);
 			at += 510;
 		}
 		await resize(310);
-		expect(f.height()).toContain("205px");
+		expect(f.height()).toContain("204px");
 		at += 12000;
 		await resize(400);
-		expect(f.height()).toContain("205px");
+		expect(f.height()).toContain("204px");
 	} finally {
 		clock.mockRestore();
 	}

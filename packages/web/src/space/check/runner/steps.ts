@@ -54,7 +54,12 @@ export async function runSteps(
 		await sleep(100);
 		await findings.take(tab);
 	}
-	if (unnamed) await fail("a control has no name");
+	if (unnamed)
+		await findings.add(tab, {
+			check: "no_name",
+			part: part.el,
+			said: "a control has no name",
+		});
 	const more = (await tab.ask("acts")).slice(seen);
 	if (more.length)
 		await findings.add(tab, {

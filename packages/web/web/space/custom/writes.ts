@@ -158,10 +158,15 @@ const inLine = ({ show }: Kind, field: string) => show.includes(`{${field}}`);
 // where the recommended emoji list has no single glyph for that combination.
 const joined =
 	/\p{Extended_Pictographic}\ufe0f?\p{Emoji_Modifier}?(?:\u200d\p{Extended_Pictographic}\ufe0f?\p{Emoji_Modifier}?)+/gu;
+// Join controls have a spelling function between joining letters or after a virama.
+// Check their original neighbours before removing emoji, spaces or line breaks.
+const scriptJoin =
+	/(?:(?<=[\p{Letter}&&[\p{scx=Arabic}\p{scx=Syriac}\p{scx=Mongolian}]]\p{Mark}*)[\u200c\u200d](?=[\p{Letter}&&[\p{scx=Arabic}\p{scx=Syriac}\p{scx=Mongolian}]])|(?<=\p{Letter}\p{Mark}*[\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d4d\u0dca\u0f84\u1039\u17d2])[\u200c\u200d](?=\p{Letter}))/gv;
 const invisible = (text: string) =>
 	!text.isWellFormed() ||
 	/[\u2800\p{Cc}\p{Cf}\p{Cn}\p{Default_Ignorable_Code_Point}]/u.test(
 		text
+			.replace(scriptJoin, "")
 			.replace(joined, "")
 			.replace(
 				/\p{RGI_Emoji}|\p{Unified_Ideograph}[\u{e0100}-\u{e01ef}]|\p{Emoji}\ufe0e|[\r\n\t]/gv,

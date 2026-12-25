@@ -104,7 +104,7 @@ export function PartFrame(props: FrameOf) {
 				if (
 					px === latest.current.height ||
 					!box.current ||
-					!partMoved(box.current, true)
+					!partMoved(box.current, "height")
 				)
 					return;
 				latest.current.onHeight(px);
@@ -113,7 +113,7 @@ export function PartFrame(props: FrameOf) {
 			onError: (_said, line) => {
 				if (fault) return;
 				fault = true;
-				if (box.current) partMoved(box.current);
+				if (box.current) partMoved(box.current, "end");
 				latest.current.onFault(line);
 			},
 			onEscape() {
