@@ -1,3 +1,8 @@
+export const GUEST_ONLY = {
+	"You added {count} entries here today. You can go on tomorrow.":
+		"今天在這裡記滿 {count} 筆了。字先留著，明天再記。",
+	"Shared by {name}. You can add an entry.": "{name}分享給你，可以記一筆",
+};
 export const ZH_TW_GUEST_PAGE = {
 	"{name} shared with you": "{name}分享給你的",
 	"{name}’s Spaces": "{name}的空間",

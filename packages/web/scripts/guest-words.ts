@@ -1,5 +1,5 @@
 import { ZH_TW } from "../src/i18n/zh-tw.ts";
-import { ZH_TW_GUEST_PAGE } from "../src/i18n/zh-tw-guest-page.ts";
+import { GUEST_ONLY, ZH_TW_GUEST_PAGE } from "../src/i18n/zh-tw-guest-page.ts";
 
 // Only the words of parts and controls shared with the console travel with this page.
 const shared = [
@@ -149,6 +149,5 @@ const shared = [
 export const guestMessages = {
 	...ZH_TW_GUEST_PAGE,
 	...Object.fromEntries(shared.map((key) => [key, ZH_TW[key]])),
-	"You added {count} entries here today. You can go on tomorrow.":
-		"今天在這裡記滿 {count} 筆了。字先留著，明天再記。",
+	...GUEST_ONLY,
 };
