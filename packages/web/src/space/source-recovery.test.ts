@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { describeDb, silentLogger } from "pi-roundtable/testing";
 import { until } from "../testing/app-fixture.ts";
 import {
@@ -29,12 +29,26 @@ test("unbounded queries need their full history unless they ask for the last few
 	const days = (q: Omit<Query, "from">) =>
 		shownDays([{ from: ref, ...q }], "watch");
 	expect(days({ pick: "rows" })).toBe(366);
-	expect(days({ pick: "rows", order: "old", limit: 4 })).toBe(366);
+	expect(days({ pick: "rows", order: "old", limit: 4 })).toBe(14);
 	expect(days({ pick: "sum", of: "value" })).toBe(366);
 	expect(days({ pick: "last" })).toBe(14);
 	expect(days({ pick: "rows", limit: 6 })).toBe(14);
 	expect(days({ pick: "rows", order: "new", limit: 33 })).toBe(33);
 	expect(days({ pick: "rows", limit: 900 })).toBe(366);
+});
+
+test("an unbounded filtered query can match only an older day", () => {
+	const all = [{ f: "value", op: "lt" as const, v: 300 }];
+	for (const condition of [
+		{ all },
+		{ any: all },
+		{ onDays: { from: ref, all } },
+	]) {
+		const last: Query = { from: ref, pick: "last", ...condition };
+		expect(shownDays([last], "watch")).toBe(366);
+		expect(shownDays([{ ...last, pick: "rows", limit: 3 }], "watch")).toBe(366);
+		expect(shownDays([{ ...last, days: 7 }], "watch")).toBe(7);
+	}
 });
 
 describeDb("the next visit to a daily source", () => {
@@ -127,6 +141,12 @@ describeDb("the next visit to a daily source", () => {
 			await sql`UPDATE web_space_series SET at = at - make_interval(mins => ${minutes}) WHERE team_id=${team}`;
 		};
 		return {
+			get sources() {
+				return sources;
+			},
+			get told() {
+				return told;
+			},
 			team,
 			space,
 			mine,
@@ -216,6 +236,53 @@ describeDb("the next visit to a daily source", () => {
 		await f.idle();
 		expect(f.calls).toHaveLength(3);
 		expect(f.calls[2]?.to).toBe(f.today);
+	});
+
+	test("stop waits for a queued refresh handed off while its batch finishes", async () => {
+		const f = await fixture();
+		await f.open();
+		await f.idle();
+		const batch = Promise.withResolvers<Awaited<ReturnType<Read>>>();
+		f.answer(() => batch.promise);
+		await f.step();
+		await until(async () => f.calls[1]);
+		await f.press();
+		const taken = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const take = f.sources.lease.bind(f.sources);
+		const spy = spyOn(f.sources, "lease").mockImplementation(
+			async (...args) => {
+				const lease = await take(...args);
+				taken.resolve();
+				await release.promise;
+				return lease;
+			},
+		);
+		try {
+			batch.resolve({});
+			await taken.promise;
+			const stopping = f.sources.stop();
+			release.resolve();
+			await stopping;
+			expect(f.told).toBe(3);
+			expect(f.calls).toHaveLength(2);
+			expect((await f.copies()).watch?.busy).toBeUndefined();
+		} finally {
+			release.resolve();
+			spy.mockRestore();
+		}
+	});
+
+	test("untried history comes before a skipped day due again", async () => {
+		const f = await fixture();
+		await f.open();
+		await f.idle();
+		await host.sql`UPDATE web_space_sources SET skipped=${JSON.stringify({ [f.day(3)]: 0 })}::text::jsonb WHERE team_id=${f.team}`;
+		await f.step();
+		await f.idle();
+		expect(f.calls[1]).toMatchObject({ to: f.day(4), from: f.day(10) });
+		await f.drain();
+		expect(f.calls.at(-1)).toMatchObject({ to: f.day(3), from: f.day(3) });
 	});
 
 	test("an isolated refusal twice is not a read and does not strand earlier dates", async () => {
