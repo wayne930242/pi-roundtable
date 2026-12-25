@@ -6,6 +6,7 @@ import { teamOf } from "../../pocket/access.ts";
 import { errorKind } from "../../pocket/error-kind.ts";
 import type { SpaceAccess } from "../access.ts";
 import type { BuildStep, PlanFault } from "../api-types.ts";
+import { cleanChecks } from "../check/sweep.ts";
 import type { Definitions } from "../definitions.ts";
 import { SpaceStore } from "../store.ts";
 import type { SpaceSync } from "../sync.ts";
@@ -62,6 +63,7 @@ export class BuilderRuns {
 	readonly #runs = new Map<string, Run>();
 	#sweeper: ReturnType<typeof setInterval> | undefined;
 	#sweeping: Promise<void> | undefined;
+	#stopCleaning: (() => Promise<void>) | undefined;
 	#stopped = false;
 	constructor(private readonly host: BuilderHost) {}
 
@@ -71,6 +73,12 @@ export class BuilderRuns {
 
 	/** Takes up what an earlier process left, and from then on what another one leaves. */
 	start(): void {
+		this.#stopCleaning = cleanChecks((error) =>
+			this.host.app.logger.warn(
+				errorKind(error),
+				"could not remove a stale check folder",
+			),
+		);
 		const sweep = () => {
 			this.#sweeping ??= this.#takeUp()
 				.catch((error: unknown) => {
@@ -91,6 +99,7 @@ export class BuilderRuns {
 	async stop(): Promise<void> {
 		this.#stopped = true;
 		clearInterval(this.#sweeper);
+		await this.#stopCleaning?.();
 		await this.#sweeping;
 		const runs = [...this.#runs.values()];
 		for (const { stop } of runs) stop.abort(new RowGone("the host stops"));

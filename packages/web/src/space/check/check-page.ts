@@ -1,10 +1,11 @@
 import { copyFile, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SpaceChecker } from "../../options-types.ts";
 import { PAGE_HEADERS, SECURITY_HEADERS } from "../../page-headers.ts";
+import { BUILDER } from "../builder/limits.ts";
 import { type FrameCode, frameDocument } from "../frame/document.ts";
 import { readAnswer } from "./report.ts";
+import { CHECK_PREFIX } from "./sweep.ts";
 import type {
 	CheckAnswer,
 	CheckJob,
@@ -97,7 +98,7 @@ async function attempt(
 		headers: { ...SECURITY_HEADERS, ...PAGE_HEADERS },
 		budgetMs: BUDGET_MS,
 	};
-	const dir = await mkdtemp(join(tmpdir(), "space-check-"));
+	const dir = await mkdtemp(join(BUILDER.checkRoot(), CHECK_PREFIX));
 	try {
 		for (const name of await readdir(built))
 			await copyFile(join(built, name), join(dir, name));
