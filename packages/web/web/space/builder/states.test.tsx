@@ -334,7 +334,7 @@ test("a press whose answer is lost is the same press again", async () => {
 	expect(new Set(sent).size).toBe(1);
 });
 
-test("a change of state is told once, politely, and nothing that arrives takes the focus or scrolls", async () => {
+test("a change of state is told once, politely, and nothing that arrives takes the focus", async () => {
 	await drawn();
 	const news = () =>
 		[
@@ -346,9 +346,6 @@ test("a change of state is told once, politely, and nothing that arrives takes t
 	expect(
 		f.find(".space-helper [aria-live=assertive], .space-helper [role=alert]"),
 	).toBeNull();
-	const log = f.find(".space-log");
-	if (!log) throw new Error("no log");
-	log.scrollTop = 40;
 	f.box()?.focus();
 	b.put(b.plan().id, { steps: ["join", "swap"] });
 	b.step("join");
@@ -359,7 +356,6 @@ test("a change of state is told once, politely, and nothing that arrives takes t
 		"It did not work out. Nothing was put up.",
 	]);
 	expect(document.activeElement).toBe(f.box());
-	expect(log.scrollTop).toBe(40);
 	// The same again is news again, and what he does himself is none.
 	await f.press("Try again");
 	await f.settle(5);

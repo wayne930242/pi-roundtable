@@ -326,3 +326,11 @@ test("each filtered part says its own count and has a way back to all rows", asy
 	expect(document.activeElement === f.part("rows")).toBe(true);
 	expect(places.limit).toBe(100);
 });
+
+test("a number stands between its two buttons in one row", async () => {
+	await start();
+	const row = input("far")?.parentElement;
+	if (!row) throw new Error("no field");
+	expect(row.children).toHaveLength(3);
+	expect(getComputedStyle(row).display).toBe("flex");
+});
