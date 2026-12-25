@@ -47,6 +47,10 @@ const guest: Bun.BunPlugin = {
 				contents: `export const PARTS=${JSON.stringify(parts)},SERIES_FIELD=${JSON.stringify(SERIES_FIELD)}, RESERVED_IDS=new Set(${JSON.stringify([...RESERVED_IDS])}), ROW_KEYS=${JSON.stringify(ROW_KEYS)};`,
 			};
 		});
+		build.onLoad({ filter: /\/space\/owner-copy\.ts$/ }, () => ({
+			loader: "js",
+			contents: "export const ownerCopy=undefined;",
+		}));
 		build.onResolve({ filter: /\/page-kit\.ts$/ }, () => ({
 			path: join(root, "kit.tsx"),
 		}));
