@@ -83,6 +83,9 @@ jobs:
           [[ "$(uname -s)" == Linux ]]
           [[ "$(id -u)" != 0 ]]
           bun test src/space/frame/frame.docker.test.ts
+          bun test src/space/custom-page.docker.test.ts
+          bun test src/space/check/check.docker.test.ts
+          bun test src/space/builder/build-code.docker.test.ts
       - name: Pack every workspace and require its manual first npm publication
         run: bun scripts/preflight-release.ts "$GITHUB_REF_NAME"
       - name: Scan all packages for private content

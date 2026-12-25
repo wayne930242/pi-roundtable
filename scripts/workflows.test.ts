@@ -74,9 +74,13 @@ test("CI and the publication gate run every Docker integration on native Linux a
 		expect(text, name).toContain(
 			"bun test src/runner-server/docker.integration.test.ts",
 		);
-		expect(text, name).toContain(
-			"bun test src/space/frame/frame.docker.test.ts",
-		);
+		for (const file of [
+			"frame/frame",
+			"custom-page",
+			"check/check",
+			"builder/build-code",
+		])
+			expect(text, name).toContain(`bun test src/space/${file}.docker.test.ts`);
 		expect(text.match(/\[\[ "\$\(id -u\)" != 0 \]\]/g)?.length, name).toBe(4);
 	}
 });
