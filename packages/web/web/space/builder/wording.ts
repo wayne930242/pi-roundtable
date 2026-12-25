@@ -35,6 +35,7 @@ export function askRefused(code: RefusedCode): string {
 		case "bad_request":
 			return t("That could not be read. Say it in other words.");
 		case "changed":
+			return t("This has just changed. Look at it, then send your words.");
 		case "shut":
 		case "reused":
 			return t("That did not arrive. Send it again.");
@@ -42,7 +43,7 @@ export function askRefused(code: RefusedCode): string {
 }
 
 /** Why a press on a drawing did nothing. */
-export function pressRefused(act: "build" | "stop", code: RefusedCode): string {
+export function pressRefused(code: RefusedCode): string {
 	switch (code) {
 		case "busy":
 			return t("It is still at something else here. Press again after that.");
@@ -53,13 +54,13 @@ export function pressRefused(act: "build" | "stop", code: RefusedCode): string {
 		case "archived":
 			return t("This Space is archived, so it cannot be changed.");
 		case "changed":
-			return act === "stop"
-				? t("It was too late to stop it.")
-				: t("This has just changed. Look again before you press.");
+			return t("This has just changed. Look again before you press.");
 		default:
 			return t("That did not arrive. Press again.");
 	}
 }
+
+export const tooLate = (): string => t("It was too late to stop it.");
 
 /** Why the Space does not go back to a version. */
 export function versionRefused(code: RefusedCode): string {

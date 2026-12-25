@@ -1,5 +1,6 @@
 import type {
-	OnceInput,
+	PlanPress,
+	PlanSeen,
 	PlanTurn,
 	TalkAsk,
 	TalkAsked,
@@ -13,7 +14,7 @@ import { signal } from "../../lib/signal.ts";
 import type { Device } from "../device.ts";
 import { newId } from "../writes.ts";
 import { type Answer, askOnce } from "./asks.ts";
-import { askRefused, pressRefused, unheard } from "./wording.ts";
+import { askRefused, pressRefused, tooLate, unheard } from "./wording.ts";
 
 export type Act = "build" | "stop";
 /** What a talk tells the login it belongs to. */
@@ -41,12 +42,23 @@ interface Kept {
 	doubt?: Doubt;
 }
 
+/** What is being put up, or is up, cannot be stopped. */
+const atSwap = (turn: PlanTurn | undefined): boolean =>
+	turn?.state === "live" || (turn?.state === "building" && !turn.may);
+
 const AGAIN_MS = 4000;
 const AGAIN_MOST_MS = 60_000;
 
 export const atWork = (turn: TalkTurn | undefined): boolean =>
 	turn?.kind === "plan" &&
 	(turn.state === "thinking" || turn.state === "building");
+
+/** What of a plan stands on the page: a press on it is about that and nothing newer. */
+const seenOf = ({ state, mark }: PlanTurn): PlanSeen => ({
+	state,
+	...(mark !== undefined && { mark }),
+});
+const isPlan = (turn: TalkTurn): turn is PlanTurn => turn.kind === "plan";
 
 /** What is left of the box once `sent` was taken: what he typed on after it, or all of it if he changed it. */
 function beyond(text: string, sent: string): string {
@@ -95,7 +107,7 @@ export class Talk {
 	/** Words from elsewhere that join the box after that. */
 	#joining = "";
 	/** Presses nobody answered, by plan and act. */
-	readonly #lost = new Map<string, OnceInput>();
+	readonly #lost = new Map<string, PlanPress>();
 	#reading: Promise<void> | undefined;
 	#more = false;
 	/** Counts what was written, for an answer from before one tells nothing new. */
@@ -237,7 +249,9 @@ export class Talk {
 		const turned = this.turns.flatMap((turn): [TalkTurn, PlanTurn][] => {
 			const was = before.find(({ id }) => id === turn.id);
 			return was?.kind === "plan" &&
-				(turn.kind !== "plan" || turn.state !== was.state)
+				(turn.kind !== "plan" ||
+					turn.state !== was.state ||
+					turn.mark !== was.mark)
 				? [[turn, was]]
 				: [];
 		});
@@ -364,10 +378,12 @@ export class Talk {
 			this.#keep(kept);
 			return undefined;
 		}
+		const last = this.turns.findLast(isPlan);
 		const body: TalkAsk = {
 			requestId: newId(),
 			...(space !== undefined && { space }),
 			text,
+			...(last && { saw: { plan: last.id, ...seenOf(last) } }),
 		};
 		// A page that closes before the answer does not know it either.
 		this.#keep({
@@ -446,9 +462,12 @@ export class Talk {
 
 	/** Builds a plan, or stops it. Pressed again after no answer came, it is the same press. */
 	async press(plan: string, act: Act): Promise<void> {
-		if (this.pressing) return;
+		const planNow = () =>
+			this.turns.filter(isPlan).find(({ id }) => id === plan);
+		const seen = planNow();
+		if (this.pressing || !seen) return;
 		const key = `${plan} ${act}`;
-		const body = this.#lost.get(key) ?? { requestId: newId() };
+		const body = this.#lost.get(key) ?? { requestId: newId(), ...seenOf(seen) };
 		this.pressing = { plan, act };
 		this.note = undefined;
 		this.host.began();
@@ -458,6 +477,9 @@ export class Talk {
 			`spaces/plans/${plan}/${act}`,
 			body,
 		);
+		// It is not what he saw: he is shown what it is before he can press again.
+		if (outcome.is === "refused" && outcome.code === "changed")
+			await this.load();
 		this.pressing = undefined;
 		if (this.host.ended.aborted) return;
 		if (outcome.is === "done") {
@@ -472,7 +494,9 @@ export class Talk {
 				text:
 					outcome.is === "lost"
 						? unheard(outcome)
-						: pressRefused(act, outcome.code),
+						: act === "stop" && atSwap(planNow())
+							? tooLate()
+							: pressRefused(outcome.code),
 			};
 			this.#emit();
 		}

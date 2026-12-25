@@ -47,6 +47,8 @@ export const ZH_TW_HELPER: Readonly<Record<string, string>> = {
 	"It was too late to stop it.": "來不及停了。",
 	"This has just changed. Look again before you press.":
 		"這裡剛換過，看一下再按。",
+	"This has just changed. Look at it, then send your words.":
+		"這裡剛換過，看一下再送出。",
 	// The drawing
 	"Thinking of a way": "正在想怎麼做",
 	"Once it is done": "做好以後",
