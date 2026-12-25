@@ -191,7 +191,7 @@ test("a stale tab can restart sign-in without clearing the newer tab's cookie", 
 		const stale = await call(a.path, "", undefined, b.cookie);
 		const text = await stale.text();
 		expect(stale.headers.getSetCookie()).toEqual([]);
-		expect(text).toContain("請重新登入");
+		expect(text).toContain(entryWords.restart);
 		expect(text).toContain('href="/login"');
 		expect(text).not.toContain(entryWords.refused);
 		expect(fake.fixture.exchanges).toBe(0);
@@ -250,6 +250,10 @@ test("missing and incomplete guest builds stop startup with the guest folder and
 			join(guest, "index.html"),
 			'<script src="/assets/entry.js"></script>',
 		);
+		expect(start).toThrow(message);
+		writeFileSync(join(guest, "theme-init.js"), "'theme';");
+		mkdirSync(join(guest, "assets"));
+		writeFileSync(join(guest, "assets", "chunk.js"), "'chunk';");
 		expect(start).toThrow(message);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
