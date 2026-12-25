@@ -46,6 +46,10 @@ export const savedElsewhere = (): string =>
 	t("An entry was saved here from another page. Look before you save.");
 export const typedElsewhere = (): string =>
 	t("This was changed on another page. Look at it, then save it.");
+export const sameElsewhere = (): string =>
+	t(
+		"The same went out from another page, and it is not sure whether it was saved. If this is another entry, save it again.",
+	);
 
 /** What is wrong with a value, at its field. */
 function faultText(fault: ValueFault, { name, min, max, step }: Field): string {

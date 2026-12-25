@@ -59,12 +59,37 @@ export class Device extends DeviceCopies<unknown> {
 	}
 }
 
+/** A text without the first whole lines in it that are the ones meant; undefined when none are. */
+export function withoutLines(
+	text: string,
+	length: number,
+	isMeant: (lines: string) => boolean,
+): string | undefined {
+	const from = [
+		text.length - text.trimStart().length,
+		...[...text.matchAll(/\n/g)].map(({ index }) => index + 1),
+	].find(
+		(at) =>
+			/^[^\S\n]*(\n|$)/.test(text.slice(at + length)) &&
+			isMeant(text.slice(at, at + length)),
+	);
+	if (from === undefined) return undefined;
+	const before = text.slice(0, from);
+	const after = text.slice(from + length).replace(/^[^\S\n]*\n?/, "");
+	if (!before.trim()) return after.trimStart();
+	return after.trim() ? before + after : before.replace(/\n$/, "");
+}
+
 /** Knows words again that another page sent. */
 export class SentWords {
-	constructor(private readonly all: readonly Sent[]) {}
+	constructor(
+		private readonly all: readonly Sent[],
+		/** More requests that are settled, by id. */
+		private readonly settled: ReadonlySet<string> = new Set(),
+	) {}
 	/** The request that has this id was answered. */
 	took(id: string | undefined): boolean {
-		return this.all.some((one) => one.id === id);
+		return this.all.some((one) => one.id === id) || this.settled.has(id ?? "");
 	}
 	/** Exactly these words were sent. */
 	has(text: string): boolean {
@@ -72,20 +97,16 @@ export class SentWords {
 			({ length, mark }) => length === text.length && mark === markOf(text),
 		);
 	}
-	/** What of a text was sent: all of it, or whole lines of it. */
-	in(text: string): string[] {
-		const starts = [
-			text.length - text.trimStart().length,
-			...[...text.matchAll(/\n/g)].map(({ index }) => index + 1),
-		];
-		return this.all.flatMap(({ length, mark }) => {
-			const from = starts.find(
-				(at) =>
-					markOf(text.slice(at, at + length)) === mark &&
-					/^\s*(\n|$)/.test(text.slice(at + length)),
-			);
-			return from === undefined ? [] : text.slice(from, from + length);
-		});
+	/** A text without what was sent: all of it, or whole lines of it. `but`: not by these requests. */
+	outOf(text: string, but: readonly string[] = []): string {
+		return this.all.reduce(
+			(left, { id, length, mark }) =>
+				but.includes(id)
+					? left
+					: (withoutLines(left, length, (lines) => markOf(lines) === mark) ??
+						left),
+			text,
+		);
 	}
 }
 
@@ -112,6 +133,10 @@ export class KeptWords<T> {
 	#own = false;
 	/** The last words sent of which this page has heard. */
 	#knows = 0;
+	/** Requests of other pages that this one answers for, or knows the end of. */
+	readonly #taken = new Set<string>();
+	/** Notes again what was sent, for a device that had no room for it. */
+	#again: (() => void) | undefined;
 	constructor(
 		private readonly device: Device,
 		private readonly name: string,
@@ -147,16 +172,18 @@ export class KeptWords<T> {
 			.sent()
 			.filter(({ n, name }) => n > knows && name === this.name);
 	}
-	/** Hears of what was sent since; true when there was anything. */
-	#hear(): boolean {
-		const news = this.#after(this.#knows);
+	/** Hears of what was sent since, but not by the request `own`; true when there was anything. */
+	#hear(own?: string): boolean {
+		const news = this.#after(this.#knows).filter(({ id }) => id !== own);
 		const [last] = news.slice(-1);
 		if (!last) return false;
 		this.#knows = last.n;
 		const { now } = this;
 		if (!now) return true;
 		const left = this.how.without(now, new SentWords(news));
-		if (this.#own || !isSame(left, now)) this.take(left);
+		// What he only sees here is for the page to keep on which he typed it.
+		if (this.#own || !this.how.held(left)) this.take(left);
+		else this.now = left;
 		return true;
 	}
 
@@ -166,6 +193,8 @@ export class KeptWords<T> {
 		this.#own = this.how.held(next);
 		if (this.#own) this.device.keep(this.name, { ...next, knows: this.#knows });
 		else this.device.drop(this.name);
+		this.#again?.();
+		this.#again = undefined;
 	}
 	/** The same words, told of otherwise. */
 	turn(next: T): void {
@@ -174,17 +203,36 @@ export class KeptWords<T> {
 	}
 	/** The server took this text under this request: no page keeps it any more. */
 	sent(id: string, text: string): void {
-		this.#hear();
-		this.#knows = Math.max(
-			this.#knows,
-			this.device.noteSent(this.name, id, text),
-		);
+		this.#hear(id);
+		const note = () => {
+			const n = this.device.noteSent(this.name, id, text);
+			this.#knows = Math.max(this.#knows, n);
+		};
+		note();
+		this.#again = note;
 	}
-	/** The copies of other pages, to look at. */
+	/**
+	 * The copies of other pages, to look at. What is in doubt there is so on every page, and was not
+	 * taken over by this one.
+	 */
 	others(): NonNullable<T>[] {
+		const sent = new SentWords(this.#after(0), this.#taken);
 		return this.device
 			.read(this.name, true)
-			.filter((copy) => typeof copy === "object" && copy !== null) as [];
+			.flatMap((copy) =>
+				typeof copy === "object" && copy !== null
+					? (this.how.without(copy as NonNullable<T>, sent) ?? [])
+					: [],
+			);
+	}
+	/** This page answers from now on for a request that another one left in doubt. It does so once. */
+	takeOver(id: string): void {
+		this.#taken.add(id);
+	}
+	/** A request of another page turned out to have arrived; this one hears of it as the others do. */
+	arrived(id: string, text: string): void {
+		this.#taken.add(id);
+		this.device.noteSent(this.name, id, text);
 	}
 	/**
 	 * Follows what other pages did. What he typed here is kept again if one of them wrote over it or

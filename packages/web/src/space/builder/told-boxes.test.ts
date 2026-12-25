@@ -14,7 +14,7 @@ import {
 	toldBy,
 	wholeAnswer,
 } from "../../testing/builder-told.ts";
-import type { Id, Page, SpaceDef } from "../types.ts";
+import type { Id, Page, SpaceDef, VisibleWhen } from "../types.ts";
 import { same } from "./fitness.ts";
 
 /**
@@ -27,11 +27,25 @@ interface Stands {
 	type: string;
 	/** The headings it stands under. */
 	under: string[];
+	/** At which of `TIMES` it is there. */
 	when: string;
 	rows: string;
 	place: string;
 }
 const PLAIN = ["Stack", "Grid", "Section"];
+const ALWAYS = "111111";
+/** How many walks there are, and who looks: every answer that the conditions of these Spaces ask for. */
+const TIMES = [3, 20, 60].flatMap((n) =>
+	[true, false].map((owner) => ({ n, owner })),
+);
+const isThere = (
+	visible: VisibleWhen | undefined,
+	{ n, owner }: (typeof TIMES)[number],
+): boolean => {
+	if (!visible) return true;
+	if ("eq" in visible) return owner === visible.eq;
+	return "lt" in visible && n < visible.lt;
+};
 function standsOn(page: Page): Map<Id, Stands> {
 	const found = new Map<Id, Stands>();
 	const walk = (id: Id, over: Omit<Stands, "name" | "type">) => {
@@ -39,14 +53,9 @@ function standsOn(page: Page): Map<Id, Stands> {
 		if (!el) return;
 		const here = {
 			under: [...over.under, ...(el.children ? [nameOf(el)] : [])],
-			when: [
-				...new Set([
-					...over.when.split(";"),
-					el.visible ? JSON.stringify(el.visible) : "",
-				]),
-			]
-				.sort()
-				.join(";"),
+			when: TIMES.map((time, at) =>
+				over.when[at] === "1" && isThere(el.visible, time) ? "1" : "0",
+			).join(""),
 			rows: over.rows + (el.repeat ? el.repeat.query : ""),
 			place:
 				el.children && !PLAIN.includes(el.type)
@@ -63,7 +72,7 @@ function standsOn(page: Page): Map<Id, Stands> {
 	};
 	for (const column of ["main", "side"] as const)
 		for (const id of page[column])
-			walk(id, { under: [], when: "", rows: "", place: column });
+			walk(id, { under: [], when: ALWAYS, rows: "", place: column });
 	return found;
 }
 

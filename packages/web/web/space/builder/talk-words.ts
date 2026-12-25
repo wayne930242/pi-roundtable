@@ -70,17 +70,29 @@ export class TalkWords {
 		return this.#composing ? undefined : this.#words.follow();
 	}
 
-	/** The request with these words that went out already, from here or from another page: they are asked once. */
+	/** The request with these words that went out from here already: they are asked once. */
 	outAs(text: string): TalkAsk | undefined {
-		const find = ({ doubts = [] }: Kept) =>
-			doubts.find(
-				({ body }) =>
-					body.text === text && body.space === (this.space ?? undefined),
-			);
-		const own = find(this.#now);
-		if (own) return own.body;
-		const [theirs] = this.#words.others().flatMap((one) => find(one) ?? []);
+		return this.#here(this.doubts).find(({ body }) => body.text === text)?.body;
+	}
+	#here(doubts: NonNullable<Kept["doubts"]>) {
+		const space = this.space ?? undefined;
+		return doubts.filter(({ body }) => body.space === space);
+	}
+	/** What went out from other pages, and no page knows yet whether it arrived. */
+	get elsewhere(): NonNullable<Kept["doubts"]> {
+		return this.#here(
+			this.#words.others().flatMap(({ doubts = [] }) => doubts),
+		);
+	}
+	/** The rows show that a request of another page arrived. */
+	arrived({ requestId, text }: TalkAsk): void {
+		this.#words.arrived(requestId, text);
+	}
+	/** The request with these words that another page left in doubt: it is asked again here, and only once. */
+	takeOver(text: string): TalkAsk | undefined {
+		const theirs = this.elsewhere.find(({ body }) => body.text === text);
 		if (!theirs) return undefined;
+		this.#words.takeOver(theirs.body.requestId);
 		this.#keep({ ...this.#now, doubts: [...this.doubts, theirs] });
 		return theirs.body;
 	}

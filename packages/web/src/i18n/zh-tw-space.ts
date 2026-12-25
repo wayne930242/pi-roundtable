@@ -228,6 +228,8 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 		"剛才從另一個分頁記了一筆。先看一下再存。",
 	"This was changed on another page. Look at it, then save it.":
 		"這裡的字在另一個分頁改過了。先看一下再存。",
+	"The same went out from another page, and it is not sure whether it was saved. If this is another entry, save it again.":
+		"同樣的內容在另一個分頁送出過，不確定有沒有存進去。如果這是另外一筆，再存一次。",
 	"It was changed elsewhere meanwhile.": "這一筆剛才在別處改過。",
 	"It was deleted elsewhere meanwhile.": "這一筆剛才在別處刪掉了。",
 	"That did not go through. Press again.": "沒有存成，再按一次。",

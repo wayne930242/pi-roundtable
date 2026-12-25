@@ -64,7 +64,10 @@ test("words saved in one page are no longer counted, shown or saved in the other
 	expect(count()).toBe(before);
 	expect(book.unsaved()).toBe(0);
 	expect(entry.typed("bp")).toEqual({});
-	expect(JSON.stringify({ ...localStorage })).not.toContain("121");
+	// The rest of the device holds times and marks, in which any number can stand.
+	expect(
+		Object.keys({ ...localStorage }).filter((key) => key.includes("/words/")),
+	).toEqual([]);
 });
 
 test("a page is told when the other one lets words go", async () => {

@@ -134,8 +134,11 @@ for (const [how, told] of ways)
 
 		test("two boxes with a condition each count together", async () => {
 			// “First” has one of its own and one of its box; the box loses its.
+			const apart = changed(guarded, (def) => {
+				elOf(def, "col").visible = { $state: "/data/km/value", gt: 5 };
+			});
 			expect(
-				await told(guarded, "one", (def) => {
+				await told(apart, "one", (def) => {
 					delete elOf(def, "col").visible;
 				}),
 			).toEqual([
@@ -150,6 +153,91 @@ for (const [how, told] of ways)
 					elOf(def, "way").visible = mine;
 				}),
 			).toEqual(["Seen by nobody from then on: “Way”"]);
+		});
+
+		test("a condition that says less than another one on the same number changes nothing", async () => {
+			const second = "Always there from then on: “Second”";
+			// “First” is there below 7, and so its box below 40 told nothing of it.
+			expect(
+				await told(guarded, "one", (def) => {
+					delete elOf(def, "col").visible;
+				}),
+			).toEqual([second]);
+			const over = (gte: number) => ({ $state: "/data/n/value", gte }) as const;
+			const above = changed(guarded, (def) => {
+				elOf(def, "first").visible = over(40);
+				elOf(def, "col").visible = over(7);
+			});
+			expect(
+				await told(above, "one", (def) => {
+					delete elOf(def, "col").visible;
+				}),
+			).toEqual([second]);
+			// A narrower one, one the other way, and one on another number do.
+			for (const visible of [
+				until(3),
+				over(3),
+				{ $state: "/data/km/value", lt: 40 } as const,
+			])
+				expect(
+					await told(guarded, "one", (def) => {
+						elOf(def, "col").visible = visible;
+					}),
+				).toEqual(["There at other times than now: “First”, “Second”"]);
+		});
+
+		test("of two headings that read the same, the one that goes is told", async () => {
+			const two = changed(
+				boxes,
+				wrap(
+					"one",
+					"again",
+					{ type: "Section", props: { title: "Runs" } },
+					"form",
+				),
+			);
+			expect(await told(two, "one", unwrap("one", "again"))).toEqual([
+				"Without this heading from then on: “Runs”",
+			]);
+			// Another box under the same words is no heading less.
+			expect(
+				(
+					await told(
+						two,
+						"one",
+						all(
+							unwrap("one", "again"),
+							wrap(
+								"one",
+								"other",
+								{ type: "Fold", props: { title: "Runs" } },
+								"form",
+							),
+						),
+					)
+				).join(),
+			).not.toContain("Without this heading");
+		});
+
+		test("the field of a number, written out, is told where the number is called by it", async () => {
+			const live = changed(boxes, (def) => {
+				def.queries.newest = { from: "walk", pick: "last" };
+				const page = pageOf(def, "one");
+				page.main.unshift("newest");
+				page.els.newest = {
+					type: "Numbers",
+					props: { lead: "newest", rest: ["n"] },
+				};
+			});
+			const out: Change = ({ queries: { newest } }) => {
+				if (newest) newest.of = "km";
+			};
+			const { also } = await plan(live, "two", [out, hello("two")]);
+			expect(also.pages).toEqual(["One"]);
+			// On the drawing he reads what it is called.
+			expect(await told(live, "one", out)).toEqual(
+				how === "drawn" ? [] : ["Changed as well: “Distance”"],
+			);
 		});
 
 		test("a condition goes by what its query asks", async () => {
@@ -284,14 +372,26 @@ test("a new heading further down than the drawing goes is told", async () => {
 test("a default that is written out, or left out again, is no change", async () => {
 	const written: Change = (def) => {
 		const { all_bp } = def.queries;
-		if (all_bp) Object.assign(all_bp, { order: "new", limit: 400, of: "sys" });
+		if (all_bp) Object.assign(all_bp, { order: "new", limit: 400 });
+		// Neither a source nor a query with a name is called by its field.
+		const { sleep_7, named } = def.queries;
+		if (sleep_7) sleep_7.of = "value";
+		if (named) named.of = "sys";
 		pageOf(def, "bp").els.own = {
 			type: "Stack",
 			props: { dir: "down" },
 			children: ["bp_entry", "bp_high"],
 		};
 	};
-	const live = boxed();
+	const live = changed(boxed(), (def) => {
+		def.queries.named = { name: "Newest", from: "bp", pick: "last" };
+		const page = pageOf(def, "bp");
+		page.side.push("newest");
+		page.els.newest = {
+			type: "Numbers",
+			props: { lead: "named", rest: [] },
+		};
+	});
 	for (const [from, change] of [
 		[live, written],
 		[

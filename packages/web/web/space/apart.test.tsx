@@ -35,6 +35,7 @@ const tab = async () => {
 	const row = { ...first, value: null, text: "", when: "" };
 	return {
 		book,
+		space,
 		entry: space.words("entry"),
 		sheet: space.correction(first.id).open(row),
 	};
@@ -47,6 +48,11 @@ const pressure = ({ entry }: Tab, sys: string, dia: string) => {
 };
 const requests = () =>
 	new Set(server.writes().map(({ body }) => body.requestId)).size;
+/** What the pages of this login keep of his words on the device: neither times nor marks. */
+const keptWords = () =>
+	Object.keys({ ...localStorage }).filter((key) =>
+		/^rt-space:.+\/(words|changes)\//.test(key),
+	);
 const SAVED =
 	"An entry was saved here from another page. Look before you save.";
 
@@ -137,7 +143,7 @@ for (const [how, heard] of [
 		expect(server.writes()).toHaveLength(writes);
 		expect(count()).toBe(before + 1);
 		expect(a.entry.typed("bp")).toEqual({});
-		expect(JSON.stringify({ ...localStorage })).not.toContain("121");
+		expect(keptWords()).toEqual([]);
 		// The same numbers again are another entry, once he types them after that.
 		pressure(a, "121", "78");
 		expect(await a.entry.save("bp")).toBeTruthy();
@@ -183,7 +189,10 @@ test("what a closed page kept does not come back once the other one saved it", a
 	expect(book.unsaved()).toBe(0);
 });
 
-test("an entry whose answer was lost on one page is the same request on the other", async () => {
+const BEFORE =
+	"The same went out from another page, and it is not sure whether it was saved. If this is another entry, save it again.";
+
+test("an entry whose answer was lost on one page is shown on the other before anything is saved, and asked for once", async () => {
 	await start();
 	const [a, b] = [await tab(), await tab()];
 	pressure(a, "121", "78");
@@ -192,12 +201,122 @@ test("an entry whose answer was lost on one page is the same request on the othe
 	server.lose = 1;
 	expect(await a.entry.save("bp")).toBeUndefined();
 	expect(a.entry.doubt).toBeDefined();
-	expect(await b.entry.save("bp")).toBeTruthy();
+	expect(await b.entry.save("bp")).toBeUndefined();
+	expect(b.entry.said).toBe(BEFORE);
+	const [left] = b.entry.beside;
+	if (!left) throw new Error("it is not shown");
+	expect(left.doubt).toEqual(a.entry.doubt);
+	expect(await b.entry.askBeside(left)).toBeTruthy();
 	expect(count()).toBe(before + 1);
 	expect(requests()).toBe(1);
 	a.book.follow();
 	expect(a.entry.doubt).toBeUndefined();
 	expect(a.entry.typed("bp")).toEqual({});
+});
+
+for (const [how, arrived] of [
+	["had arrived", 1],
+	["had not arrived", 0],
+] as const)
+	test(`the same numbers three times are three records beside one that a closed page left in doubt and that ${how}`, async () => {
+		await start();
+		const [a, b, c] = [await tab(), await tab(), await tab()];
+		const first = count();
+		pressure(a, "121", "78");
+		server.lose = arrived;
+		server.down = !arrived;
+		await a.entry.save("bp");
+		server.down = false;
+		a.book.close();
+		const before = count();
+		expect(before).toBe(first + arrived);
+		pressure(b, "121", "78");
+		expect(await b.entry.save("bp")).toBeUndefined();
+		expect(count()).toBe(before);
+		// He is shown it as what it is, with both ways out, and what he typed is still his.
+		const [left] = b.entry.beside;
+		if (!left?.doubt) throw new Error("it is not shown");
+		expect(b.space.left()).toMatchObject([{ ask: expect.any(Function) }]);
+		expect(b.entry.typed("bp")).toEqual({ sys: "121", dia: "78" });
+		const times = new Set([left.doubt.at]);
+		for (const n of [1, 2, 3]) {
+			await Bun.sleep(2);
+			pressure(b, "121", "78");
+			const saved = await b.entry.save("bp");
+			expect(count()).toBe(before + n);
+			times.add(saved?.at);
+		}
+		expect(times.size).toBe(4);
+		expect((await b.entry.askBeside(left))?.at).toBe(left.doubt.at ?? "");
+		expect(count()).toBe(first + 4);
+		expect(b.entry.beside).toEqual([]);
+		// Nobody is in doubt of it any more, though the closed page's copy is still on the device.
+		c.book.follow();
+		pressure(c, "121", "78");
+		expect(await c.entry.save("bp")).toBeTruthy();
+		expect(count()).toBe(first + 5);
+	});
+
+test("an entry in doubt that he threw away is not shown again, and one that stands beside his words stays apart from them", async () => {
+	await start();
+	const [a, b] = [await tab(), await tab()];
+	pressure(a, "121", "78");
+	server.lose = 1;
+	await a.entry.save("bp");
+	a.book.close();
+	pressure(b, "121", "78");
+	await b.entry.save("bp");
+	b.book.close();
+	const c = await tab();
+	expect([c.entry.doubt, ...c.entry.beside.map(({ doubt }) => doubt)]).toEqual(
+		expect.arrayContaining([undefined, a.entry.doubt]),
+	);
+	c.entry.clear();
+	const before = count();
+	const [d, e] = [await tab(), await tab()];
+	pressure(d, "121", "78");
+	server.down = true;
+	await d.entry.save("bp");
+	server.down = false;
+	pressure(e, "121", "78");
+	await e.entry.save("bp");
+	const [left] = e.entry.beside;
+	if (!left) throw new Error("it is not shown");
+	e.entry.dropBeside(left);
+	expect(await e.entry.save("bp")).toBeTruthy();
+	expect(count()).toBe(before + 1);
+});
+
+test("a field that he emptied is a word of his: another page's change does not let it go", async () => {
+	await start();
+	const [first] = server.space().records;
+	if (first) first.vals.note = "before";
+	const [a, b] = [await tab(), await tab()];
+	b.sheet.write("sys", "");
+	a.sheet.write("note", "");
+	expect(await a.sheet.save()).toBe(true);
+	b.book.follow();
+	expect(b.sheet.typed).toEqual({ sys: "" });
+	// The very same change is the one that was saved.
+	b.sheet.clear();
+	const c = await tab();
+	c.sheet.write("note", "");
+	b.sheet.write("note", "");
+	expect(await c.sheet.save()).toBe(true);
+	b.book.follow();
+	expect(b.sheet.typed).toEqual({});
+});
+
+test("the same words for another kind are not those that were saved", async () => {
+	await start();
+	const [a, b] = [await tab(), await tab()];
+	a.entry.write("kg", "note", "tired");
+	a.entry.write("kg", "kg", "70");
+	b.entry.write("bp", "note", "tired");
+	b.entry.write("bp", "kg", "70");
+	await a.entry.save("kg");
+	b.book.follow();
+	expect(b.entry.typed("bp")).toEqual({ note: "tired", kg: "70" });
 });
 
 /** Words of a page whose answer was lost, beside those of another one. */
@@ -233,6 +352,39 @@ test("words beside that are asked for twice at once are asked for once, and both
 	expect(server.writes()).toHaveLength(writes + 1);
 	expect(entry.beside).toEqual([]);
 	expect(entry.doubt).toBeDefined();
+});
+
+test("words beside that turned out to be saved are let go on every other page", async () => {
+	await start();
+	const [a, b, other] = [await tab(), await tab(), await tab()];
+	const put = ({ entry, sheet }: Tab, note: string) => {
+		pressure({ entry } as Tab, "121", "78");
+		entry.write("bp", "note", note);
+		sheet.write("note", note);
+	};
+	const save = ({ entry, sheet }: Tab) =>
+		Promise.all([entry.save("bp"), sheet.save()]);
+	put(a, "first");
+	server.down = true;
+	await save(a);
+	server.down = false;
+	put(b, "second");
+	server.lose = 2;
+	await save(b);
+	a.book.close();
+	b.book.close();
+	const { entry, sheet } = await tab();
+	const [form] = entry.beside;
+	const [change] = sheet.beside;
+	if (!form || !change) throw new Error("nothing stands beside");
+	expect([form.typed.note, change.typed.note]).toEqual(["second", "second"]);
+	put(other, "second");
+	expect(await entry.askBeside(form)).toBeTruthy();
+	await sheet.askBeside(change);
+	expect([entry.beside, sheet.beside]).toEqual([[], []]);
+	other.book.follow();
+	expect(other.entry.typed("bp")).toEqual({});
+	expect(other.sheet.typed).toEqual({});
 });
 
 test("the same for changes of one record", async () => {
