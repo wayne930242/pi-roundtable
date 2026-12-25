@@ -7,6 +7,7 @@ import type { OpenSpace } from "../open-space.ts";
 import { useSpace } from "../space-context.ts";
 import { PartHead, toldValue, unread, useShownRows } from "./bits.tsx";
 import { NoneLeft, RowCount } from "./extra/narrowed.tsx";
+import { NoteCell } from "./note-cell.tsx";
 import { RecordSheet } from "./record-sheet.tsx";
 import type { PartView } from "./registry.tsx";
 
@@ -68,40 +69,47 @@ export function TablePart(props: PartView<"Table">) {
 								key={`${row.kind}-${row.id}`}
 								data-new={space.newest === row.id || undefined}
 							>
-								{columns.map((column) => (
-									<td
-										key={column}
-										data-column={column}
-										data-whole={whole(space, row, column) || undefined}
-									>
-										{column === press &&
-										may &&
-										owned(row) &&
-										kindOf(space, row) ? (
-											<button
-												type="button"
-												aria-label={t("Change {text}, {when}", {
-													text: row.text,
-													when: row.when,
-												})}
-												onClick={() => {
-													open((was) => ({
-														row,
-														times: (was?.times ?? 0) + 1,
-													}));
-													show(true);
-												}}
-											>
-												{cellOf(space, row, column)}
-											</button>
-										) : (
-											cellOf(space, row, column)
-										)}
-										{column === press && row.flag ? (
-											<em>{kindOf(space, row)?.flag?.label}</em>
-										) : null}
-									</td>
-								))}
+								{columns.map((column) => {
+									const sheet = may && owned(row) && kindOf(space, row);
+									const said = cellOf(space, row, column);
+									const plain = column === "kind" || whole(space, row, column);
+									const cell = plain ? (
+										said
+									) : (
+										<NoteCell text={said} whole={Boolean(sheet)} />
+									);
+									return (
+										<td
+											key={column}
+											data-column={column}
+											data-whole={whole(space, row, column) || undefined}
+										>
+											{column === press && sheet ? (
+												<button
+													type="button"
+													aria-label={t("Change {text}, {when}", {
+														text: row.text,
+														when: row.when,
+													})}
+													onClick={() => {
+														open((was) => ({
+															row,
+															times: (was?.times ?? 0) + 1,
+														}));
+														show(true);
+													}}
+												>
+													{cell}
+												</button>
+											) : (
+												cell
+											)}
+											{column === press && row.flag ? (
+												<em>{kindOf(space, row)?.flag?.label}</em>
+											) : null}
+										</td>
+									);
+								})}
 							</tr>
 						))}
 					</tbody>
@@ -167,7 +175,7 @@ function headOf(space: OpenSpace, column: string, rows: readonly QueryRow[]) {
 	return column;
 }
 
-function cellOf(space: OpenSpace, row: QueryRow, column: string) {
+function cellOf(space: OpenSpace, row: QueryRow, column: string): string {
 	if (column === "when" || column === "text") return row[column];
 	const kind = kindOf(space, row);
 	if (column === "kind") return kind?.name ?? "";

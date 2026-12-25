@@ -1,17 +1,22 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import type { Field, Id, Kind } from "../../../src/space/types.ts";
 import {
 	Checkbox,
 	FieldNote,
 	Select,
+	TextArea,
 	TextField,
 } from "../../components/fields.tsx";
 import { Segmented } from "../../components/segmented.tsx";
+import { composingKey } from "../../lib/ime.ts";
 import { translate as t } from "../../lib/messages.ts";
 import { liveFields, type Typed } from "../typed.ts";
 
 /** So many choices stand beside each other; more go into a drop-down. */
 const BESIDE = 4;
+
+/** A text longer than this at first has several lines to stand in. */
+const ONE_LINE = 32;
 
 interface FieldsProps {
 	kind: Kind;
@@ -21,6 +26,8 @@ interface FieldsProps {
 	faults: Readonly<Record<Id, string>>;
 	/** The words stand and cannot change: a request with them is out. */
 	locked: boolean;
+	/** A text that is long already stands whole, in several lines. */
+	whole?: boolean;
 	write(field: Id, value: string | boolean): void;
 }
 
@@ -73,6 +80,7 @@ function OneField({
 	typed,
 	faults,
 	locked,
+	whole,
 	write,
 }: FieldsProps & {
 	field: Field;
@@ -83,6 +91,8 @@ function OneField({
 	const fault = faults[field.id];
 	const value = typed[field.id];
 	const words = typeof value === "string" ? value : "";
+	// It does not change under his hands.
+	const [long] = useState(words.length > ONE_LINE || words.includes("\n"));
 	const told = {
 		"aria-invalid": fault !== undefined || undefined,
 		"aria-describedby":
@@ -159,6 +169,26 @@ function OneField({
 				)
 			);
 		default:
+			if (whole && field.type === "text" && long)
+				return around(
+					<TextArea
+						id={id}
+						name={field.id}
+						rows={Math.min(8, Math.ceil(words.length / ONE_LINE) + 1)}
+						value={words}
+						readOnly={locked}
+						autoComplete="off"
+						{...told}
+						onChange={(event) => write(field.id, event.target.value)}
+						onKeyDown={(event) => {
+							// It saves, as in every other field.
+							if (event.key !== "Enter" || composingKey(event.nativeEvent))
+								return;
+							event.preventDefault();
+							event.currentTarget.form?.requestSubmit();
+						}}
+					/>,
+				);
 			return around(
 				<TextField
 					id={id}

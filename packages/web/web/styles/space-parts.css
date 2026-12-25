@@ -523,7 +523,7 @@
 	font-size: inherit;
 }
 
-.space-field :is(input[type="text"], input:not([type]), select) {
+.space-field :is(input[type="text"], input:not([type]), select, textarea) {
 	width: 100%;
 	min-height: var(--touch);
 	border-radius: 10px;
@@ -536,7 +536,7 @@
 	font-variant-numeric: lining-nums;
 }
 
-.space-field input[readonly] {
+.space-field :is(input, textarea)[readonly] {
 	background: none;
 }
 
@@ -786,6 +786,19 @@ button.space-danger {
 	white-space: nowrap;
 }
 
+/* Of more than one line, it keeps the room above and below that one line has. */
+.space-table td:not([data-whole]) {
+	padding-block: 10px;
+}
+
+.space-table td[data-column]:has(> button) {
+	padding-block: 0;
+}
+
+.space-note {
+	display: block;
+}
+
 .space-table [data-column="when"] {
 	width: 7.4em;
 	color: var(--muted);
@@ -806,6 +819,13 @@ button.space-danger {
 	.space-table [data-column="kind"] {
 		width: 3.4em;
 	}
+
+	.space-note:not([data-open]) {
+		display: -webkit-box;
+		overflow: hidden;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 3;
+	}
 }
 
 /* Many whole columns can be wider than a phone. */
@@ -822,7 +842,7 @@ button.space-danger {
 	min-height: var(--touch);
 	justify-content: flex-start;
 	margin-left: -6px;
-	padding: 0 6px;
+	padding: 10px 6px;
 	border: 0;
 	border-radius: 8px;
 	background: transparent;
@@ -833,6 +853,12 @@ button.space-danger {
 	text-decoration: underline;
 	text-decoration-color: var(--border-strong);
 	text-underline-offset: 4px;
+}
+
+/* A note that opens out where it stands is still a note, and no way to somewhere else. */
+.space-table td .space-unfold {
+	font-weight: inherit;
+	text-decoration: none;
 }
 
 .space-table td button:hover:not(:disabled) {

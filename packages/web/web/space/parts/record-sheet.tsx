@@ -71,6 +71,7 @@ export function RecordSheet({
 					typed={typed}
 					faults={words.faults}
 					locked={words.locked}
+					whole
 					write={(field, value) => words.write(field, value)}
 				/>
 				{said || newer.length ? (
