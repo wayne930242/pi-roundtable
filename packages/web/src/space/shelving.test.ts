@@ -45,6 +45,8 @@ describeDb("an archived Space", () => {
 		const done = await shelf.archive(space, act);
 		expect(done).toEqual({
 			rev: expect.any(Number),
+			archived: true,
+			people: [],
 			paused: ["Evening look"],
 			going: [],
 		});
@@ -60,7 +62,8 @@ describeDb("an archived Space", () => {
 
 		const undo = shelf.once();
 		const back = await shelf.restore(space, act.requestId, undo);
-		expect(back.paused).toEqual([]);
+		expect(back).toMatchObject({ archived: false, paused: [] });
+		expect(back.people.toSorted()).toEqual(["guest", "member"]);
 		expect(await shelf.paused(id)).toBe(false);
 		expect(await sharesOf(space)).toEqual(before);
 		expect(await shelf.reads(space, "member")).toBe(200);
@@ -93,6 +96,49 @@ describeDb("an archived Space", () => {
 			}),
 		).toMatchObject({ code: "changed" });
 		expect(await sharesOf(space)).toEqual([]);
+	});
+
+	test("asked for again when it is long back, or put away once more, tells how it stands by then", async () => {
+		const id = await shelf.scheduled("Evening look");
+		const space = await shelf.showing(id);
+		await shelf.share(space, "member");
+		const [act, undo, later] = [shelf.once(), shelf.once(), shelf.once()];
+		await shelf.archive(space, act);
+		await shelf.restore(space, act.requestId, undo);
+		expect(await shelf.archive(space, act)).toMatchObject({
+			archived: false,
+			people: ["member"],
+			paused: [],
+		});
+		expect(await shelf.reads(space, "member")).toBe(200);
+		await shelf.archive(space, later);
+		expect(await shelf.restore(space, act.requestId, undo)).toMatchObject({
+			archived: true,
+			people: [],
+			paused: ["Evening look"],
+		});
+		expect(await shelf.reads(space, "member")).toBe(404);
+		await shelf.restore(space, later.requestId);
+		await shelf.share(space, "guest");
+		expect(await shelf.restore(space, act.requestId, undo)).toMatchObject({
+			archived: false,
+			people: ["member", "guest"],
+		});
+	});
+
+	test("tells after the undo which schedules still stand still, and no other", async () => {
+		const [runs, still] = [
+			await shelf.scheduled("Runs again"),
+			await shelf.scheduled("Paused long before"),
+		];
+		await shelf.store.update("app:agent.health", still, { paused: true });
+		const space = await shelf.showing([runs, still]);
+		const act = shelf.once();
+		await shelf.archive(space, act);
+		expect((await shelf.restore(space, act.requestId)).paused).toEqual([
+			"Paused long before",
+		]);
+		expect(await shelf.paused(runs)).toBe(false);
 	});
 
 	test("leaves alone a schedule that he changed since, and one that was paused before", async () => {

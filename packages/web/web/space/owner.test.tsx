@@ -43,6 +43,8 @@ describeDb("a Space as a whole, on the page", () => {
 	let sent: string[] = [];
 	/** The next write is done, and its answer lost on the way back. */
 	let lose = false;
+	/** Stands in the next answer to a write in place of what the host said there. */
+	let standing: object | undefined;
 	beforeAll(async () => {
 		host = await spacePageHost();
 		f = await spacePage();
@@ -86,6 +88,14 @@ describeDb("a Space as a whole, on the page", () => {
 						lose = false;
 						throw new TypeError("the answer was lost");
 					}
+					if (standing) {
+						const said = {
+							...((await response.json()) as object),
+							...standing,
+						};
+						standing = undefined;
+						return Response.json(said);
+					}
 				}
 				return response;
 			},
@@ -105,6 +115,18 @@ describeDb("a Space as a whole, on the page", () => {
 	const sheet = () => f.find("dialog[open]")?.textContent ?? "";
 	const press = (name: string, scope = "dialog[open]") =>
 		f.page.click(f.button(name, scope));
+	/** What he does on another device meanwhile. */
+	const elsewhere = async (path: string, method = "POST") => {
+		const answer = await host.answer(`api/spaces/${host.id}/${path}`, {
+			method,
+			body: JSON.stringify({ requestId: crypto.randomUUID() }),
+		});
+		expect(answer.status).toBe(200);
+	};
+	const undo = () => f.find(".toaster .toast-action");
+	/** The notice of a share: who sees the Space, and nothing else. */
+	const isSeen = (name: string) => says(`You and ${name} see it now`, toast);
+	const isAlone = () => says("Only you see it now", toast);
 	const choose = async (name: string) => {
 		await press("More", ".space-head");
 		await f.until(() => document.querySelector('[role="menuitem"]'), "menu");
@@ -126,10 +148,10 @@ describeDb("a Space as a whole, on the page", () => {
 		);
 		expect(sent).toEqual([]);
 		await press(`Share with ${name}`);
-		await says(`${name} sees it now`, toast);
+		await isSeen(name);
 		await says(`You and ${name} see it`);
 		await press("Undo", ".toaster");
-		await says(`${name} does not see it any more`, toast);
+		await isAlone();
 		await says("Only you see it");
 		expect(sent.map((one) => one.split("/")[0])).toEqual(["PUT ", "DELETE "]);
 	});
@@ -141,7 +163,7 @@ describeDb("a Space as a whole, on the page", () => {
 		await says(name, sheet);
 		await press(name);
 		await press(`Share with ${name}`);
-		await says(`${name} sees it now`, toast);
+		await isSeen(name);
 
 		await as("member");
 		expect(f.find('.space-head [aria-label="More"]')).toBeNull();
@@ -184,7 +206,7 @@ describeDb("a Space as a whole, on the page", () => {
 		await says(name, sheet);
 		await press(name);
 		await press(`Share with ${name}`);
-		await says(`${name} sees it now`, toast);
+		await isSeen(name);
 		await choose("Who sees it");
 		await says("Sees it, and can add an entry", sheet);
 		sent = [];
@@ -210,7 +232,7 @@ describeDb("a Space as a whole, on the page", () => {
 		await choose("Who sees it");
 		await says("Sees it, and can add an entry", sheet);
 		await press(`Stop sharing with ${name}`);
-		await says(`${name} does not see it any more`, toast);
+		await isAlone();
 	});
 
 	test("another name, and back to the one before", async () => {
@@ -238,8 +260,50 @@ describeDb("a Space as a whole, on the page", () => {
 		expect(sent).toEqual(["POST /archive", "POST /archive"]);
 		await f.until(() => f.book.cards?.length === 0, "off the shelf");
 		await press("Undo", ".toaster");
-		await says("is back as it was", toast);
+		await says("is back. Only you see it now", toast);
 		await f.until(() => f.book.cards?.length === 1, "on the shelf");
+	});
+
+	test("asked for again, he is told how it stands by then, and offered no undo of what does not stand", async () => {
+		await as("owner");
+		const { id, name } = await other();
+		lose = true;
+		await choose("Who sees it");
+		await says(name, sheet);
+		await press(name);
+		await press(`Share with ${name}`);
+		await says("Not sure whether that went through.", toast);
+		await elsewhere(`shares/${encodeURIComponent(id)}`, "DELETE");
+		await press("Ask again", ".toaster");
+		await isAlone();
+		expect(undo()).toBeNull();
+
+		await as("owner");
+		lose = true;
+		await choose("Archive");
+		await says("Not sure whether that went through.", toast);
+		await elsewhere("restore");
+		await press("Ask again", ".toaster");
+		await says("is back. Only you see it now", toast);
+		expect(toast()).not.toContain("Archived");
+		expect(undo()).toBeNull();
+		expect(window.location.hash).toBe(`#/space/${host.id}`);
+	});
+
+	test("the notice names the schedules that stand still or go on, and no more than those", async () => {
+		await as("owner");
+		standing = { paused: ["Evening look"], going: ["Morning look"] };
+		await choose("Archive");
+		await says(
+			"”. Paused: Evening look. This still runs by itself: Morning look. Only you see it now",
+			toast,
+		);
+		standing = { paused: ["Weekly look", "Late look"] };
+		await press("Undo", ".toaster");
+		await says(
+			"is back. Still paused: Weekly look, Late look. Only you see it now",
+			toast,
+		);
 	});
 
 	test("the undo of a share goes when the Space is archived; the undo of that tells who sees it", async () => {
@@ -251,11 +315,11 @@ describeDb("a Space as a whole, on the page", () => {
 		await says(name, sheet);
 		await press(name);
 		await press(`Share with ${name}`);
-		await says(`${name} sees it now`, toast);
+		await isSeen(name);
 		expect(undos()).toBe(1);
 		await choose("Archive");
 		await says("Archived “", toast);
-		expect(toast()).not.toContain(`${name} sees it now`);
+		expect(toast()).not.toContain(`${name} see it now`);
 		expect(undos()).toBe(1);
 		// On another device he stops it all the same.
 		const stopped = await host.answer(
@@ -268,7 +332,6 @@ describeDb("a Space as a whole, on the page", () => {
 		expect(stopped.status).toBe(200);
 		await press("Undo", ".toaster");
 		await says("is back. Only you see it now", toast);
-		expect(toast()).not.toContain("as it was");
 		await f.until(() => f.book.cards?.length === 1, "on the shelf");
 	});
 
@@ -279,7 +342,7 @@ describeDb("a Space as a whole, on the page", () => {
 		await says(name, sheet);
 		await press(name);
 		await press(`Share with ${name}`);
-		await says(`${name} sees it now`, toast);
+		await isSeen(name);
 		const requestId = crypto.randomUUID();
 		const ask = (path: string, body: object) =>
 			host.answer(`api/spaces/${host.id}/${path}`, {
@@ -288,7 +351,7 @@ describeDb("a Space as a whole, on the page", () => {
 			});
 		expect((await ask("archive", { requestId })).status).toBe(200);
 		await f.page.act(() => f.book.load());
-		expect(toast()).not.toContain(`${name} sees it now`);
+		expect(toast()).not.toContain(`${name} see it now`);
 		expect(
 			(await ask("restore", { requestId: crypto.randomUUID() })).status,
 		).toBe(200);
@@ -303,7 +366,6 @@ describeDb("a Space as a whole, on the page", () => {
 		await f.until(() => f.find(".space-put-away button"), "the list");
 		await press("Put it back");
 		await says("is back", toast);
-		expect(toast()).not.toContain("as it was");
 		await f.until(() => f.book.cards?.length === 1, "on the shelf");
 	});
 });

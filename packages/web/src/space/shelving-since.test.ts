@@ -47,7 +47,7 @@ describeDb("while a Space is archived", () => {
 		await shelf.share(space, "member", "DELETE");
 		const undo = shelf.once();
 		const back = await shelf.restore(space, act.requestId, undo);
-		expect(back).toMatchObject({ people: ["guest"], less: true });
+		expect(back.people).toEqual(["guest"]);
 		expect(await sees(space)).toEqual([guest]);
 		expect(await shelf.reads(space, "member")).toBe(404);
 		expect(await shelf.reads(space, "guest")).toBe(200);
@@ -57,7 +57,6 @@ describeDb("while a Space is archived", () => {
 		await shelf.archive(space, later);
 		const again = await shelf.restore(space, later.requestId);
 		expect(again.people).toEqual(["guest"]);
-		expect(again.less).toBeUndefined();
 		expect(await shelf.reads(space, "member")).toBe(404);
 	});
 
