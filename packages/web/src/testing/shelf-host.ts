@@ -30,11 +30,16 @@ export function shelfOf(host: Omit<SpaceHost, "press">) {
 			});
 			return id;
 		},
-		/** A Space whose page shows this schedule. */
-		showing(schedule: number, owner = OWNER) {
+		/** A Space whose page shows this schedule, or these. */
+		showing(schedules: number | number[], owner = OWNER) {
 			const def = structuredClone(health);
-			const part = def.pages[0]?.els.recovery;
-			if (part) part.props = { schedule: String(schedule) };
+			const [page] = def.pages;
+			for (const [at, id] of [schedules].flat().entries()) {
+				const el = at ? `recovery_${at}` : "recovery";
+				if (at) page?.side.push(el);
+				if (page)
+					page.els[el] = { type: "Schedule", props: { schedule: `${id}` } };
+			}
 			return seedSpace(host.sql, { team: host.team, owner, defs: [def] });
 		},
 		paused: async (id: number) => Boolean((await store.get(id))?.paused),

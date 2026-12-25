@@ -43,3 +43,6 @@ export const LIMITS = {
 	/** Faults one check reports. */
 	faults: 100,
 } as const;
+
+/** How often a process looks for what was left undone in the Spaces of its team. A test shortens it. */
+export const SWEEP = { ms: 15_000 };
