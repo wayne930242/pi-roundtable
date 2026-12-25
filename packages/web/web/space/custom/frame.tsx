@@ -62,7 +62,9 @@ export function PartFrame(props: FrameOf) {
 		answer(yes: boolean): void;
 	}>();
 	const { view, height } = props;
-	const { space, el, title, code } = view;
+	const { space, el, code } = view;
+	// Another version may rename the part: the page says so above it, and the frame stays as it is.
+	const [title] = useState(view.title);
 
 	// Before the document of the frame loads: the note comes first, in case that freezes the page.
 	useLayoutEffect(() => {
