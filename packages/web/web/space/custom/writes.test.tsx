@@ -114,6 +114,31 @@ test("joiners between letters in Persian, Hindi and Sinhala stay intact but not 
 	expect(f.server.writes()[0]?.body).toMatchObject({ vals: { name } });
 });
 
+test("a joiner beside a virama stays between the letters, also before the virama", async () => {
+	await start();
+	for (const name of [
+		"র\u200d্যাব",
+		"ಕ\u200d್ಷ",
+		"ර\u200d්ක",
+		"क\u200c्ष",
+		"ꦏ꧀\u200dꦱ",
+	]) {
+		expect([name, (await done(f.ask(adding({ ...place, name })))).ok]).toEqual([
+			name,
+			true,
+		]);
+		expect(f.server.writes().at(-1)?.body).toMatchObject({ vals: { name } });
+	}
+	for (const name of [
+		"র\u200d্",
+		"র\u200d\u200d্য",
+		"a\u200d\u0301b",
+		"a\u200d b",
+		"a\u200d\u05b0b",
+	])
+		expect((await done(f.ask(adding({ ...place, name })))).ok).toBe(false);
+});
+
 test("ordinary lines, accents, scripts and emoji survive unchanged", async () => {
 	await start();
 	const name =
