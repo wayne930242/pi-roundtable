@@ -3,7 +3,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { SCHEDULES } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
 import { POCKET_RULES, ROUTES, type Rule, SPACE_RULES } from "../authz.ts";
-import { HIDDEN, personOf, seedDiary } from "../testing/shared-space.ts";
+import {
+	diaryOf,
+	HIDDEN,
+	personOf,
+	seedDiary,
+	shareWith,
+} from "../testing/shared-space.ts";
 import {
 	entry,
 	OWNER,
@@ -12,6 +18,7 @@ import {
 	spaceHost,
 	watch,
 } from "../testing/space-host.ts";
+import { seedRecords, seedSpace } from "../testing/space-seed.ts";
 import { WEB_APP } from "../web-app.ts";
 import type { RecordSaved, SpaceData, SpaceView } from "./api-types.ts";
 
@@ -522,6 +529,83 @@ describeDb("a person a Space is shared with", () => {
 		const theirs = await data();
 		const shown = await host.ok<SpaceData>(host.request(`/${space}/seen/data`));
 		expect(shown).toEqual(theirs);
+	});
+
+	test("gets no row, no form and no word of what only its owner can open, and his look at it is the same", async () => {
+		const title = `Hidden ${HIDDEN}`;
+		const behind = { $state: "/ui/more", eq: true } as const;
+		const { kinds } = diaryOf("");
+		const its = await seedSpace(host.sql, {
+			team: host.team,
+			owner: OWNER,
+			defs: [
+				{
+					v: 1,
+					kinds,
+					queries: { worries: { from: "worry", pick: "rows" } },
+					pages: [
+						{
+							id: "now",
+							name: "Now",
+							main: ["show", "list", "form", "note"],
+							side: [],
+							els: {
+								show: {
+									type: "Button",
+									props: { about: HIDDEN, label: HIDDEN },
+									on: { press: { do: "set", at: "/ui/more", to: true } },
+									visible: { $state: "/me/owner", eq: true },
+								},
+								list: {
+									type: "Table",
+									props: { title, queries: ["worries"], columns: ["text"] },
+									visible: behind,
+								},
+								form: {
+									type: "Entry",
+									props: { title, kinds: ["worry"] },
+									visible: behind,
+								},
+								note: { type: "Text", props: { text: "For both" } },
+							},
+						},
+					],
+				},
+			],
+		});
+		await seedRecords(host.sql, { team: host.team, owner: OWNER, space: its }, [
+			{ kind: "worry", at: "2026-12-01T09:00:00Z", vals: { what: HIDDEN } },
+		]);
+		await shareWith(host.sql, {
+			team: host.team,
+			space: its,
+			person: people.member,
+		});
+		const get = async (path: string, who: string) => {
+			const answer = await host.request(
+				`/${its}${path}`,
+				"GET",
+				undefined,
+				who,
+			);
+			return [answer.status, await answer.text()] as const;
+		};
+		for (const path of ["", "/data"]) {
+			const hers = await get(path, "member");
+			expect(hers[0]).toBe(200);
+			expect(hers[1]).not.toContain(HIDDEN);
+			expect(await get(`/seen${path}`, "owner")).toEqual(hers);
+		}
+		expect((await get("/data?q=worries", "member"))[0]).toBe(409);
+		const add = (who: string) =>
+			host.request(
+				`/${its}/records`,
+				"POST",
+				entry({ what: "x" }, "worry"),
+				who,
+			);
+		expect((await add("member")).status).toBe(409);
+		expect((await add("owner")).status).toBe(200);
 	});
 
 	test("no source is asked because of him", () => {

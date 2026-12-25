@@ -389,6 +389,77 @@ describe("what would go live beside it", () => {
 		]);
 	});
 
+	test("what nobody else can open is told as his alone, on whichever page it stands", async () => {
+		const mine = { $state: "/me/owner", eq: true } as const;
+		const opened = { $state: "/ui/more", eq: true } as const;
+		const opener: El = {
+			type: "Button",
+			props: { about: "x", label: "Show" },
+			on: { press: { do: "set", at: "/ui/more", to: true } },
+		};
+		const behind =
+			(...pages: Id[]): Change =>
+			(def) => {
+				for (const id of pages) {
+					const page = pageOf(def, id);
+					page.els[`${id}_form`] = {
+						type: "Entry",
+						props: { title: `Add on ${id}`, kinds: ["kg"] },
+						visible: opened,
+					};
+					page.main.push(`${id}_form`);
+				}
+			};
+		const button =
+			(more: Partial<El> = {}): Change =>
+			(def) => {
+				const page = pageOf(def, "bp");
+				page.els.show = { ...opener, ...more };
+				page.main.push("show");
+			};
+		const said = (here: string[]) =>
+			here.filter((one) => one.startsWith("Seen by you alone"));
+		const [both, all] = [behind("bp", "log"), button()];
+
+		expect(said(await hereOf(health, "bp", [all, both]))).toEqual([]);
+		expect(
+			said(await hereOf(health, "bp", [button({ visible: mine }), both])),
+		).toEqual([
+			"Seen by you alone: “Show”, “Add on bp”",
+			"Seen by you alone: “Add on log”",
+		]);
+		// Where only the button changes, what it opened goes with it.
+		const live = changed(health, all, both);
+		const hides: Change = (def) => {
+			elOf(def, "show").visible = mine;
+		};
+		expect(said(await hereOf(live, "bp", [hides]))).toEqual([
+			"Seen by you alone: “Add on bp”, “Show”",
+			"Seen by you alone: “Add on log”",
+		]);
+		// It was so before, and is no news.
+		expect(
+			said(await hereOf(changed(live, hides), "bp", [hello("bp")])),
+		).toEqual([]);
+	});
+
+	test("nobody else is said to add an entry with a form that only he can open", async () => {
+		const only = (visible?: El["visible"]) =>
+			plan(health, "trend", [
+				(def) => {
+					const page = pageOf(def, "trend");
+					page.els.form = {
+						type: "Entry",
+						props: { title: "Add", kinds: ["kg"] },
+						...(visible && { visible }),
+					};
+					page.main.push("form");
+				},
+			]);
+		expect((await only()).entry).toBe(true);
+		expect((await only({ $state: "/me/owner", eq: true })).entry).toBe(false);
+	});
+
 	test("other records behind the same picture are told", async () => {
 		expect(
 			await hereOf(health, "bp", [
