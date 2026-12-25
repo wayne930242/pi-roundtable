@@ -176,7 +176,7 @@ function Room({ visit, me, space }: Props & { space: OpenSpace }) {
 							aria-labelledby={tabId(prefix, page.id)}
 						>
 							<EntrySignIn.Provider
-								value={inCard ? <Expired visit={visit} /> : null}
+								value={inCard ? <Expired visit={visit} inCard /> : null}
 							>
 								<PageBody space={space} def={view.def} page={page.id} />
 							</EntrySignIn.Provider>
@@ -205,9 +205,12 @@ function Retry({ visit, time }: { visit: Visit; time?: string }) {
 		</div>
 	);
 }
-function Expired({ visit }: { visit: Visit }) {
+function Expired({ visit, inCard }: { visit: Visit; inCard?: boolean }) {
 	return (
-		<div className="space-strip guest-expired" role="status">
+		<div
+			className={`${inCard ? "space-doubt" : "space-strip"} guest-expired`}
+			role="status"
+		>
 			<p>
 				<b>
 					{visit.hasWords()
@@ -253,6 +256,7 @@ function Account({ me, visit }: Props) {
 			</button>
 			<Sheet
 				key={confirm ? "confirm" : "account"}
+				iconClose
 				title={confirm ? t("An entry has not been saved") : me.name}
 				heading={
 					confirm ? undefined : (
