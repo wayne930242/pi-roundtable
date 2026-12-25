@@ -156,7 +156,10 @@ export const diaryOf = (schedule: string): SpaceDef => ({
 });
 
 /** The principal of a login that has been here. */
-export async function personOf(host: SpaceHost, name: string): Promise<string> {
+export async function personOf(
+	host: Pick<SpaceHost, "config" | "services">,
+	name: string,
+): Promise<string> {
 	await host.config(name);
 	const id = await host.services.get(IDENTITY).principalOf(`space:${name}`);
 	if (!id) throw new Error(`nobody knows ${name}`);
