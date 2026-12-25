@@ -11,6 +11,7 @@ import { setPresentation } from "../lib/messages.ts";
 import { initTheme } from "../lib/theme.ts";
 import { SpacesBook } from "../space/book.ts";
 import { PageBody } from "../space/page-body.tsx";
+import { time } from "../space/parts/bits.tsx";
 import { ShareSheet } from "../space/sheets/share.tsx";
 import { OpenSpaceContext } from "../space/space-context.ts";
 import { spaceServer, uuid } from "../space/space-fixture.ts";
@@ -27,7 +28,7 @@ setPresentation({ locale: "zh-TW", messages: ZH_TW });
 installSpaceStyle();
 const link = "https://shared.example.test/?openExternalBrowser=1";
 const title = "健康";
-const sample = spaceServer([{ name: title }]);
+const sample = spaceServer([{ name: title }], { time });
 type Person = GuestInvited["person"];
 const person = (
 	id: number,
