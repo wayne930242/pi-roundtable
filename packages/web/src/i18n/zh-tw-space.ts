@@ -76,15 +76,21 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 		"按「{button}」會抓最新的數字：{source}",
 	"Pressing “{button}” changes what this page shows":
 		"按「{button}」會換掉這一頁顯示的內容",
-	"On “{page}” the schedule “{schedule}” can be paused or run":
-		"在「{page}」可以暫停或執行排程「{schedule}」",
+	"The schedule “{schedule}” can be paused or run":
+		"可以暫停或執行排程「{schedule}」",
+	"On “{page}”: {said}": "「{page}」：{said}",
+	"{names} and {count} more": "{names}和另外 {count} 項",
 	"This goes from the page: {parts}": "這一頁不再有{parts}",
-	"“{form}” does not record what it does now, but: {kinds}":
-		"「{form}」記的東西換了，改記{kinds}",
+	"“{form}” records: {kinds}": "「{form}」記的是{kinds}",
+	"“{form}” records this too: {kinds}": "「{form}」也會記{kinds}",
+	"“{form}” does not record any more: {kinds}": "「{form}」不再記{kinds}",
+	"The goal of “{part}” will be {value}": "「{part}」的目標改成 {value}",
+	"The limit of “{part}” will be {value}": "「{part}」的界線改成 {value}",
 	"Only there at times: {parts}": "{parts}只在某些時候出現",
 	"There at other times than now: {parts}": "{parts}出現的時機跟現在不同",
 	"Always there from then on: {parts}": "{parts}以後會一直在",
 	"Seen by you alone: {parts}": "{parts}只有你看得到",
+	"Seen by others too from then on: {parts}": "{parts}以後別人也看得到",
 	"Seen by others and not by you: {parts}": "{parts}別人看得到，你看不到",
 	"Days that “{part}” covers now: {count}": "「{part}」改成看 {count} 天",
 	"Going by other records or numbers than now: {parts}":

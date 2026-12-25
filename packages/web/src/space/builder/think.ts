@@ -14,12 +14,13 @@ import { readKinds } from "../rules/kinds.ts";
 import { Reader } from "../rules/reader.ts";
 import { sampleState } from "../sample.ts";
 import type { SpaceDef } from "../types.ts";
-import { changesOf } from "./changes.ts";
+import { asLive, changesOf } from "./changes.ts";
 import { draw } from "./draw.ts";
-import { fitting, runQueries, same } from "./fitness.ts";
-import { bothIn, hereOf } from "./here.ts";
+import { fitting, runQueries } from "./fitness.ts";
+import { hereOf } from "./here.ts";
 import { INSTRUCTIONS } from "./instructions.ts";
 import { BUILDER } from "./limits.ts";
+import { bothIn } from "./on-page.ts";
 import { PlanError, type Planned } from "./plan.ts";
 import { type Asked, messageOf, type Retry } from "./prompt.ts";
 import { type Plan, readReply } from "./reply.ts";
@@ -173,7 +174,7 @@ const changesNothing = (
 ): boolean =>
 	(name ?? base.name) === base.name &&
 	(cloth ?? base.cloth) === base.cloth &&
-	same(def, base.def);
+	asLive(def, base.def);
 
 async function complete(
 	text: string,

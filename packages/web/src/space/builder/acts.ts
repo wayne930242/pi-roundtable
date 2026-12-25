@@ -1,53 +1,76 @@
-import type { El, Id, Press, SpaceDef } from "../types.ts";
+import type { El, Id, Page, Press, SpaceDef } from "../types.ts";
 import { scheduleIn } from "./draw.ts";
 import { idsIn } from "./draw-seen.ts";
 import { same } from "./fitness.ts";
 import { fill, type Say } from "./say.ts";
 import type { World } from "./world.ts";
 
-/** What the presses of a plan would do in his name, whichever page they stand on. */
+/** What the presses of a page would do in his name. */
 
-/** Of the words that are sent, so many characters. */
-const SENT = 120;
-const sent = (words: string): string => {
-	const letters = [...words.replace(/\s+/g, " ").trim()];
-	return letters.length > SENT
-		? `${letters.slice(0, SENT).join("")}…`
-		: letters.join("");
-};
+/** The words that are sent, on one line: all of them, for he agrees to all of them. */
+const sent = (words: string): string => words.replace(/\s+/g, " ").trim();
 
 interface Acts {
 	def: SpaceDef;
+	page: Page;
 	/** The elements that are live, by the ids they have now. */
 	before: ReadonlyMap<Id, El>;
-	/** The page of the drawing, when it is a live one: there a press that only shows something counts too. */
-	drawn: Id | undefined;
+	/** The page is new and drawn: a press that only shows something is seen there and does nothing else. */
+	shown: boolean;
 	world: World;
 	say: Say;
 }
 
-export function actsOf({ def, before, drawn, world, say }: Acts): string[] {
+/** A sentence for each element whose press is new or another one, by its id. */
+export function actsOf({
+	def,
+	page,
+	before,
+	shown,
+	world,
+	say,
+}: Acts): Map<Id, string> {
 	const quiet = (press: Press) => press.do !== "ask" && press.do !== "task";
-	return def.pages.flatMap((page) =>
-		idsIn(page, [...page.main, ...page.side]).flatMap((id): string[] => {
-			const el = page.els[id];
-			const was = before.get(id);
-			if (!el) return [];
-			const { press } = el.on ?? {};
-			if (press && !same(press, was?.on?.press))
-				return quiet(press) && page.id !== drawn
-					? []
-					: [pressText(press, `${el.props.label}`, { def, world, say })];
-			if (el.type !== "Schedule" || el.props.schedule === was?.props.schedule)
-				return [];
+	const buttons = namesOf(page);
+	const said = new Map<Id, string>();
+	for (const id of idsIn(page, [...page.main, ...page.side])) {
+		const el = page.els[id];
+		const was = before.get(id);
+		const { press } = el?.on ?? {};
+		if (press && !same(press, was?.on?.press) && !(quiet(press) && shown))
+			said.set(
+				id,
+				pressText(press, buttons.get(id) ?? "", { def, world, say }),
+			);
+		if (el?.type === "Schedule" && el.props.schedule !== was?.props.schedule)
+			said.set(
+				id,
+				fill(say("The schedule “{schedule}” can be paused or run"), {
+					schedule: scheduleIn(world, say)(`${el.props.schedule}`),
+				}),
+			);
+	}
+	return said;
+}
+
+/** The buttons of a page by their words; of two with the same words, by what stands beside them too. */
+function namesOf(page: Page): Map<Id, string> {
+	const buttons = Object.entries(page.els).flatMap(([id, el]) =>
+		el.on?.press
+			? [{ id, ...(el.props as { label: string; about?: string }) }]
+			: [],
+	);
+	return new Map(
+		buttons.map(({ id, label, about }) => {
+			const alike = buttons.filter((one) => one.label === label);
+			if (alike.length < 2) return [id, label];
+			const name = about ? `${about}: ${label}` : label;
+			const twins = alike.filter((one) => one.about === about);
 			return [
-				fill(
-					say("On “{page}” the schedule “{schedule}” can be paused or run"),
-					{
-						page: page.name,
-						schedule: scheduleIn(world, say)(`${el.props.schedule}`),
-					},
-				),
+				id,
+				twins.length < 2
+					? name
+					: `${name} (${twins.findIndex((one) => one.id === id) + 1})`,
 			];
 		}),
 	);

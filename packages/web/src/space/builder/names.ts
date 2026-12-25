@@ -2,10 +2,7 @@ import type { Id, Page } from "../types.ts";
 import type { Pen } from "./draw-parts.ts";
 import { titleOf } from "./draw-parts.ts";
 import { idsIn } from "./draw-seen.ts";
-import { fill, listed, type Say } from "./say.ts";
-
-/** The most names in one sentence; what is over stands in a further one. */
-const AT_ONCE = 5;
+import { fill, type Say, shortly } from "./say.ts";
 
 /** What the parts of a page are called in a sentence. */
 export class Names {
@@ -28,37 +25,34 @@ export class Names {
 		const inside = idsIn(page, page.els[id]?.children ?? []).flatMap(
 			(id) => this.#title(id) ?? [],
 		);
-		if (inside.length) return listed([...new Set(inside)], say);
+		if (inside.length) return shortly([...new Set(inside)], say);
 		return page.els[id]?.type === "Divider"
 			? say("a line")
 			: say("a part without a name");
 	}
-	/** Each by its name, without what only holds others that are named themselves. */
+	/** Each by its name, without what only holds others when every one of them is named itself. */
 	of(ids: readonly Id[]): string[] {
-		return ids.flatMap((id) => {
-			const inside = idsIn(this.page, this.page.els[id]?.children ?? []);
-			return this.#title(id) === undefined &&
-				inside.some((id) => ids.includes(id))
-				? []
-				: this.one(id);
-		});
+		const all = (id: Id): boolean => {
+			const { children = [] } = this.page.els[id] ?? {};
+			return (
+				this.#title(id) === undefined &&
+				children.length > 0 &&
+				children.every((id) => ids.includes(id) || all(id))
+			);
+		};
+		return ids.flatMap((id) => (all(id) ? [] : this.one(id)));
 	}
 
 	static quoted(names: readonly string[], say: Say): string {
-		return listed(
+		return shortly(
 			names.map((name) => fill(say("“{name}”"), { name })),
 			say,
 		);
 	}
-	/** The sentence for these names, as often as it takes; none for none. */
+	/** The sentence for these names; none for none. */
 	static each(names: readonly string[], words: string, say: Say): string[] {
-		const said: string[] = [];
-		for (let at = 0; at < names.length; at += AT_ONCE)
-			said.push(
-				fill(words, {
-					parts: Names.quoted(names.slice(at, at + AT_ONCE), say),
-				}),
-			);
-		return said;
+		return names.length
+			? [fill(words, { parts: Names.quoted(names, say) })]
+			: [];
 	}
 }

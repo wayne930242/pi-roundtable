@@ -1,5 +1,6 @@
 import type { PlanTurn } from "../api-types.ts";
 import type { Id, Page, SpaceDef } from "../types.ts";
+import { renumbered } from "./compare.ts";
 import { same } from "./fitness.ts";
 import { freshOn } from "./fresh.ts";
 
@@ -15,6 +16,16 @@ export interface Changes {
 	pages: Id[];
 	also: Omit<PlanTurn["also"], "here">;
 }
+/** Whether two definitions look and act the same: only parts have other ids in one of them. */
+export const asLive = (def: SpaceDef, live: SpaceDef): boolean =>
+	same(def, {
+		...live,
+		pages: live.pages.map((was) => {
+			const page = def.pages.find(({ id }) => id === was.id);
+			return page ? renumbered(was, page) : was;
+		}),
+	});
+
 /** `asked`: the page that the answer wants to be drawn. */
 export function changesOf(
 	def: SpaceDef,
@@ -27,7 +38,8 @@ export function changesOf(
 		return { show: asked, pages: [], also: { pages: [], added, kinds: [] } };
 	}
 	const changed = def.pages.flatMap((page) => {
-		const live = base.pages.find(({ id }) => id === page.id);
+		const was = base.pages.find(({ id }) => id === page.id);
+		const live = was && renumbered(was, page);
 		const fresh = freshOn(page, def, base).length;
 		const gone = Object.keys(live?.els ?? {}).filter(
 			(id) => !Object.hasOwn(page.els, id),

@@ -1,4 +1,5 @@
 import type { El, Id, Kind, Page, SpaceDef } from "../types.ts";
+import { renumbered } from "./compare.ts";
 import { same } from "./fitness.ts";
 import { namesIn } from "./reply.ts";
 
@@ -47,7 +48,8 @@ export function freshOn(
 	def: SpaceDef,
 	base: SpaceDef | undefined,
 ): Id[] {
-	const live = base?.pages.find(({ id }) => id === page.id)?.els ?? {};
+	const before = base?.pages.find(({ id }) => id === page.id);
+	const live = before ? renumbered(before, page).els : {};
 	return Object.entries(page.els).flatMap(([id, el]) => {
 		const before = Object.hasOwn(live, id) ? live[id] : undefined;
 		return base &&
