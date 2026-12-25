@@ -78,7 +78,9 @@ export async function spaceHost({
 	const socket = browser?.socket ?? join(dataDir, "app.sock");
 	const assetDir = browser?.assetDir ?? join(dataDir, "assets");
 	if (!browser) {
-		mkdirSync(assetDir);
+		// Beside the page, the one a plan is tried on.
+		mkdirSync(join(assetDir, "check"), { recursive: true });
+		writeFileSync(join(assetDir, "check", "run.mjs"), "");
 		writeFileSync(join(assetDir, "index.html"), "<html>app</html>");
 	}
 	const state = { gated: false, refused: false };
