@@ -6,7 +6,13 @@ import type { SpaceAccess } from "./access.ts";
 import type { Definitions } from "./definitions.ts";
 import { dataInput, isUuid, read, requestId } from "./input.ts";
 import { LIMITS } from "./limits.ts";
-import { nameOf, sharedWith, whoSignsIn } from "./people.ts";
+import {
+	grantsOf,
+	nameOf,
+	restingShare,
+	sharedWith,
+	whoSignsIn,
+} from "./people.ts";
 import { badRequest, SpaceError } from "./refusal.ts";
 import type { Pressing } from "./runs.ts";
 import type {
@@ -110,11 +116,16 @@ export class OwnerRoutes {
 		// One who never saw it hears nothing, not even that there is such a Space.
 		if (ended) this.desk.sync.stopped([person], id);
 		if (!again) this.desk.sync.changed([access.me], id);
+		const people = await sharedWith(this.desk.host, access, now.people);
 		const told: SpaceShared = {
-			...(await this.#named(now)),
-			sees: now.people.includes(person),
+			...(await this.#named({ ...now, people })),
+			sees: people.includes(person),
 		};
 		return json(told);
+	}
+	async #standing<T extends SpaceNow>(access: SpaceAccess, now: T): Promise<T> {
+		const people = await sharedWith(this.desk.host, access, now.people);
+		return this.#named({ ...now, people });
 	}
 	/** The same answer with who sees the Space by name. */
 	async #named<T extends SpaceNow>(now: T): Promise<T> {
@@ -125,20 +136,27 @@ export class OwnerRoutes {
 	/** One who sees it stays in the list when he cannot sign in any more: it can still be stopped. */
 	async #people(access: SpaceAccess, id: string): Promise<SharesView> {
 		const { host } = this.desk;
-		const seeing = await sharedWith(this.#sql, access.team, id, "revoke");
-		const known = await whoSignsIn(host, access);
-		const others = known.flatMap((one) =>
-			seeing.includes(one.id) ? [] : one.id,
-		);
-		const told = async (one: string, sees: boolean): Promise<SharePerson> => ({
-			id: one,
-			name: await nameOf(host, one),
-			...(sees && { sees: true as const }),
-		});
+		const grants = await grantsOf(this.#sql, access.team, id, "revoke");
+		// list() reads current account status. A single principal lookup may be cached.
+		const all = await host.identity.list();
+		const known = await whoSignsIn(host, access, all);
+		const others = known.filter((one) => !grants.includes(one.id));
+		const granted = async (id: string): Promise<SharePerson> => {
+			const resting = await restingShare(
+				host,
+				access,
+				all.find((p) => p.id === id),
+			);
+			return {
+				id,
+				name: await nameOf(host, id),
+				...(resting ? { resting } : { sees: true as const }),
+			};
+		};
 		return {
 			people: await Promise.all([
-				...seeing.map((one) => told(one, true)),
-				...others.map((one) => told(one, false)),
+				...grants.map(granted),
+				...others.map(async ({ id }) => ({ id, name: await nameOf(host, id) })),
 			]),
 		};
 	}
@@ -175,7 +193,7 @@ export class OwnerRoutes {
 		});
 		// By now its schedules stand as they are told of.
 		sync.changed([access.me], id);
-		return json(await this.#named(now));
+		return json(await this.#standing(access, now));
 	}
 
 	async #restore(
@@ -192,7 +210,7 @@ export class OwnerRoutes {
 		await access.recheck();
 		const now = await shelving.restore(access, id, act);
 		sync.changed([access.me], id);
-		return json(await this.#named(now));
+		return json(await this.#standing(access, now));
 	}
 }
 

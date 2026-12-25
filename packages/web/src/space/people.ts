@@ -2,6 +2,7 @@ import type { SQL, TransactionSQL } from "bun";
 import { IdentityError, type Principal, SYSTEM_PRINCIPAL } from "pi-roundtable";
 import type { OwnerAppOptions } from "../app/app-options.ts";
 import type { SpaceAccess } from "./access.ts";
+import type { SharePerson } from "./share-types.ts";
 
 type Host = Pick<
 	OwnerAppOptions,
@@ -15,9 +16,9 @@ export const nameOf = async (
 ): Promise<string> =>
 	nameOf?.(id) ?? (await identity.principal(id))?.displayName ?? "";
 
-/** The people who see it, longest first. Only the revocation sheet also lists
- * dormant grants: the owner must still be able to stop those. */
-export async function sharedWith(
+/** The grants in a database snapshot, longest first. Only the revocation sheet
+ * also needs disabled accounts. Login checks run outside the transaction. */
+export async function grantsOf(
 	sql: SQL | TransactionSQL,
 	team: string,
 	space: string,
@@ -26,9 +27,42 @@ export async function sharedWith(
 	const rows: { id: string }[] =
 		await sql`SELECT person_id AS id FROM web_space_shares
 		WHERE team_id = ${team} AND space_id = ${space}
- AND (${purpose === "revoke"}::boolean OR EXISTS (SELECT 1 FROM principals p WHERE p.id=person_id AND p.disabled_at IS NULL))
- ORDER BY since, person_id`;
+		AND (${purpose === "revoke"}::boolean OR EXISTS (SELECT 1 FROM principals p WHERE p.id=person_id AND p.disabled_at IS NULL))
+		ORDER BY since, person_id`;
 	return rows.map(({ id }) => id);
+}
+
+type Login = Pick<SpaceAccess, "identity">;
+
+/** An existing reader may now be an owner. That does not take the share away. */
+export async function restingShare(
+	host: Host,
+	{ identity }: Login,
+	person: Principal | undefined,
+): Promise<SharePerson["resting"]> {
+	if (person?.disabled) return "disabled";
+	if (
+		!person ||
+		!identity ||
+		!(await signsIn(host, person, identity.provider, true))
+	)
+		return "login";
+}
+
+/** Names on the shelf, notices and the Builder's drawing all count the same people. */
+export async function sharedWith(
+	host: Host,
+	access: Login,
+	grants: readonly string[],
+): Promise<string[]> {
+	const active = await Promise.all(
+		grants.map(async (id) =>
+			(await restingShare(host, access, await host.identity.principal(id)))
+				? []
+				: [id],
+		),
+	);
+	return active.flat();
 }
 
 /** The host lists only current, enabled owners. Keep grants while either condition lapses. */
@@ -61,11 +95,12 @@ export async function restingFor(
  */
 export async function whoSignsIn(
 	host: Host,
-	{ identity: login }: Pick<SpaceAccess, "identity">,
+	{ identity: login }: Login,
+	all?: readonly Principal[],
 ): Promise<Principal[]> {
 	if (host.admission !== "access" || !login) return [];
 	const owners = new Set((await host.identity.owners()).map(({ id }) => id));
-	const people = (await host.identity.list()).filter(
+	const people = (all ?? (await host.identity.list())).filter(
 		({ id, disabled }) =>
 			!disabled && id !== SYSTEM_PRINCIPAL && !owners.has(id),
 	);
@@ -78,10 +113,13 @@ export async function whoSignsIn(
 }
 
 async function signsIn(
-	{ identity, surface }: Host,
+	{ identity, surface, admission }: Host,
 	{ id, displayName: name }: Principal,
 	provider: string,
+	existing = false,
 ): Promise<boolean> {
+	const admitted = (tier: string) =>
+		tier === "owner" ? existing : admission === "access";
 	for (const link of await identity.identities(id)) {
 		if (link.provider !== provider) continue;
 		const { subject } = link;
@@ -89,15 +127,16 @@ async function signsIn(
 			{ provider, subject, name, surface, partial: true },
 			{ conversation: `${surface}:session` },
 		);
-		if (speaker) return speaker.tier !== "owner";
+		if (speaker) return admitted(speaker.tier);
 		// The rules may let him in by a role that only his sign-in itself brings.
-		return identity.speakerFor(id).then(
-			({ tier }) => tier !== "owner",
+		const known = await identity.speakerFor(id).then(
+			({ tier }) => admitted(tier),
 			(error: unknown) => {
 				if (error instanceof IdentityError) return false;
 				throw error;
 			},
 		);
+		if (known || !existing) return known;
 	}
 	return false;
 }

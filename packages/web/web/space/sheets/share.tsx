@@ -31,10 +31,14 @@ export function ShareSheet({
 		open,
 		`${space.view?.rev}`,
 	);
-	const seeing = (answer?.people ?? []).filter(({ sees }) => sees);
-	const others = (answer?.people ?? []).filter(({ sees }) => !sees);
+	const grants = (answer?.people ?? []).filter(
+		({ sees, resting }) => sees || resting,
+	);
+	const others = (answer?.people ?? []).filter(
+		({ sees, resting }) => !sees && !resting,
+	);
 	const names = answer
-		? seeing.map(({ name }) => name)
+		? grants.flatMap(({ name, sees }) => (sees ? [name] : []))
 		: (space.view?.people ?? []);
 	return (
 		<Sheet
@@ -50,7 +54,7 @@ export function ShareSheet({
 				<div className="space-share">
 					{answer.people.length ? (
 						<p className="space-small">
-							{seeing.length
+							{grants.length
 								? t(
 										"They have to sign in to see it. Once you stop it, they see nothing of it.",
 									)
@@ -59,26 +63,34 @@ export function ShareSheet({
 					) : (
 						<p>{t("Nobody else can sign in here yet.")}</p>
 					)}
-					{seeing.length ? (
+					{grants.length ? (
 						<ul>
-							{seeing.map((person) => (
+							{grants.map((person) => (
 								<li key={person.id}>
 									<Initial name={person.name} />
 									<span>
 										{person.name}
-										<small>{t("Sees it, and can add an entry")}</small>
+										<small>
+											{person.resting === "disabled"
+												? t("Can't see it now: the account is disabled")
+												: person.resting === "login"
+													? t("Can't see it now: unable to sign in")
+													: t("Sees it, and can add an entry")}
+										</small>
 									</span>
-									<button
-										type="button"
-										className="icon-button"
-										aria-label={t("As {name} sees it", { name: person.name })}
-										onClick={() => {
-											onClose();
-											onLook(person.name);
-										}}
-									>
-										<Icon name="eye" />
-									</button>
+									{person.sees ? (
+										<button
+											type="button"
+											className="icon-button"
+											aria-label={t("As {name} sees it", { name: person.name })}
+											onClick={() => {
+												onClose();
+												onLook(person.name);
+											}}
+										>
+											<Icon name="eye" />
+										</button>
+									) : null}
 									<button
 										type="button"
 										className="secondary"
@@ -98,7 +110,7 @@ export function ShareSheet({
 					) : null}
 					{others.length ? (
 						<Others
-							title={seeing.length > 0}
+							title={grants.length > 0}
 							people={others}
 							onGive={(person) => {
 								onClose();

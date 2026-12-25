@@ -36,6 +36,8 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"They have to sign in to see it. Once you stop it, they see nothing of it.":
 		"他們要登入才看得到。停止以後馬上就看不到。",
 	"Sees it, and can add an entry": "看得到，也能記一筆",
+	"Can't see it now: the account is disabled": "現在看不到，帳號停用中",
+	"Can't see it now: unable to sign in": "現在看不到，無法登入",
 	"Someone else": "再加一個人",
 	"{name} sees every page and can add an entry, but cannot ask a knight, or change a schedule or this Space. Pages you add later are seen too.":
 		"{name}看得到每一頁，也可以記一筆。不能請騎士或改排程，也不能改這個空間。以後新加的頁面也看得到。",

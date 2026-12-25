@@ -5,7 +5,7 @@ import { teamOf } from "../pocket/access.ts";
 import { errorKind } from "../pocket/error-kind.ts";
 import { spaceAccess } from "./access.ts";
 import type { SpacesFrame } from "./api-types.ts";
-import { restingOwners, sharedWith } from "./people.ts";
+import { grantsOf, restingOwners } from "./people.ts";
 
 type Told = Pick<SpacesFrame, "ids" | "talk">;
 
@@ -73,7 +73,8 @@ export class SpaceSync {
 
 	#others(told: readonly string[], id: string): void {
 		const { database, logger } = this.host;
-		sharedWith(database, teamOf(this.host) ?? "", id)
+		// Each socket's own login is checked in #deliver.
+		grantsOf(database, teamOf(this.host) ?? "", id)
 			.then((people) =>
 				this.#tell(
 					people.filter((one) => !told.includes(one)),

@@ -25,6 +25,8 @@ export interface SharePerson {
 	name: string;
 	/** He sees it. */
 	sees?: true;
+	/** The share remains in place, but the person cannot see it now. */
+	resting?: "disabled" | "login";
 }
 export interface SpaceChanged {
 	rev: number;

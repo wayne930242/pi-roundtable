@@ -8,7 +8,7 @@ import { lockTalk } from "./builder/turns.ts";
 import type { Definitions } from "./definitions.ts";
 import { LIMITS } from "./limits.ts";
 import { partsOf } from "./parts.ts";
-import { sharedWith } from "./people.ts";
+import { grantsOf } from "./people.ts";
 import { readAtOnce } from "./reading.ts";
 import { leaveReceipt, markOf, receiptOf } from "./receipts.ts";
 import { SpaceError } from "./refusal.ts";
@@ -141,7 +141,7 @@ export class Shelving {
 		const { scope } = access;
 		const { space, people, noted } = await readAtOnce(this.sql, async (tx) => ({
 			space: await access.open(tx, id),
-			people: await sharedWith(tx, scope.team, id),
+			people: await grantsOf(tx, scope.team, id),
 			noted: (await stoppedOf(tx, scope, id))?.schedules ?? [],
 		}));
 		const paused: string[] = [];

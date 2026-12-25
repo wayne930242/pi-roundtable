@@ -1,6 +1,6 @@
 import type { SQL } from "bun";
 import type { SpaceAccess } from "./access.ts";
-import { sharedWith } from "./people.ts";
+import { grantsOf } from "./people.ts";
 import { leaveReceipt, markOf, receiptOf } from "./receipts.ts";
 import { SpaceError } from "./refusal.ts";
 import type { SpaceNow } from "./share-types.ts";
@@ -51,7 +51,7 @@ export class ShareStore {
 					WHERE team_id = ${team} AND owner_id = ${me} AND id = ${id}`;
 				await leaveReceipt(tx, this.access, requestId, asked, {});
 			}
-			const people = await sharedWith(tx, team, id);
+			const people = await grantsOf(tx, team, id);
 			await this.access.check(tx);
 			return {
 				rev: again ? space.rev : space.rev + 1,
