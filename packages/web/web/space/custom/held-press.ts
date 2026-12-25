@@ -65,7 +65,8 @@ export function partMoved(box: Element, cause: Move = "layout"): boolean {
 	);
 
 	const move = (cause: Move) => {
-		const now = performance.now();
+		// Integer milliseconds keep five disjoint 500 ms holds exactly at the cap.
+		const now = Math.ceil(performance.now());
 		if (cause === "layout") {
 			// Many animation frames of one window resize are a single move.
 			const continuing = now - lastLayout < AIM_MS;
