@@ -3,6 +3,7 @@ import { missing } from "../../app/task-http.ts";
 import type { SpaceGuestOptions } from "../../guests/options.ts";
 import { json } from "../../http.ts";
 import type { SpaceAccess } from "../access.ts";
+import type { Cloth } from "../api-types.ts";
 import { isUuid, read, requestId } from "../input.ts";
 import { LIMITS } from "../limits.ts";
 import type { OwnerDesk } from "../owner-routes.ts";
@@ -22,7 +23,7 @@ interface Invited {
 	lapses_at: Date;
 	bound_at: Date | null;
 	lapsed: boolean;
-	spaces: { id: string; name: string }[];
+	spaces: { id: string; name: string; cloth: Cloth }[];
 }
 
 /** An owner sees only invitations made by that owner. The cap is on the team. */
@@ -35,7 +36,7 @@ export async function guestList(
 	const link = `https://${config.hostname}/?openExternalBrowser=1`;
 	const rows: Invited[] =
 		await sql`SELECT g.id,g.address,g.name,g.invited_at,g.lapses_at,g.bound_at,
-		g.lapses_at<=clock_timestamp() AS lapsed, coalesce((SELECT jsonb_agg(jsonb_build_object('id',s.id,'name',s.name) ORDER BY s.name,s.id)
+		g.lapses_at<=clock_timestamp() AS lapsed, coalesce((SELECT jsonb_agg(jsonb_build_object('id',s.id,'name',s.name,'cloth',s.cloth) ORDER BY s.name,s.id)
 		FROM web_space_shares h JOIN web_spaces s ON s.team_id=h.team_id AND s.id=h.space_id
 		WHERE h.team_id=g.team_id AND h.owner_id=g.invited_by AND h.person_id=g.id), '[]'::jsonb) AS spaces
 		FROM web_space_guests g WHERE g.team_id=${team} AND g.invited_by=${me} AND g.ended_at IS NULL
@@ -47,6 +48,7 @@ export async function guestList(
 			link,
 			shared,
 			spaces: row.spaces.map((one) => one.name),
+			cloths: row.spaces.map((one) => one.cloth),
 			state: row.bound_at ? "active" : row.lapsed ? "lapsed" : "waiting",
 			invitedAt: row.invited_at.toISOString(),
 			lapsesAt: row.lapses_at.toISOString(),

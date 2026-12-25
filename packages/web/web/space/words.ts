@@ -358,6 +358,18 @@ export class Words {
 		this.#keep({ ...this.#kept, doubt: add });
 		const outcome = await this.space.send(this.#asked(add));
 		this.busy = false;
+		// An expired retry says nothing about the earlier attempt. Only a first send is certain.
+		if (
+			this.sending &&
+			this.space.guest &&
+			outcome.is === "lost" &&
+			outcome.expired
+		) {
+			this.sending = false;
+			const { doubt: _, ...kept } = this.#kept;
+			this.#keep(kept);
+			return;
+		}
 		this.sending = false;
 		this.#settle(add, outcome);
 		return outcome.is === "saved" ? outcome.record : undefined;

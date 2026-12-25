@@ -19,7 +19,12 @@ function samples(state: number) {
 			? []
 			: [
 					{
-						name: "健康",
+						name: "健康紀錄",
+						cover: {
+							lead: { name: "昨晚", text: "6:48", when: "1/31" },
+							bars: [430, 380, 445, 460, 405, 390, 408],
+							list: null,
+						},
 						def: sharedView(health).def,
 						more: {
 							by: ownerName,
@@ -38,14 +43,24 @@ function samples(state: number) {
 	);
 	if (state === 63) {
 		sample.put({
-			name: "讀書",
+			name: "讀書進度",
+			cover: {
+				lead: { name: "第一章", text: "3/6 節", when: "1/31" },
+				bars: [],
+				list: { ticks: [true, true, true, false], left: 3, total: 6 },
+			},
 			def: sharedView(reading).def,
 			more: { by: ownerName, cloth: "wine" },
 		});
 		sample.put({
 			name: tripName,
 			def: sharedView(trip).def,
-			more: { by: ownerName, cloth: "ink" },
+			cover: {
+				lead: null,
+				bars: [],
+				list: { ticks: [true, true, false, true], left: 2 },
+			},
+			more: { by: ownerName, cloth: "bark" },
 		});
 	}
 	return sample;
@@ -89,6 +104,7 @@ export async function guestFixture(port: number): Promise<never> {
 		);
 		return { main, style };
 	}
+	let secondAccount = false;
 	const server = Bun.serve({
 		port,
 		hostname: "127.0.0.1",
@@ -128,7 +144,8 @@ export async function guestFixture(port: number): Promise<never> {
 						"reader@example.test",
 						"shared.example.test",
 					);
-				if (state >= 62 && state <= 70) {
+				if (state >= 62 && state <= 72) {
+					if (state === 72) secondAccount = false;
 					pages.set(state, samples(state));
 					return new Response(
 						html.replace("</body>", `<script>${prepare}</script></body>`),
@@ -140,19 +157,23 @@ export async function guestFixture(port: number): Promise<never> {
 				return Response.redirect(new URL("/?state=64", url).href);
 			const file = files.get(path);
 			if (file) return new Response(file);
+			if (state === 72 && request.method === "POST") secondAccount = true;
+			const changed = state === 72 && secondAccount;
 			if (path === "/api/me")
 				return Response.json({
-					id: `guest:reader-${state}`,
+					id: changed ? "guest:other" : `guest:reader-${state}`,
 					ownerName,
-					name: "林雅婷",
-					address: "reader@example.test",
+					name: changed ? "陳柏宇" : "林雅婷",
+					address: changed ? "other@example.test" : "reader@example.test",
 					timeZone: "UTC",
 					locale: "zh-TW",
 					look: "vellum",
 					expiresAt: new Date(Date.now() + 3600000).toISOString(),
 				});
 			if (path === "/auth/logout") return Response.json({ signedOut: true });
-			if (state === 70)
+			if (changed && request.headers.get("x-space-guest") !== "guest:other")
+				return Response.json({ code: "signed_out" }, { status: 401 });
+			if (state === 70 || (state === 71 && request.method === "POST"))
 				return Response.json({ code: "ended" }, { status: 401 });
 			if (request.method === "POST" && state === 67)
 				return Response.json({ code: "expired" }, { status: 401 });

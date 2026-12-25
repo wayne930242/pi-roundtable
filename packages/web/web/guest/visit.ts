@@ -30,6 +30,7 @@ export class Visit {
 	unsaved = "";
 	#discarding = false;
 	expired = false;
+	resumed = false;
 	away = false;
 	stopped = false;
 	left = false;
@@ -60,6 +61,7 @@ export class Visit {
 		this.cards = undefined;
 		this.me = undefined;
 		this.expired = false;
+		this.resumed = false;
 		this.away = false;
 		this.stopped = false;
 	}
@@ -88,6 +90,7 @@ export class Visit {
 			} else if (code === "expired" && me) {
 				this.#identifying = false;
 				this.expired = true;
+				this.#device?.share("resume", true);
 				this.away = false;
 			} else if (path === "/api/me" && !this.expired) {
 				this.#drop(this.#discarding);
@@ -133,6 +136,10 @@ export class Visit {
 			this.#identifying = false;
 			this.me = me;
 			this.#device = openDevice(me.id);
+			if (this.#device.shared("resume")) {
+				this.resumed = this.hasWords();
+				this.#device.share("resume", false);
+			}
 			this.#emit();
 			await this.#shelf();
 		} catch {

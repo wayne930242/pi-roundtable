@@ -17,6 +17,7 @@ const allowedNames = (
 	file: string,
 ): readonly string[] => [
 	...(allow[file] ?? []),
+	...(GUEST_BUNDLE.test(file) ? (allow["packages/web/dist/"] ?? []) : []),
 	...Object.entries(allow).flatMap(([key, names]) =>
 		key.endsWith("/") && file.startsWith(key) ? names : [],
 	),
@@ -226,6 +227,9 @@ const CJK_FILES = [
  * come from a library (addresses, credentials, names) run over them.
  */
 const BUILT_DIRECTORIES = ["packages/web/dist/"];
+// Only the guest bundler's named, hashed assets get the same treatment. Keep scanning its other files.
+const GUEST_BUNDLE =
+	/^packages\/web\/dist-guest\/assets\/(?:main|page|chunk-(?:main|custompart))-[a-z0-9]{8}\.(?:js|css)$/;
 /** The content hash the bundler puts in a built file's name; other built files and the precache list repeat it. */
 const HASHED = /-([a-z0-9]{8})\.[a-z0-9]+$/;
 
@@ -266,6 +270,7 @@ export function scanTree(
 		file: relative(root, path).split(sep).join("/"),
 	}));
 	const isBuilt = (file: string) =>
+		GUEST_BUNDLE.test(file) ||
 		BUILT_DIRECTORIES.some((directory) => file.startsWith(directory));
 	const hashes = new Set(
 		files.flatMap(({ file }) =>

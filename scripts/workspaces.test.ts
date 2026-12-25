@@ -148,7 +148,18 @@ test("built web bundles skip the Chinese and snowflake checks, but not credentia
 			resolve(dir, "packages/web/dist/chunk.js"),
 			`const words=["${word}"],k=0.${digits};\n`,
 		);
+		const guest = resolve(dir, "packages/web/dist-guest/assets");
+		mkdirSync(guest, { recursive: true });
+		writeFileSync(
+			resolve(guest, "main-abcd1234.js"),
+			`const words=["${word}","${["type", "safe"].join("")}"],k=0.${digits};\n`,
+		);
 		expect(scanTree(dir)).toEqual([]);
+		writeFileSync(resolve(guest, "other.js"), word);
+		writeFileSync(
+			resolve(guest, "chunk-main-abcd1234.js"),
+			`const key = "sk-${"x".repeat(24)}";\n`,
+		);
 		writeFileSync(resolve(dir, "chunk.js"), `const k=${digits};\n`);
 		writeFileSync(
 			resolve(dir, "packages/web/dist/leak.js"),
@@ -159,7 +170,12 @@ test("built web bundles skip the Chinese and snowflake checks, but not credentia
 			scanTree(dir)
 				.map(({ file, kind }) => `${file} ${kind}`)
 				.sort(),
-		).toEqual(["chunk.js snowflake", "packages/web/dist/leak.js credential"]);
+		).toEqual([
+			"chunk.js snowflake",
+			"packages/web/dist-guest/assets/chunk-main-abcd1234.js credential",
+			"packages/web/dist-guest/assets/other.js cjk",
+			"packages/web/dist/leak.js credential",
+		]);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

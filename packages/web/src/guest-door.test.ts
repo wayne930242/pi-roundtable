@@ -6,6 +6,8 @@ import { POCKET_RULES, ROUTES, SPACE_RULES } from "./authz.ts";
 import type { GuestMe } from "./guests/api-types.ts";
 import { GUEST_COOKIE, newToken, tokenHash } from "./guests/sessions.ts";
 import { entryWords } from "./i18n/zh-tw-guests.ts";
+import type { SpaceData, SpacesView } from "./space/api-types.ts";
+import { health, healthHost } from "./space/example/health.ts";
 import { frameDocument } from "./space/frame/document.ts";
 import type { TrialStart } from "./space/frame/trial-server.ts";
 import { bindGuest } from "./space/guests/store.ts";
@@ -19,7 +21,7 @@ import {
 	spaceHost,
 	watch,
 } from "./testing/space-host.ts";
-import { seedCode, seedSpace } from "./testing/space-seed.ts";
+import { seedCode, seedSources, seedSpace } from "./testing/space-seed.ts";
 
 const guests = {
 	hostname: "shared.example.test",
@@ -122,6 +124,35 @@ describeDb("the separate guest listener", () => {
 		});
 		return { person, hash, cookie: `${GUEST_COOKIE}=${token}` };
 	}
+	test("a guest cover uses only the first shared page and matches its visible answers", async () => {
+		const whose = { team: host.team, owner: OWNER };
+		const id = await seedSpace(host.sql, { ...whose, defs: [health] });
+		await seed();
+		await seedSources(host.sql, whose, healthHost.sources ?? {});
+		const { person, cookie } = await session(id, crypto.randomUUID());
+		const headers = { cookie, "x-space-guest": person };
+		const { spaces } = (await (
+			await call("/api/spaces", "GET", headers)
+		).json()) as SpacesView;
+		expect(spaces.map((card) => card.id)).toEqual([id]);
+		const { answers } = (await (
+			await call(`/api/spaces/${id}/data`, "GET", headers)
+		).json()) as SpaceData;
+		const { sleep_last: lead, sleep_7: chart } = answers;
+		if (!lead || !chart) throw new Error("Missing shared answers");
+		expect(lead.name).toBeTruthy();
+		expect(chart.rows.length).toBeGreaterThan(0);
+		expect(spaces[0]?.cover).toEqual({
+			lead: {
+				name: lead.name,
+				text: lead.text,
+				when: lead.when,
+				...(lead.unit !== undefined && { unit: lead.unit }),
+			},
+			bars: chart.rows.flatMap((row) => row.value ?? []),
+			list: null,
+		});
+	});
 	test("the app's routes and other methods, hosts and frame destinations are not here", async () => {
 		const closed = async (response: Response) => {
 			expect(response.status).toBe(404);

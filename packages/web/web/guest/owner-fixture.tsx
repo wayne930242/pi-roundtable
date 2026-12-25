@@ -45,6 +45,7 @@ const person = (
 			address,
 			link,
 			spaces,
+			cloths: spaces.map((space) => (space === title ? "pine" : "wine")),
 			shared,
 			state: status,
 			invitedAt: "2026-12-25T00:00:00Z",

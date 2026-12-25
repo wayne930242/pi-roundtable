@@ -1,4 +1,4 @@
-import type { OnceInput } from "./api-types.ts";
+import type { Cloth, OnceInput } from "./api-types.ts";
 
 /**
  * What an owner does with a Space as a whole. Below `<mount>/api`, for its owner alone:
@@ -37,6 +37,8 @@ export interface GuestInvitation {
 	link: string;
 	/** Names of all Spaces it grants, including the present one if shared. */
 	spaces: string[];
+	/** In the same order, including when two Spaces have the same name. */
+	cloths?: Cloth[];
 	/** This Space is shared, even if the person cannot see it yet. */
 	shared: boolean;
 }

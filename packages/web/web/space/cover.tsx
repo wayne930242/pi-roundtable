@@ -50,6 +50,7 @@ function told({ lead, list }: SpaceCover): string | undefined {
 /** A Space as a book bound in cloth: its own numbers on the cover. */
 export function Cover({ card: { name, cover, cloth } }: { card: SpaceCard }) {
 	const said = cover && told(cover);
+	const list = cover?.list;
 	return (
 		<span className="space-cloth" data-cloth={cloth}>
 			<b>{name}</b>
@@ -58,6 +59,16 @@ export function Cover({ card: { name, cover, cloth } }: { card: SpaceCard }) {
 				<svg viewBox="0 0 120 80" aria-hidden="true" focusable="false">
 					{cover.bars.length ? (
 						<Bars bars={cover.bars} />
+					) : list?.total ? (
+						<g {...LINE}>
+							<path d="M10 74a50 50 0 0 1 100 0" opacity={0.35} />
+							<path
+								d="M10 74a50 50 0 0 1 100 0"
+								pathLength={100}
+								strokeDasharray={`${(100 * (list.total - list.left)) / list.total} 200`}
+								strokeWidth={5}
+							/>
+						</g>
 					) : (
 						<Ticks ticks={cover.list?.ticks ?? []} />
 					)}

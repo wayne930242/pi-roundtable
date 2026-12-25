@@ -55,9 +55,14 @@ export class SpaceViews {
 			const covers: SpaceCard["cover"][] = [];
 			for (const space of shown)
 				covers.push(await this.#cover(ask, access, space));
+			const guestCovers: SpaceCard["cover"][] = [];
+			if (isGuest(me) && !archived)
+				for (const space of shared)
+					guestCovers.push(await this.#cover(ask, access, space));
 			return {
 				shown,
 				covers,
+				guestCovers,
 				seen,
 				shared: archived ? [] : shared,
 				archived: (archived ? shown : others).length,
@@ -81,8 +86,9 @@ export class SpaceViews {
 			}),
 		);
 		const theirs = shared.map(
-			async (space): Promise<SpaceCard> => ({
+			async (space, at): Promise<SpaceCard> => ({
 				...cardOf(space),
+				cover: found.guestCovers[at] ?? null,
 				by:
 					isGuest(me) && this.options.guests
 						? this.options.guests.ownerName
@@ -106,7 +112,11 @@ export class SpaceViews {
 			return await ask(async (part) => {
 				const { def } = await this.desk.definitions.live(part, space);
 				const at = this.#reading(access, space);
-				return coverOf(def, (query) => answerQuery(part, at, def, query));
+				return coverOf(
+					def,
+					(query) => answerQuery(part, at, def, query),
+					space.right === "shared" ? sharedView(def) : undefined,
+				);
 			});
 		} catch (error) {
 			this.host.logger.warn(

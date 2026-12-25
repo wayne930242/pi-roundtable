@@ -161,9 +161,25 @@
 	line-height: 1.4;
 	gap: 0;
 }
-.invite-pair .danger {
-	background: var(--danger);
-	color: var(--surface);
+.invite-pair .secondary.danger {
+	background: var(--surface-2);
+	color: var(--danger);
+	border-color: transparent;
+}
+.invite .space-allow {
+	background: var(--bg);
+}
+.invite .secondary.invite-quiet {
+	background: transparent;
+	border: 1px solid var(--border);
+	color: var(--muted);
+}
+.invite .invite-more {
+	width: 100%;
+	margin-top: 14px;
+}
+.invite #invite-help {
+	margin-top: 8px;
 }
 .invite-add {
 	margin-top: 14px;
@@ -196,7 +212,7 @@
 	height: 22px;
 	border-radius: 2px 4px 4px 2px;
 	background:
-		linear-gradient(90deg, #0004 0 2px, transparent 2px), var(--accent);
+		linear-gradient(90deg, #0004 0 2px, transparent 2px), var(--cloth, #2f4f47);
 }
 
 .space-rename {

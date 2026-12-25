@@ -29,6 +29,8 @@ export type Lost = {
 	is: "lost";
 	/** The sign-in refused it. */
 	signedOut?: true;
+	/** The guest entry explicitly refused this attempt before saving it. */
+	expired?: true;
 };
 export type Outcome =
 	| { is: "saved"; record: SpaceRecord; rev: number }
@@ -54,6 +56,11 @@ export function refusalOf(failure: unknown): Refused | Lost {
 	if (!(failure instanceof ApiFailure) || !answered(failure))
 		return { is: "lost" };
 	// The right is asked again after a write: by then the record can be there.
+	if (
+		failure.status === 401 &&
+		(failure.body as { code?: string } | undefined)?.code === "expired"
+	)
+		return { is: "lost", signedOut: true, expired: true };
 	if (failure.status === 401 || failure.status === 403)
 		return { is: "lost", signedOut: true };
 	if (failure.status === 404) return { is: "lost" };
