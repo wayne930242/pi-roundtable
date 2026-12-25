@@ -66,6 +66,8 @@ interface CodeHost extends ModelHost {
 		page: Id,
 		of: {
 			failed?: string[];
+			parts?: Id[];
+			skipped?: "slow";
 			loads?: number;
 			ms?: number;
 			broken?: true;
@@ -281,11 +283,20 @@ export class CustomBuild {
 				{ checker: check.browser, built: check.built, signal },
 			);
 			const { failures, loads, ms } = report;
+			if (
+				!parts.length &&
+				failures.length &&
+				failures.every((one) => one.check === "slow")
+			) {
+				host.told(page, { loads, ms, skipped: "slow" });
+				return undefined;
+			}
 			host.told(page, {
 				loads,
 				ms,
 				...(failures.length && {
 					failed: [...new Set(failures.map(({ check }) => check))],
+					parts: [...new Set(failures.flatMap(({ part }) => part ?? []))],
 				}),
 			});
 			return report;

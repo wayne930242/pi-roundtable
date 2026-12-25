@@ -11,6 +11,7 @@ import type { Definitions } from "../definitions.ts";
 import { SpaceStore } from "../store.ts";
 import type { SpaceSync } from "../sync.ts";
 import { CustomBuild } from "./custom-build.ts";
+import { idsIn } from "./draw-seen.ts";
 import { faultOf, fitting, runQueries } from "./fitness.ts";
 import { BUILDER } from "./limits.ts";
 import { reopened } from "./login.ts";
@@ -300,13 +301,24 @@ export class BuilderRuns {
 			locale: app.presentation?.locale,
 			at,
 			failed: (kind) => this.#noAnswer(kind, turn),
-			told: (page, of) =>
-				app.logger[of.broken ? "warn" : "info"](
-					{ plan: turn.id, page, ...of },
-					of.broken
-						? "the check of a page could not run"
-						: "a page was tried in the sealed browser",
-				),
+			told: (id, { parts = [], ...of }) => {
+				const page = plan.def.pages.findIndex((one) => one.id === id);
+				const on = plan.def.pages[page];
+				const ids = on ? idsIn(on, [...on.main, ...on.side]) : [];
+				app.logger[of.broken || of.skipped ? "warn" : "info"](
+					{
+						plan: turn.id,
+						page: page + 1,
+						parts: parts.map((part) => ids.indexOf(part) + 1),
+						...of,
+					},
+					of.skipped
+						? "the check of a ready page ran out of time and was skipped"
+						: of.broken
+							? "the check of a page could not run"
+							: "a page was tried in the sealed browser",
+				);
+			},
 		});
 	}
 	#noAnswer(kind: object, { id }: HeldTurn): void {
