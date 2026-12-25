@@ -38,6 +38,12 @@ jobs:
         working-directory: packages/web
         env:
           SPACE_FRAME_TEST: "1"
-          SPACE_CHECK_PICTURES: "1"
+          SPACE_CHECK_PICTURES: /tmp/pictures
         run: |
+          mkdir -p /tmp/pictures
           bun test $(ls src/space/check/*.docker.test.ts src/space/builder/*.docker.test.ts 2>/dev/null)
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pictures
+          path: /tmp/pictures
