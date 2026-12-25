@@ -21,7 +21,10 @@ export function lookOf(box: HTMLElement): Look {
 		tokens: {},
 	};
 	// A colour that is one thing by day and another by night goes in as what it is now.
+	// Each is read at once: under a transition, as `tokens.css` gives everything where little motion is
+	// wanted, that would be the colour before it.
 	const probe = document.createElement("i");
+	probe.style.setProperty("transition", "none", "important");
 	box.append(probe);
 	for (const token of LOOK_TOKENS) {
 		const written = page.getPropertyValue(token).trim();
