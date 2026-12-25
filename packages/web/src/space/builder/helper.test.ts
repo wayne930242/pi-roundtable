@@ -291,10 +291,11 @@ test("the owner sees a field named like its kind only once, without a latest-rec
 	expect(readTexts("Count", { el, def }, { el: old, def }, {}, say)).toEqual([
 		"“Count” does not read any more: Job",
 	]);
-	const shared = addressed(comparedWith(sheet({ el }), world, say)(def), [
-		"Lee",
-	]);
-	expect(shared[0]).toContain("Job (Job) · latest record");
+	const live = sheet({ el });
+	const shared = () => addressed(comparedWith(live, world, say)(def), ["Lee"]);
+	expect(shared()[0]).toContain("Job (Size (now Job)) · latest record");
+	live.kinds = def.kinds;
+	expect(shared()[0]).toContain("Job (Job) · latest record");
 });
 test("a line crosses its limit even when several samples share the highest value", () => {
 	const svg = picture({
