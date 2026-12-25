@@ -228,7 +228,7 @@ export class Talks implements TalkHost {
 		tell(
 			before === null
 				? t("{name} is ready", { name: space.view.name })
-				: t("Done. The new look is up."),
+				: withUndo(t("Done. The new look is up."), live.undoDisclosure),
 			before === null
 				? undefined
 				: () => void this.back(live.space, before, version, wentBackOne()),
@@ -267,7 +267,7 @@ export class Talks implements TalkHost {
 			const { version, before } = outcome.answer;
 			if (this.#seen?.how === "over") this.hide();
 			tell(
-				said,
+				withUndo(said, outcome.answer.undoDisclosure),
 				() =>
 					void this.back(
 						id,
@@ -285,6 +285,12 @@ export class Talks implements TalkHost {
 		this.revision += 1;
 		this.#changed.emit();
 	}
+}
+
+function withUndo(text: string, lines?: string[]) {
+	return lines?.length
+		? `${text} ${t("If you undo this: {what}", { what: lines.join(" ") })}`
+		: text;
 }
 
 /** What a change of a plan says in a few words. `calls`: he hears of it wherever he is. */

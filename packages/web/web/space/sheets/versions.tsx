@@ -23,7 +23,7 @@ export function VersionsSheet({
 		book,
 		`spaces/${space.id}/versions`,
 		open,
-		`${space.view?.version}`,
+		JSON.stringify([space.view?.version, space.view?.people]),
 	);
 	return (
 		<Sheet open={open} title={t("How it looked before")} onClose={onClose}>
@@ -40,6 +40,9 @@ export function VersionsSheet({
 								<span>
 									{say}
 									<small>{when}</small>
+									{one.disclosure?.map((text) => (
+										<small key={text}>{text}</small>
+									))}
 								</span>
 								{now ? (
 									<b>{t("Now")}</b>
