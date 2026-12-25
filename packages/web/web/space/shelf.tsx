@@ -35,7 +35,7 @@ export function SpaceShelf() {
 					<h1>{t("Spaces")}</h1>
 				</header>
 				<div className="steady-body">
-					{ready && !book.only ? (
+					{ready && !book.only && !(book.failed && !book.cards?.length) ? (
 						<Books book={book} cards={book.cards ?? []} />
 					) : book?.failed ? (
 						<div className="space-alone">

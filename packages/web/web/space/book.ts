@@ -1,4 +1,5 @@
 import type { SpaceCard, SpacesView } from "../../src/api-types.ts";
+import { ApiFailure } from "../lib/api.ts";
 import { PocketServer } from "../lib/pocket-server.ts";
 import { signal } from "../lib/signal.ts";
 import { Talks } from "./builder/talks.ts";
@@ -50,9 +51,14 @@ export class SpacesBook {
 			this.cards = spaces;
 			this.archived = archived;
 			this.failed = false;
-		} catch {
+		} catch (failure) {
 			if (this.ended.aborted || serial !== this.#serial) return;
 			this.failed = true;
+			// There is nothing here for him any more, so nothing of it stays in view.
+			if (failure instanceof ApiFailure && failure.status === 404) {
+				this.cards = [];
+				this.archived = 0;
+			}
 		}
 		this.#emit();
 	}
