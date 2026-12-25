@@ -35,10 +35,11 @@ export function PlanView({ book, talk, turn, onWords, onPress }: PlanProps) {
 		void talk.press(turn.id, act);
 	};
 	const busy = talk.pressing?.plan === turn.id;
-	const folded = drawing ? foldedOf(turn.also.here) : 0;
+	const buildable = turn.may === "build" && !talk.working;
+	const folded = buildable && drawing ? foldedOf(turn.also.here) : 0;
 	const note = talk.note?.plan === turn.id ? talk.note.text : "";
 	const build = (label: string, main = true) =>
-		turn.may === "build" && !talk.working ? (
+		buildable ? (
 			<button
 				type="button"
 				className={main ? undefined : "secondary"}
@@ -51,16 +52,15 @@ export function PlanView({ book, talk, turn, onWords, onPress }: PlanProps) {
 			</button>
 		) : null;
 	// Not all that is told is in view, and he knows it before he presses.
-	const above =
-		folded && turn.may === "build" ? (
-			<p id={more} className="space-more">
-				{plural(
-					folded,
-					"{count} more change is told above",
-					"{count} more changes are told above",
-				)}
-			</p>
-		) : null;
+	const above = folded ? (
+		<p id={more} className="space-more">
+			{plural(
+				folded,
+				"{count} more change is told above",
+				"{count} more changes are told above",
+			)}
+		</p>
+	) : null;
 	const otherwise = (label: string) => (
 		<button type="button" className="secondary" onClick={onWords}>
 			{label}

@@ -8,7 +8,7 @@ export function inkOf(svg: string): string {
 	let ink = "";
 	/** For each open group, whether it is pale. */
 	const open: boolean[] = [];
-	for (const piece of svg.split(/(<g[ >][^>]*>?|<\/g>)/)) {
+	for (const piece of svg.split(/(<g(?: [^>]*)?>|<\/g>)/)) {
 		if (piece.startsWith("<g")) open.push(piece.includes('"old"'));
 		else if (piece === "</g>") open.pop();
 		else if (!open.includes(true)) ink += piece;

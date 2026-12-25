@@ -121,7 +121,10 @@ export interface PlanTurn extends TurnHead {
 		/**
 		 * What neither the drawing nor a name above tells: a part that goes or comes and goes, what a
 		 * press sends or starts, another name, cover or order, what is further down than the drawing.
-		 * Sentences in the host's language, written by the server, the most telling first.
+		 * Of a live page that is not drawn it tells everything that differs, and of a new one what it
+		 * can start and what its forms record; such a sentence begins with the name of its page.
+		 * Sentences in the host's language, written by the server, the most telling first. One that
+		 * holds what a button sends can be as long as that is.
 		 */
 		here: string[];
 	};
