@@ -10,7 +10,7 @@ import type { FramePass } from "../../../src/space/frame/trial.ts";
 import type { FrameChange } from "../../../src/space/frame/writes.ts";
 import type { FrameData } from "../../../src/space/frame-protocol.ts";
 import type { Kind } from "../../../src/space/types.ts";
-import { useShown } from "../../lib/pane.ts";
+import { useShown } from "../../lib/visibility.ts";
 import { draftKey } from "../kept-parts.ts";
 import { bridge } from "./bridge.ts";
 import { ChangeSheet, isOfKind } from "./change-sheet.tsx";

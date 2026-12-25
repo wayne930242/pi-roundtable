@@ -134,7 +134,6 @@ export function guestListener({
 	}
 	async function seated(
 		request: Request,
-		path: string,
 		route: Route,
 		seat: GuestSeat,
 	): Promise<Response> {
@@ -245,7 +244,7 @@ export function guestListener({
 						if ("code" in current) return absent(current);
 						if (current.id !== seat.id || current.team !== seat.team)
 							return missing();
-						return seated(body, path, route, current);
+						return seated(body, route, current);
 					}),
 				);
 			});

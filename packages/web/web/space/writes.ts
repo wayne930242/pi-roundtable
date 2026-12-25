@@ -5,8 +5,9 @@ import type {
 	ValueFault,
 } from "../../src/api-types.ts";
 import type { Id, Literal } from "../../src/space/types.ts";
-import { ApiFailure } from "../lib/api.ts";
-import { answered, type PocketServer } from "../lib/pocket-server.ts";
+import { answered } from "../lib/answered.ts";
+import { ApiFailure } from "../lib/api-failure.ts";
+import type { PocketServer } from "../lib/pocket-server.ts";
 
 /** One request that changes a record. Sent again it is the very same, so it is done once. */
 export interface Ask {
@@ -34,7 +35,10 @@ export type Outcome =
 	| Refused
 	| Lost;
 
-export async function send(server: PocketServer, ask: Ask): Promise<Outcome> {
+export async function send(
+	server: Pick<PocketServer, "ask">,
+	ask: Ask,
+): Promise<Outcome> {
 	try {
 		const { record, rev } = await server.ask<{
 			record: SpaceRecord;

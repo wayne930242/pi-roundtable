@@ -2,8 +2,8 @@ import { useEffect } from "react";
 import type { RefusalCode } from "../../src/api-types.ts";
 import { store, useSelector } from "../lib/app-store.ts";
 import { translate as t } from "../lib/messages.ts";
-import { dismissToast, expandToast, toast, useToasts } from "../lib/toast.ts";
-import { Icon } from "./icons.tsx";
+import { toast } from "../lib/toast.ts";
+import { Notices } from "./notices.tsx";
 
 /** What a refusal of the server says to the person. */
 function refusalText(code: RefusalCode): string {
@@ -41,51 +41,11 @@ function refusalText(code: RefusalCode): string {
 
 /** Shows the notices, and turns a refusal the server sends into one. */
 export function Toaster() {
-	const toasts = useToasts();
 	const refusal = useSelector((state) => state.refusal);
 	useEffect(() => {
 		if (!refusal) return;
 		toast(refusalText(refusal), "danger");
 		store.dispatch({ type: "refusal_dismissed" });
 	}, [refusal]);
-	return (
-		<div className="toaster" role="status" aria-live="polite">
-			{toasts.map((one) => (
-				<div key={one.id} className="toast" data-tone={one.tone}>
-					<span>
-						{one.text}
-						{one.full && !one.expanded ? (
-							<button
-								className="secondary toast-action"
-								type="button"
-								onClick={() => expandToast(one.id)}
-							>
-								{t("Show all")}
-							</button>
-						) : null}
-					</span>
-					{one.action ? (
-						<button
-							type="button"
-							className="secondary toast-action"
-							onClick={() => {
-								dismissToast(one.id);
-								one.action?.run();
-							}}
-						>
-							{one.action.label}
-						</button>
-					) : null}
-					<button
-						type="button"
-						className="icon-button"
-						aria-label={t("Dismiss")}
-						onClick={() => dismissToast(one.id)}
-					>
-						<Icon name="close" size={16} />
-					</button>
-				</div>
-			))}
-		</div>
-	);
+	return <Notices />;
 }

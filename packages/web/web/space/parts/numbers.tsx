@@ -75,6 +75,7 @@ export function NumbersPart({ el, lead, rest, refresh }: PartView<"Numbers">) {
 /** How old the numbers of a source are, and the way to fetch them again. */
 function Copy({ el, source }: { el: Id; source: Id }) {
 	const space = useSpace();
+	if (!space.owner) return <CopyLine source={source} />;
 	const state = space.presses.of(el);
 	return (
 		<>

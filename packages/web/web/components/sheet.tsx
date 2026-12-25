@@ -7,7 +7,7 @@ import {
 } from "react";
 import { translate as t } from "../lib/messages.ts";
 import { reducedMotion } from "../lib/motion.ts";
-import { usePane } from "../lib/pane.ts";
+import { usePane } from "../lib/visibility.ts";
 import { Icon } from "./icons.tsx";
 
 /** How far a drag must go, or how fast it must be, to dismiss the sheet. */
