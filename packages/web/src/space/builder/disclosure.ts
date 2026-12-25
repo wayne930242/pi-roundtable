@@ -12,7 +12,10 @@ const limit = (q: Query) => q.limit ?? LIMITS.rows;
 /** Filtering before a limit can bring older rows into view. A different filter,
  * even a stricter one, is not enough to prove that no more will be sent. */
 function covers(a: Query, b: Query) {
-	if (a.from !== b.from || a.pick !== b.pick || !same(filters(a), filters(b)))
+	if (a.from !== b.from || !same(filters(a), filters(b))) return false;
+	// The same newest row is selected before presentation order is applied.
+	// Its text, number and date still have to be covered individually below.
+	if (a.pick !== b.pick && !(a.pick === "rows" && b.pick === "last"))
 		return false;
 	if (a.days !== undefined && (b.days === undefined || a.days < b.days))
 		return false;
@@ -138,6 +141,9 @@ export function readings(
 				!covering.some(
 					(a) =>
 						a.facts.has(key) ||
+						(key === "newest" && a.facts.has("when")) ||
+						(key.endsWith(":rounded") &&
+							a.facts.has(key.replace(/:rounded$/, ":number"))) ||
 						(key.startsWith("fallback:") &&
 							a.facts.has(`text:${key.split(":")[2]}`)),
 				),
