@@ -97,7 +97,8 @@ test("invisible text never reaches storage, emoji sequences do", async () => {
 
 test("ordinary lines, accents, scripts and emoji survive unchanged", async () => {
 	await start();
-	const name = "一行\r\n第二行\t葛\u{E0100} cafe\u0301 عربي עִבְרִית 👨🏽‍👩🏿‍👧";
+	const name =
+		"\u4e00\u884c\r\n\u7b2c\u4e8c\u884c\t\u845b\u{E0100} cafe\u0301 عربي עִבְרִית 👨🏽‍👩🏿‍👧";
 	expect((await done(f.ask(adding({ ...place, name })))).ok).toBe(true);
 	expect(f.server.writes()[0]?.body).toMatchObject({ vals: { name } });
 });
