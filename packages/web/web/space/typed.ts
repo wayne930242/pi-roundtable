@@ -25,12 +25,19 @@ export const beyond = (typed: Typed, shown: Iterable<Id>): Typed => {
 	);
 };
 
-/** The words as one text. An empty field and one never touched say the same. */
-export const wordsOf = (typed: Typed): string =>
+/** All that he touched as one text: in a change, a field he emptied says something too. */
+export const touchedIn = (typed: Typed): string =>
 	JSON.stringify(
-		Object.entries(typed)
-			.filter(([, value]) => value !== "" && value !== false)
-			.sort(([left], [right]) => (left < right ? -1 : 1)),
+		Object.entries(typed).sort(([left], [right]) => (left < right ? -1 : 1)),
+	);
+/** The words as one text. In a new record an empty field and one never touched say the same. */
+export const wordsOf = (typed: Typed): string =>
+	touchedIn(
+		Object.fromEntries(
+			Object.entries(typed).filter(
+				([, value]) => value !== "" && value !== false,
+			),
+		),
 	);
 /** Whether two pages hold the very same words. */
 export const sameWords = (one: Typed, other: Typed): boolean =>

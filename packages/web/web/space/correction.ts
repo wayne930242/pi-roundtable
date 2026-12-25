@@ -15,10 +15,9 @@ import {
 	beyond,
 	liveFields,
 	readTyped,
-	sameWords,
 	type Typed,
+	touchedIn,
 	typedValue,
-	wordsOf,
 } from "./typed.ts";
 import { faultsOf, refusalText } from "./wording.ts";
 import { type Ask, isPutBack } from "./writes.ts";
@@ -46,7 +45,7 @@ const isBegun = ({ typed, doubt }: Kept): boolean =>
 	doubt !== undefined || Object.keys(typed).length > 0;
 const isSame = (one: Kept, other: Kept): boolean =>
 	one.doubt?.body.requestId === other.doubt?.body.requestId &&
-	sameWords(one.typed, other.typed);
+	touchedIn(one.typed) === touchedIn(other.typed);
 const withBeside = ({ beside: _, ...kept }: Kept, beside: Kept[]): Kept => ({
 	...kept,
 	...(beside.length && { beside }),
@@ -65,7 +64,7 @@ function join(copies: readonly Kept[]): Kept | undefined {
 /** What stands here without the changes that another page saved. */
 function unsaved(kept: Kept, sent: SentWords): Kept {
 	const isSent = ({ typed, doubt }: Kept) =>
-		sent.took(doubt?.body.requestId) || (!doubt && sent.has(wordsOf(typed)));
+		sent.took(doubt?.body.requestId) || (!doubt && sent.has(touchedIn(typed)));
 	const left = (kept.beside ?? []).filter((one) => !isSent(one));
 	const { doubt: _doubt, ...rest } = kept;
 	return withBeside(isSent(kept) ? { ...rest, typed: {} } : kept, left);
@@ -226,7 +225,7 @@ export class Correction {
 		const saved = outcome.is === "saved" && !isPutBack(doubt);
 		const { vals } = doubt.body;
 		if (saved && vals)
-			this.#words.sent(doubt.body.requestId, wordsOf(kept.typed));
+			this.#words.sent(doubt.body.requestId, touchedIn(kept.typed));
 		const typed = saved
 			? beyond(kept.typed, vals ? Object.keys(vals) : this.#live())
 			: kept.typed;
@@ -342,7 +341,7 @@ export class Correction {
 		}
 		this.#clear();
 		const { requestId, vals } = ask.body;
-		if (vals) this.#words.sent(requestId, wordsOf(kept.typed));
+		if (vals) this.#words.sent(requestId, touchedIn(kept.typed));
 		this.#rest(vals ? Object.keys(vals) : this.#live());
 		if (record.gone) this.space.removed(record);
 		else if (again) this.space.done(t("It was saved after all."));
