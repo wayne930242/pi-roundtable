@@ -6,11 +6,13 @@ import {
 	builderHost,
 	heldRecords,
 	onePageMore,
+	seenOf,
 	uuid,
 } from "../testing/builder-host.ts";
 import { shelfOf } from "../testing/shelf-host.ts";
 import { OWNER } from "../testing/space-host.ts";
 import { addVersion, seedSpace } from "../testing/space-seed.ts";
+import type { PlanTurn } from "./api-types.ts";
 import { health } from "./example/health.ts";
 import type { SpaceChanged } from "./share-types.ts";
 
@@ -23,8 +25,12 @@ describeDb("the name of a Space", () => {
 	const named = (space: string, name: string, requestId?: string) =>
 		host.ok<SpaceChanged>(rename(space, name, requestId));
 	const nameOf = async (space: string) => (await host.view(space)).name;
-	const build = (id: string) =>
-		host.request(`/plans/${id}/build`, "POST", { requestId: uuid() });
+	/** Presses on a plan as he saw it. */
+	const build = (plan: PlanTurn) =>
+		host.request(`/plans/${plan.id}/build`, "POST", {
+			requestId: uuid(),
+			...seenOf(plan),
+		});
 
 	beforeAll(async () => {
 		host = await builderHost();
@@ -66,7 +72,7 @@ describeDb("the name of a Space", () => {
 		const old = await host.drawn("Weight", onePageMore(), space);
 		await named(space, "By hand");
 		expect((await host.settled(old.id, "replaced")).state).toBe("replaced");
-		expect((await build(old.id)).status).toBe(409);
+		expect((await build(old)).status).toBe(409);
 		await host.made("Weight", onePageMore(), space);
 		expect(await nameOf(space)).toBe("By hand");
 	});
@@ -99,10 +105,10 @@ describeDb("the name of a Space", () => {
 		const act = shelf.once();
 		await shelf.archive(space, act);
 		call.answer(JSON.stringify(onePageMore()));
-		await host.settled(turn.id, "open");
-		expect(await host.refusal(build(turn.id))).toEqual([409, "archived"]);
+		const open = await host.settled(turn.id, "open");
+		expect(await host.refusal(build(open))).toEqual([409, "archived"]);
 		await shelf.restore(space, act.requestId);
-		expect((await build(turn.id)).status).toBe(200);
+		expect((await build(open)).status).toBe(200);
 		await host.settled(turn.id, "live");
 	});
 
