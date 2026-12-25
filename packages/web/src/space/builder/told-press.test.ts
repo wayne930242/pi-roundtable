@@ -105,12 +105,16 @@ describeDb("what the owner was told at the press", () => {
 			}),
 			space,
 		);
-		expect(plan.also.here[0]).toContain("20");
+		expect(plan.also.here.slice(0, plan.also.disclosures).join()).toContain(
+			"up to 20 records",
+		);
 		// The swap must derive this from what would go live, not a saved sentence.
 		await host.sql`UPDATE web_space_turns SET body=jsonb_set(body, '{plan,def,queries,kg_all,limit}', '100') WHERE id=${plan.id}`;
 		await changed(await press(plan));
 		const now = await host.settled(plan.id, "open");
-		expect(now.also.here[0]).toContain("100");
+		expect(now.also.here.slice(0, now.also.disclosures).join()).toContain(
+			"up to 100 records",
+		);
 		await host.sql`UPDATE web_space_turns SET body=jsonb_set(body, '{plan,def,queries,kg_all,limit}', '1') WHERE id=${plan.id}`;
 		expect((await press(now)).status).toBe(200);
 		await host.settled(plan.id, "live");
