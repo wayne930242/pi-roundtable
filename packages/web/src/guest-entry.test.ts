@@ -201,6 +201,33 @@ test("a stale tab can restart sign-in without clearing the newer tab's cookie", 
 	}
 });
 
+test("a sixth sign-in gets the same away page and a real wait, without touching any cookie", async () => {
+	const call = door();
+	const fake = await pretendGoogle(options.clientId);
+	try {
+		const finish = async (sub: string) => {
+			const { path, cookie } = fake.authorize(await call("/login"), { sub });
+			return call(path, "", undefined, cookie);
+		};
+		for (let i = 0; i < 5; i++) expect((await finish("one")).status).toBe(303);
+		const pages: string[] = [];
+		for (const sub of ["one", "unknown"]) {
+			const response = await finish(sub);
+			expect(response.status).toBe(429);
+			const retry = Number(response.headers.get("retry-after"));
+			expect(retry).toBeGreaterThan(55);
+			expect(retry).toBeLessThanOrEqual(60);
+			expect(response.headers.getSetCookie()).toEqual([]);
+			pages.push(await response.text());
+		}
+		expect(pages[0]).toContain(entryWords.away);
+		expect(pages[1]).toBe(pages[0]);
+		expect(fake.fixture.exchanges).toBe(5);
+	} finally {
+		fake.stop();
+	}
+});
+
 test("the door refuses nonliteral paths but leaves query parameters alone", async () => {
 	const call = door();
 	const paths = [

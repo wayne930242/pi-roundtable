@@ -141,6 +141,25 @@ test("request and database slots are bounded, pass along a vacancy, and time out
 	await first;
 });
 
+test("four guests reading two stalled bodies apiece cannot block a fifth guest's entry", async () => {
+	const limits = new GuestLimits();
+	const held = Promise.withResolvers<Response>();
+	const posts = Array.from({ length: 8 }, (_, i) =>
+		limits.guest(`${i >> 1}`, true, () =>
+			limits.bodies.run(() => held.promise),
+		),
+	);
+	try {
+		const next = await limits.guest("fifth", true, () =>
+			limits.bodies.run(async () => new Response()),
+		);
+		expect(next.status).toBe(200);
+	} finally {
+		held.resolve(new Response());
+		await Promise.all(posts);
+	}
+});
+
 test("a wait behind two slots times out with a retry hint and never runs later", async () => {
 	const limits = new GuestLimits();
 	const hold = Promise.withResolvers<Response>();
