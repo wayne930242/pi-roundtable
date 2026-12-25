@@ -2,7 +2,7 @@ import type { SQL } from "bun";
 import type { OwnerAppOptions } from "../app/app-options.ts";
 import { missing } from "../app/task-http.ts";
 import { errorKind } from "../pocket/error-kind.ts";
-import type { OpenSpace, SpaceAccess } from "./access.ts";
+import { type OpenSpace, revFor, type SpaceAccess } from "./access.ts";
 import type {
 	SpaceCard,
 	SpaceData,
@@ -13,7 +13,7 @@ import { around } from "./around.ts";
 import { coverOf } from "./cover.ts";
 import type { DataAsked } from "./input.ts";
 import { offersDays, sourcesOf } from "./parts.ts";
-import { nameOf, sharedWith } from "./people.ts";
+import { grantsOf, nameOf, sharedWith } from "./people.ts";
 import type { PressDesk } from "./press.ts";
 import { answerQuery, type Reading } from "./query.ts";
 import { type Ask, readAtOnce } from "./reading.ts";
@@ -47,7 +47,9 @@ export class SpaceViews {
 			if (!access.owns && !shared.length) throw missing();
 			const seen: { space: string; person: string }[] =
 				await tx`SELECT space_id::text AS space, person_id AS person FROM web_space_shares
-				WHERE team_id = ${team} AND owner_id = ${me} ORDER BY since, person_id`;
+				WHERE team_id = ${team} AND owner_id = ${me}
+				AND EXISTS (SELECT 1 FROM principals p WHERE p.id=person_id AND p.disabled_at IS NULL)
+				ORDER BY since, person_id`;
 			const covers: SpaceCard["cover"][] = [];
 			for (const space of shown)
 				covers.push(await this.#cover(ask, access, space));
@@ -60,11 +62,18 @@ export class SpaceViews {
 			};
 		});
 		const { shown, covers, seen, shared } = found;
+		const active = new Set(
+			await sharedWith(this.host, access, [
+				...new Set(seen.map(({ person }) => person)),
+			]),
+		);
 		const own = shown.map(
 			async (space, at): Promise<SpaceCard> => ({
 				...cardOf(space),
 				people: await this.#names(
-					seen.flatMap((one) => (one.space === space.id ? one.person : [])),
+					seen.flatMap((one) =>
+						one.space === space.id && active.has(one.person) ? one.person : [],
+					),
 				),
 				cover: covers[at] ?? null,
 			}),
@@ -125,7 +134,11 @@ export class SpaceViews {
 			const space = await this.#find(tx, access, id, seen);
 			return { space, live: await definitions.live(tx, space) };
 		});
-		const head = { ...cardOf(space), version: live.version, rev: space.rev };
+		const head = {
+			...cardOf(space),
+			version: live.version,
+			rev: revFor(space),
+		};
 		const { cover: _, ...told } = head;
 		if (space.right === "shared") {
 			const { def } = sharedView(live.def);
@@ -144,7 +157,11 @@ export class SpaceViews {
 			};
 		}
 		const whose = { team: access.team, owner: space.owner };
-		const people = await sharedWith(this.host.database, access.team, id);
+		const people = await sharedWith(
+			this.host,
+			access,
+			await grantsOf(this.host.database, access.team, id),
+		);
 		return {
 			...told,
 			people: await this.#names(people),
@@ -194,7 +211,7 @@ export class SpaceViews {
 					}
 				const data: SpaceData = {
 					version,
-					rev: space.rev,
+					rev: revFor(space),
 					answers: Object.fromEntries(answers),
 					failed,
 					sources: own ? await sources.copies(tx, whose, sourcesOf(def)) : {},

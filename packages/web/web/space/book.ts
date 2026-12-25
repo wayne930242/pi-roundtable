@@ -32,6 +32,8 @@ export class SpacesBook {
 	last: string | undefined;
 	readonly #open = new Map<string, OpenSpace>();
 	readonly #told = new Set<string>();
+	/** Notices about who sees a Space, by the Space. */
+	readonly #shares = new Map<string, AbortController>();
 	#timer: ReturnType<typeof setTimeout> | undefined;
 	#serial = 0;
 
@@ -49,6 +51,8 @@ export class SpacesBook {
 			const { spaces, archived } = await this.server.ask<SpacesView>("spaces");
 			if (this.ended.aborted || serial !== this.#serial) return;
 			this.cards = spaces;
+			for (const id of [...this.#shares.keys()])
+				if (!spaces.some((one) => one.id === id)) this.putAway(id);
 			this.archived = archived;
 			this.failed = false;
 		} catch (failure) {
@@ -107,6 +111,18 @@ export class SpacesBook {
 		return names.size;
 	}
 
+	/** For how long a notice about who sees this Space holds: until it is archived, or this login ends. */
+	sharing(id: string): AbortSignal {
+		const until = this.#shares.get(id) ?? new AbortController();
+		this.#shares.set(id, until);
+		return until.signal;
+	}
+	/** It was archived, and with that nobody else sees it. */
+	putAway(id: string): void {
+		this.#shares.get(id)?.abort();
+		this.#shares.delete(id);
+	}
+
 	/** The server told of a change of these. */
 	changed(ids: readonly string[]): void {
 		for (const id of ids) this.#told.add(id);
@@ -127,6 +143,7 @@ export class SpacesBook {
 
 	close(): void {
 		clearTimeout(this.#timer);
+		for (const id of [...this.#shares.keys()]) this.putAway(id);
 		this.#ended.abort();
 	}
 

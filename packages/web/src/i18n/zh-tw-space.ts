@@ -36,13 +36,13 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"They have to sign in to see it. Once you stop it, they see nothing of it.":
 		"他們要登入才看得到。停止以後馬上就看不到。",
 	"Sees it, and can add an entry": "看得到，也能記一筆",
+	"Can't see it now: the account is disabled": "現在看不到，帳號停用中",
+	"Can't see it now: unable to sign in": "現在看不到，無法登入",
 	"Someone else": "再加一個人",
-	"{name} sees every page and can add an entry, but cannot press any other button or change this Space. Pages you add later are seen too.":
-		"{name}看得到每一頁，也可以記一筆。不能按其他按鈕，也不能改這個空間。以後新加的頁面也看得到。",
+	"{name} sees every page and can add an entry, but cannot ask a knight, or change a schedule or this Space. Pages you add later are seen too.":
+		"{name}看得到每一頁，也可以記一筆。不能請騎士或改排程，也不能改這個空間。以後新加的頁面也看得到。",
 	"Share with {name}": "分享給{name}",
 	"Stop sharing with {name}": "停止分享給{name}",
-	"{name} sees it now": "{name}看得到了",
-	"{name} does not see it any more": "{name}看不到了",
 	"As {name} sees it": "{name}看到的樣子",
 	"Back to mine": "回到我的",
 	"This is a preview. Nothing is recorded.": "這是預覽，不會記下來",
@@ -51,14 +51,11 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"Save the name": "存成這個名字",
 	"It is called “{name}” now": "改名叫「{name}」了",
 	"Archived “{name}”": "已封存「{name}」",
-	"Archived “{name}”, and its schedules are paused":
-		"已封存「{name}」，排程也停了",
-	"Archived “{name}”. This still runs by itself: {titles}":
-		"已封存「{name}」。這裡停不了{titles}，它還會照時間跑",
+	"Paused: {titles}": "排程停了：{titles}",
+	"Still paused: {titles}": "排程還停著：{titles}",
+	"This still runs by itself: {titles}": "這裡停不了{titles}，還會照時間跑",
 	"“{name}” is back": "「{name}」放回來了",
-	"“{name}” is back as it was": "「{name}」放回來了，跟原本一樣",
-	"“{name}” is back, and its schedules are still paused":
-		"「{name}」放回來了，排程還停著",
+	"{first}. {next}": "{first}。{next}",
 	"Put “{name}” back": "把「{name}」放回來",
 	"All that is in them is kept. Their schedules are paused, and nobody else sees them.":
 		"內容都留著，排程停著，也沒有分享給誰。",
@@ -239,6 +236,8 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"It was deleted elsewhere meanwhile.": "這一筆剛才在別處刪掉了。",
 	"That did not go through. Press again.": "沒有存成，再按一次。",
 	"This Space holds as many records as it can.": "這個空間的紀錄已經滿了。",
+	"You added {count} entries here today. You can go on tomorrow.":
+		"今天在這裡記了 {count} 筆，明天可以再記。",
 	"The sign-in has ended. Reload the page to sign in again.":
 		"登入已經結束。重新載入頁面再登入。",
 	"That could not be saved.": "這個存不進去。",

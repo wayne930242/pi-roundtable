@@ -15,7 +15,7 @@ import type {
 import { whenOf } from "../clock.ts";
 import { isUuid } from "../input.ts";
 import { LIMITS } from "../limits.ts";
-import { nameOf, sharedWith } from "../people.ts";
+import { grantsOf, nameOf, sharedWith } from "../people.ts";
 import { leaveReceipt, markOf, receiptOf } from "../receipts.ts";
 import { SpaceError } from "../refusal.ts";
 import { countSpaces, SpaceStore } from "../store.ts";
@@ -114,12 +114,18 @@ export class BuilderApi {
 
 	/** Rows of one talk as the page gets them, with who else sees their Space. */
 	async #told(
-		{ team }: SpaceAccess,
+		access: SpaceAccess,
 		rows: readonly TurnRow[],
 	): Promise<TalkTurn[]> {
 		const { app } = this.host;
 		const space = rows.find((row) => row.space !== null)?.space;
-		const shared = space ? await sharedWith(app.database, team, space) : [];
+		const shared = space
+			? await sharedWith(
+					app,
+					access,
+					await grantsOf(app.database, access.team, space),
+				)
+			: [];
 		const people = await Promise.all(shared.map((id) => nameOf(app, id)));
 		const zone = app.timeZone ?? "UTC";
 		return rows.map((row) => toldTurn(row, { zone, people }));

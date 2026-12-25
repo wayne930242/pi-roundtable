@@ -1,10 +1,12 @@
 import { answerHead } from "../answers.ts";
 import type { Cloth } from "../api-types.ts";
-import type { El, Id, Page, SpaceDef } from "../types.ts";
+import { sharedView } from "../shared-view.ts";
+import type { Id, Page, SpaceDef } from "../types.ts";
 import { actsOf } from "./acts.ts";
 import { outOfOrder, renumbered } from "./compare.ts";
 import { unsaid } from "./defaults.ts";
 import { elementsOf, same } from "./fitness.ts";
+import { partsIn } from "./met.ts";
 import { Names } from "./names.ts";
 import { type Compared, OnPage } from "./on-page.ts";
 import { namesIn } from "./reply.ts";
@@ -17,11 +19,12 @@ import { fill, type Say } from "./say.ts";
  * change; for what is left, whatever it is, there is the plain sentence at the end.
  */
 
-/** A page as it is live, its parts under the ids that they have now. */
-const liveOf = (page: Page, base: SpaceDef | undefined): Page | undefined => {
-	const live = base?.pages.find(({ id }) => id === page.id);
-	return live && renumbered(live, page);
-};
+/** Compare the parts inside closed boxes, just as we do for conditions on the boxes. */
+function aloneOn(page: Page, ids: readonly Id[] = []): Id[] {
+	return ids.flatMap((id) =>
+		page.els[id]?.children ? partsIn(page, id) : [id],
+	);
+}
 export function hereOf(compared: Compared): string[] {
 	const { base: live } = compared;
 	const all: Compared = {
@@ -33,40 +36,53 @@ export function hereOf(compared: Compared): string[] {
 	const drawn = def.pages.find(({ id }) => id === show);
 	if (!drawn) throw new Error("the page to tell of is not there");
 	const before = new Map(base && elementsOf(base.def));
-	for (const page of def.pages)
-		for (const [id, el] of Object.entries(liveOf(page, base?.def)?.els ?? {}))
-			before.set(id, el);
+	// Read the two original definitions once, before defaults and matched ids change them.
+	const alone = sharedView(compared.def).alone;
+	const was = live && sharedView(live.def).alone;
+	const pages = new Map<Page, OnPage>();
+	for (const page of def.pages) {
+		const old = base?.def.pages.find(({ id }) => id === page.id);
+		const ids = new Map<Id, Id>();
+		const prior = old && renumbered(old, page, ids);
+		for (const [id, el] of Object.entries(prior?.els ?? {})) before.set(id, el);
+		const his = new Set(
+			old && aloneOn(old, was?.get(page.id)).map((id) => ids.get(id) ?? id),
+		);
+		const newly = aloneOn(page, alone.get(page.id)).filter(
+			(id) => !his.has(id),
+		);
+		pages.set(page, new OnPage(all, page, prior, newly));
+	}
+	const saidOn = (page: Page) => {
+		const on = pages.get(page) as OnPage;
+		const acts = actsOf({
+			def,
+			page,
+			before,
+			shown: page === drawn && !on.live,
+			world: all.world,
+			say,
+		});
+		const rest =
+			page === drawn || on.live ? on.told(new Set(acts.keys())) : on.forms();
+		return [...new Set([...acts.values(), ...rest])];
+	};
 	const space = base ? ofSpace(all, base.def) : { said: [], plain: [] };
 	const names = (names: readonly string[], words: string) =>
 		Names.each(names, words, say);
 	return [
-		...saidOn(all, drawn, before),
+		...saidOn(drawn),
 		...space.said,
 		...names(space.plain, say("Changed as well: {parts}")),
 		// Of any other page he sees nothing, so each sentence says which one it is about.
 		...def.pages
 			.filter((page) => page !== drawn)
 			.flatMap((page) =>
-				saidOn(all, page, before).map((said) =>
+				saidOn(page).map((said) =>
 					fill(say("On “{page}”: {said}"), { page: page.name, said }),
 				),
 			),
 	];
-}
-
-/** What a plan does to one page, or puts on a new one, and its drawing does not show. */
-function saidOn(
-	all: Compared,
-	page: Page,
-	before: ReadonlyMap<Id, El>,
-): string[] {
-	const { def, base, show, world, say } = all;
-	const live = liveOf(page, base?.def);
-	const drawn = page.id === show;
-	const on = new OnPage(all, page, live);
-	const acts = actsOf({ def, page, before, shown: drawn && !live, world, say });
-	const rest = drawn || live ? on.told(new Set(acts.keys())) : on.forms();
-	return [...new Set([...acts.values(), ...rest])];
 }
 
 const COLOURS: Record<Cloth, (say: Say) => string> = {

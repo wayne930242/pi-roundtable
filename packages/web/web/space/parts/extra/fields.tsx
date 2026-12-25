@@ -4,6 +4,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
+import { readersOf } from "../../../../src/space/parts.ts";
 import type { Literal, UiPath } from "../../../../src/space/types.ts";
 import { FieldNote, Select, TextField } from "../../../components/fields.tsx";
 import { Segmented } from "../../../components/segmented.tsx";
@@ -12,7 +13,6 @@ import { translate as t } from "../../../lib/messages.ts";
 import type { OpenSpace } from "../../open-space.ts";
 import { useSpace } from "../../space-context.ts";
 import type { PartView } from "../registry.tsx";
-import { readers } from "./lookup.ts";
 
 /**
  * The fields that say what a page shows. They write to `/ui`, which is the page's own: nothing of
@@ -175,7 +175,7 @@ function fits(names: readonly string[]): boolean {
 export function ChoicePart({ el, label, at, choices }: PartView<"Choice">) {
 	const space = useSpace();
 	const [value, put] = usePlace(space, at);
-	const where = readers(space.view?.def, at);
+	const where = readersOf(space.view?.def.pages ?? [], at);
 	const all = where.find(({ any }) => typeof any === "string")?.any;
 	const options = [
 		// Conditions that name no choice for all would have no way back to it.
@@ -229,7 +229,9 @@ export function TogglePart({ el, label, at }: PartView<"Toggle">) {
 	const space = useSpace();
 	const [value, put] = usePlace(space, at);
 	// Until he turns it, it stands on the side on which it leaves nothing out.
-	const all = readers(space.view?.def, at).some(({ any }) => any === true);
+	const all = readersOf(space.view?.def.pages ?? [], at).some(
+		({ any }) => any === true,
+	);
 	const id = `${space.id}-${el}`;
 	return (
 		<div className="space-toggle">

@@ -2,7 +2,14 @@ import { answerHead, numberText } from "../answers.ts";
 import type { Cloth } from "../api-types.ts";
 import { sampleState } from "../sample.ts";
 import type { El, Id, Page, SpaceDef, SpaceState } from "../types.ts";
-import { asBefore, differing, readsOf, swapsOf, without } from "./compare.ts";
+import {
+	asBefore,
+	differing,
+	readsOf,
+	restOf,
+	swapsOf,
+	without,
+} from "./compare.ts";
 import { scheduleIn } from "./draw.ts";
 import { idsIn } from "./draw-seen.ts";
 import { same } from "./fitness.ts";
@@ -45,17 +52,6 @@ export const bothIn = (
 	queries: { ...base?.queries, ...def.queries },
 });
 
-/** What an element is beside its place, its conditions, its rows and its press, which have words of their own. */
-function restOf({
-	children: _c,
-	visible: _v,
-	repeat: _r,
-	on,
-	...el
-}: El): object {
-	const { press: _p, ...others } = on ?? {};
-	return { ...el, ...(Object.keys(others).length && { on: others }) };
-}
 /** What a drawing only has samples of, so that it looks otherwise and still does not tell. */
 const SAMPLED: Partial<Record<El["type"], RegExp>> = {
 	Table: /^props\/columns\b/,
@@ -83,7 +79,8 @@ export class OnPage {
 		private readonly all: Compared,
 		private readonly page: Page,
 		/** The page as it is live, its parts under the ids that they have now. */
-		private readonly live: Page | undefined,
+		readonly live: Page | undefined,
+		private readonly newlyAlone: readonly Id[],
 	) {
 		this.#drawn = page.id === all.show;
 		this.#both = bothIn(all.def, all.base?.def);
@@ -148,7 +145,7 @@ export class OnPage {
 			at: [],
 			other: [],
 			always: [],
-			alone: [],
+			alone: this.newlyAlone.filter((id) => this.#met.get(id)?.who === "all"),
 			others: [],
 			nobody: [],
 			shared: [],
@@ -164,7 +161,7 @@ export class OnPage {
 		const days: string[] = [];
 		const reads = new Set<string>();
 		/** Where a sentence that says more than that something changed names a part already. */
-		const named = new Set<Id>();
+		const named = new Set<Id>(told.alone);
 		for (const [id, met] of this.#met) {
 			const el = page.els[id] as El;
 			const before = this.#before.get(id);
@@ -261,13 +258,16 @@ export class OnPage {
 			...each(say("Changed as well: {parts}"), names(told.plain)),
 		];
 	}
-	/** What the forms of a new page record. */
+	/** What a new page records, and what only he can see. */
 	forms(): string[] {
-		const { page } = this;
-		return idsIn(page, [...page.main, ...page.side]).flatMap((id) => {
-			const el = page.els[id];
-			return el ? this.#form(id, el) : [];
-		});
+		const { say } = this.all;
+		const alone = this.#together(this.newlyAlone);
+		return [
+			...[...this.#met.keys()].flatMap((id) =>
+				this.#form(id, this.page.els[id] as El),
+			),
+			...Names.each(alone, say("Seen by you alone: {parts}"), say),
+		];
 	}
 
 	#titleIn(names: Names | undefined, page: Page | undefined, id: Id) {

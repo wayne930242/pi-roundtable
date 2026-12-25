@@ -29,6 +29,8 @@ export const LIMITS = {
 	number: 1e12,
 	/** Records of one Space, and one record as JSON. */
 	records: 20_000,
+	/** Entries of one person it is shared with, in a day of the host's zone; removed ones count. */
+	sharedDay: 200,
 	recordBytes: 8 * 1024,
 	custom: {
 		parts: 3,
@@ -43,3 +45,6 @@ export const LIMITS = {
 	/** Faults one check reports. */
 	faults: 100,
 } as const;
+
+/** How often a process looks for what was left undone in the Spaces of its team. A test shortens it. */
+export const SWEEP = { ms: 15_000 };

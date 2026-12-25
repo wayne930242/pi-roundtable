@@ -90,7 +90,11 @@ export interface SpaceView {
 	version: number;
 	/** `def` is an earlier version, since the newest one no longer opens on this host. */
 	older?: true;
-	/** Goes up with every change of the Space or its records; an answer with a lower one is old. */
+	/**
+	 * Goes up with every change of the Space or its records; an answer with a lower one is old. It
+	 * stays 0 for someone it is shared with. His pages are told to read again whenever something of
+	 * the Space changes, also what he does not see; what that was he is not told.
+	 */
 	rev: number;
 	def: SpaceDef;
 	/** What `Schedule` parts name, by the id they name it with; null for one that is gone. */
@@ -238,6 +242,8 @@ export type SpaceRefusalCode =
 	| "reused"
 	/** 409: the Space holds as many records as it can. */
 	| "full"
+	/** 409: someone it is shared with has added as many entries as he can today. */
+	| "enough"
 	/** 409: an archived Space takes no entry and no press. */
 	| "archived"
 	/** 409, as all below: nothing came of the press, for the knight or the schedule it names is not there. */

@@ -6,9 +6,14 @@ import type {
 	Page,
 	PartProps,
 	PartType,
+	Press,
 	Query,
 	SpaceDef,
+	Where,
 } from "./types.ts";
+
+/** Presses that only open something on the page, which does them by itself for anyone who reads it. */
+export const OPENS: ReadonlySet<Press["do"]> = new Set(["set", "page"]);
 
 /** An element of one part, with the props its catalog entry gives it. A checked definition is meant. */
 export type Placed<T extends PartType> = El & {
@@ -41,6 +46,16 @@ export const partsOf = <T extends PartType>(
 	{ pages }: Pick<SpaceDef, "pages">,
 	type: T,
 ): Placed<T>[] => pages.flatMap(placed).filter(isPart(type));
+
+/** The conditions on rows that go by this place of the pages. */
+export const readersOf = (pages: readonly Page[], at: string): Where[] =>
+	pages
+		.flatMap((page) => Object.values(page.els))
+		.flatMap(({ props, repeat }) => [
+			...((props.where as Where[] | undefined) ?? []),
+			...(repeat?.where ?? []),
+		])
+		.filter((where) => where.at === at);
 
 /** The sources whose numbers a query rests on. */
 export const sourcesOfQuery = (query: Query | undefined): Id[] =>

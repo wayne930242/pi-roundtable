@@ -196,7 +196,7 @@ describe("what would go live beside it", () => {
 		expect(await hereOf(health, "today", [press("ask_health", task)])).toEqual([
 			`Pressing ${named("ask_health")} starts the task “Look” for Librarian: ${task.text.replace("\n", " ").trim()}`,
 		]);
-		for (const [act, said] of [
+		for (const [act, ...said] of [
 			[{ do: "ask", text: "Why?" }, "Pressing “Go” asks Guide: Why?"],
 			[
 				{ do: "page", page: "log" },
@@ -209,8 +209,10 @@ describe("what would go live beside it", () => {
 			[
 				{ do: "set", at: "/ui/all", to: true },
 				"Pressing “Go” changes what this page shows",
+				// Nothing goes by that place, so nobody else is given the button.
+				"Seen by you alone: “Go”",
 			],
-		] as [Press, string][])
+		] as [Press, ...string[]][])
 			expect(
 				await hereOf(health, "today", [
 					(def) => {
@@ -219,7 +221,7 @@ describe("what would go live beside it", () => {
 						page.main.push("go");
 					},
 				]),
-			).toEqual([said]);
+			).toEqual(said);
 	});
 
 	test("what a page that is not drawn, and a whole new Space, can start is told", async () => {
@@ -338,6 +340,77 @@ describe("what would go live beside it", () => {
 		expect(await at(undefined, { $state: "/me/owner", ne: true })).toEqual([
 			`Seen by others and not by you: ${chart}`,
 		]);
+	});
+
+	test("what nobody else can open is told as his alone, on whichever page it stands", async () => {
+		const mine = { $state: "/me/owner", eq: true } as const;
+		const opened = { $state: "/ui/more", eq: true } as const;
+		const opener: El = {
+			type: "Button",
+			props: { about: "x", label: "Show" },
+			on: { press: { do: "set", at: "/ui/more", to: true } },
+		};
+		const behind =
+			(...pages: Id[]): Change =>
+			(def) => {
+				for (const id of pages) {
+					const page = pageOf(def, id);
+					page.els[`${id}_form`] = {
+						type: "Entry",
+						props: { title: `Add on ${id}`, kinds: ["kg"] },
+						visible: opened,
+					};
+					page.main.push(`${id}_form`);
+				}
+			};
+		const button =
+			(more: Partial<El> = {}): Change =>
+			(def) => {
+				const page = pageOf(def, "bp");
+				page.els.show = { ...opener, ...more };
+				page.main.push("show");
+			};
+		const said = (here: string[]) =>
+			here.filter((one) => one.includes("Seen by you alone"));
+		const [both, all] = [behind("bp", "log"), button()];
+
+		expect(said(await hereOf(health, "bp", [all, both]))).toEqual([]);
+		expect(
+			said(await hereOf(health, "bp", [button({ visible: mine }), both])),
+		).toEqual([
+			"Seen by you alone: “Show”, “Add on bp”",
+			`On ${pageName("log")}: Seen by you alone: “Add on log”`,
+		]);
+		// Where only the button changes, what it opened goes with it.
+		const live = changed(health, all, both);
+		const hides: Change = (def) => {
+			elOf(def, "show").visible = mine;
+		};
+		expect(said(await hereOf(live, "bp", [hides]))).toEqual([
+			"Seen by you alone: “Show”, “Add on bp”",
+			`On ${pageName("log")}: Seen by you alone: “Add on log”`,
+		]);
+		// It was so before, and is no news.
+		expect(
+			said(await hereOf(changed(live, hides), "bp", [hello("bp")])),
+		).toEqual([]);
+	});
+
+	test("nobody else is said to add an entry with a form that only he can open", async () => {
+		const only = (visible?: El["visible"]) =>
+			plan(health, "trend", [
+				(def) => {
+					const page = pageOf(def, "trend");
+					page.els.form = {
+						type: "Entry",
+						props: { title: "Add", kinds: ["kg"] },
+						...(visible && { visible }),
+					};
+					page.main.push("form");
+				},
+			]);
+		expect((await only()).entry).toBe(true);
+		expect((await only({ $state: "/me/owner", eq: true })).entry).toBe(false);
 	});
 
 	test("other records behind the same picture are told", async () => {
