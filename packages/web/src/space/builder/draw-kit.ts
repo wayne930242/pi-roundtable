@@ -10,6 +10,7 @@ import type {
 	SpaceState,
 } from "../types.ts";
 import { rowsOf } from "./draw-seen.ts";
+import type { Shape } from "./outline.ts";
 import { rect, text } from "./svg.ts";
 import { cut, widthOf } from "./widths.ts";
 
@@ -29,6 +30,8 @@ export interface Pen {
 	/** A word of the page's own, in the host's language. */
 	say(words: string): string;
 	draw(id: Id, x: number, y: number, w: number): Drawn;
+	/** What the box of a custom part will roughly hold, where the plan has it. */
+	outline(el: El): readonly Shape[];
 	/** The row that is drawn, inside what repeats. */
 	row?: QueryRow | undefined;
 	/** Those of them that no condition keeps off the page, in this row. */

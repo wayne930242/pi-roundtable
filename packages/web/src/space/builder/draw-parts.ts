@@ -20,11 +20,15 @@ import {
 	usual,
 	wordsOf,
 } from "./draw-kit.ts";
+import { outlined } from "./outline.ts";
 import { namesIn } from "./reply.ts";
 import { line, path, rect, text } from "./svg.ts";
 import { cut, widthOf } from "./widths.ts";
 
 export type { Drawn, Pen } from "./draw-kit.ts";
+
+/** The width of the drawing to that of the box it stands for, on a phone. */
+const SCALE = 0.475;
 
 /** How each part of the catalog looks on the drawing. */
 export const DRAW: { readonly [T in PartType]: Draw<T> } = {
@@ -104,14 +108,19 @@ export const DRAW: { readonly [T in PartType]: Draw<T> } = {
 			rect(x + w - 25, y + 9, 22, 12, "gold", 6),
 		h: 30,
 	}),
-	// Slice C1 draws what is inside. Until then none is on a new page.
-	Custom: ({ props }, _pen, x, y, w) => ({
-		svg:
-			box(x, y, w, 90) +
-			small(x + 3, y + 18, props.title, w - 6, "b") +
-			rect(x + 2, y + 27, w - 4, 55, "rough", 6),
-		h: 90,
-	}),
+	// Its title and its height are certain; what is dashed is only what it will roughly look like.
+	Custom(el, pen, x, y, w) {
+		const { title, height } = el.props;
+		const h = Math.max(height * SCALE, 55);
+		return {
+			svg:
+				box(x, y, w, h + 35) +
+				small(x + 3, y + 18, title, w - 6, "b") +
+				rect(x + 2, y + 27, w - 4, h, "rough", 6) +
+				outlined(pen.outline(el), x + 6, y + 31, w - 12, h - 8),
+			h: h + 35,
+		};
+	},
 	Stack: (el, pen, x, y, w) =>
 		held(
 			el,

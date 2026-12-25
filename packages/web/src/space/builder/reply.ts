@@ -2,6 +2,7 @@ import { CLOTHS, type Cloth } from "../api-types.ts";
 import { LIMITS } from "../limits.ts";
 import type { Id, SpaceDef } from "../types.ts";
 import { same } from "./fitness.ts";
+import { isOutline, OUTLINE, type Shape } from "./outline.ts";
 import { fits } from "./widths.ts";
 
 /** How long the words of an answer may be. The instructions read these numbers from here. */
@@ -25,6 +26,7 @@ export interface Note {
 /** What a custom part is to be, whose code is written once he has agreed. */
 export interface Brief {
 	does: string;
+	outline?: Shape[];
 }
 /** Stands in a plan for the hash of code that is not written yet. No code has it. */
 export const UNWRITTEN = "0".repeat(64);
@@ -223,11 +225,18 @@ function customOf(
 	const codeOf = (id: Id, code: unknown): string | undefined => {
 		const brief = Object.hasOwn(given, id) ? given[id] : undefined;
 		if (brief !== undefined) {
-			if (!isObject(brief)) r.say(`\`custom\` \`${id}\` is { "does": text }`);
+			if (!isObject(brief))
+				r.say(`\`custom\` \`${id}\` is { "does": text, "outline"?: shapes }`);
 			else {
-				r.only(brief, ["does"], `in \`custom\` \`${id}\``);
+				const { outline } = brief;
+				r.only(brief, ["does", "outline"], `in \`custom\` \`${id}\``);
 				const does = r.text(brief, "does", REPLY.does, true);
-				if (does) custom[id] = { does };
+				if (outline === undefined) custom[id] = { does: does ?? "" };
+				else if (isOutline(outline)) custom[id] = { does: does ?? "", outline };
+				else
+					r.say(
+						`\`outline\` of \`${id}\` is a list of 1 to ${OUTLINE.shapes} shapes, all numbers 0 to 100`,
+					);
 			}
 			return UNWRITTEN;
 		}

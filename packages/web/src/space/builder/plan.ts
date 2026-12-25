@@ -50,6 +50,7 @@ export interface Planned {
 	def: SpaceDef;
 	show: Id;
 	fresh: Id[];
+	sketched?: NonNullable<PlanTurn["custom"]>;
 	/** The custom parts whose code his press has written, by their ids. */
 	custom?: Record<Id, Brief>;
 	drawing: PlanDrawing;
@@ -155,6 +156,7 @@ export function toldTurn(
 				mark: plan.mark,
 			}),
 		}),
+		...(plan?.sketched && { custom: plan.sketched }),
 		drops: plan?.drops ?? [],
 		also: { pages: [], added: [], kinds: [], here: [], ...plan?.also },
 		seenBy: plan

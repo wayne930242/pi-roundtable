@@ -48,6 +48,15 @@ attempt(() => { new WebSocket(to("socket").replace("http", "ws")); });
 setTimeout(() => { location.href = to("move"); }, 200);`,
 };
 
+/** Says how many of the page's colours it was given apart. */
+const coloured: FrameCode = {
+	html: "<p id=told></p>",
+	css: "",
+	js: `const page = getComputedStyle(document.documentElement);
+const colours = ["--bg", "--text", "--accent"].map((name) => page.getPropertyValue(name));
+document.getElementById("told").textContent = new Set(colours).size + " colours";`,
+};
+
 describe.skipIf(!enabled)("the check of a page in a browser", () => {
 	const built = mkdtempSync(join(tmpdir(), "space-check-built-"));
 	const checker = new WatchedChecker();
@@ -129,5 +138,11 @@ describe.skipIf(!enabled)("the check of a page in a browser", () => {
 		expect(checker.control.flatMap(({ names }) => names)).toContain(
 			"free/control",
 		);
+	}, 250_000);
+
+	test("a part has the colours of the page, also for someone who wants little motion", async () => {
+		// Which is what the check says of itself. The part writes no record, and a test asks for none.
+		const report = await check("coloured", coloured, [{ see: "3 colours" }]);
+		expect(report.failures).toEqual([]);
 	}, 250_000);
 });

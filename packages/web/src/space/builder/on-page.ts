@@ -6,7 +6,7 @@ import { asBefore, differing, readsOf, swapsOf, without } from "./compare.ts";
 import { scheduleIn } from "./draw.ts";
 import { idsIn } from "./draw-seen.ts";
 import { same } from "./fitness.ts";
-import { formTexts } from "./forms.ts";
+import { formTexts, readTexts } from "./forms.ts";
 import { alike, inkOf } from "./look.ts";
 import {
 	askedBy,
@@ -178,7 +178,11 @@ export class OnPage {
 				else told[met.rows ? "each" : "once"].push(id);
 				named.add(id);
 			}
-			const form = was || !this.#drawn ? this.#form(id, el, was) : [];
+			// The drawing has the fields of a new form, and of a custom part nothing but its title.
+			const form =
+				was || !this.#drawn || el.type === "Custom"
+					? this.#form(id, el, was)
+					: [];
 			forms.push(...form);
 			if (!was) {
 				// Its press, or what it records, says already that it is there.
@@ -196,7 +200,9 @@ export class OnPage {
 			for (const name of other.names) reads.add(name);
 			const rest = this.#unseen(id, el, was, [
 				...other.places,
-				...(form.length ? ["props/kinds", "props/adds"] : []),
+				...(form.length
+					? ["props/kinds", "props/adds", "props/changes", "props/reads"]
+					: []),
 			]);
 			marks.push(...rest.marks);
 			if (
@@ -379,13 +385,23 @@ export class OnPage {
 
 	/** What a form, or what else writes records, takes that it did not, and what it takes no more. */
 	#form(id: Id, el: El, was?: El): string[] {
-		const { def, base, say } = this.all;
-		return formTexts(
-			this.#names.one(id),
-			{ el, def },
-			was && base && { el: was, def: base.def },
-			say,
-		);
+		const { def, base, say, world } = this.all;
+		const before = was && base && { el: was, def: base.def };
+		const nameIn = (def: SpaceDef) => (query: Id) => {
+			const asked = def.queries[query];
+			return asked ? answerHead(def, asked, world.sources).name : query;
+		};
+		const name = this.#names.one(id);
+		return [
+			...formTexts(name, { el, def }, before, say),
+			...readTexts(
+				name,
+				{ el, def },
+				before,
+				{ now: nameIn(def), was: nameIn(base?.def ?? def) },
+				say,
+			),
+		];
 	}
 
 	/** Where an element goes by a query that asks something else than the live one at that place. */

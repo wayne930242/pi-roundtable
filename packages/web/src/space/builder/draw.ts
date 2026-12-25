@@ -2,7 +2,7 @@ import type { PlanDrawing } from "../api-types.ts";
 import { sampleState } from "../sample.ts";
 import type { Id, Page, SpaceDef, SpaceState } from "../types.ts";
 import { freshOn } from "./fresh.ts";
-import type { Note } from "./reply.ts";
+import type { Brief, Note } from "./reply.ts";
 import type { Say } from "./say.ts";
 import { IN_W, IN_X, pale, sketch } from "./sketch.ts";
 import { rect, text } from "./svg.ts";
@@ -27,6 +27,7 @@ export interface Drawing {
 	/** The page to draw. */
 	show: Id;
 	notes: Note[];
+	custom?: Readonly<Record<Id, Brief>>;
 	/** The live definition: what is the same there is drawn pale. */
 	base?: SpaceDef;
 	/** The Space has another name than live. */
@@ -49,6 +50,7 @@ export function draw({
 	def,
 	show,
 	notes,
+	custom,
 	base,
 	renamed = false,
 	world,
@@ -65,6 +67,7 @@ export function draw({
 		state,
 		schedule: scheduleIn(world, say),
 		say,
+		...(custom && { outlines: custom }),
 		// Of a page that is live, what is not new is pale, also when that is all of it.
 		...(live && { inked: new Set(fresh) }),
 	});

@@ -60,7 +60,7 @@ export type BuildStep = (typeof BUILD_STEPS)[number];
 
 /** Why a plan `failed`, or was `replaced` without another one (`moved`). Nothing was changed by it. */
 export type PlanFault =
-	/** No drawing came of it. Trying again seldom helps: other words do. */
+	/** No drawing came of it, or no code for a part of it. Trying again seldom helps: other words do. */
 	| "no_idea"
 	/** The model gave no answer, or not in time. */
 	| "no_answer"
@@ -102,6 +102,12 @@ export interface PlanTurn extends TurnHead {
 	will?: string;
 	/** Of the page that changes most. Absent with `will`, and once it is `replaced`. */
 	drawing?: PlanDrawing;
+	/**
+	 * Custom parts: what a model wrote, in a box of its own. `drawn`: the drawing has one, dashed, for
+	 * it only shows roughly what will be in it. `parts`: the names of those that are new or change with
+	 * this plan, which do not show on an iPhone. Absent where there is neither.
+	 */
+	custom?: { drawn: boolean; parts: string[] };
 	/** What it did, as the list of versions says it. */
 	did?: string;
 	/** Pages that are there now and would be gone, by name. Their records stay. */
