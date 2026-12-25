@@ -45,6 +45,7 @@ describeDb("a Space as a whole, on the page", () => {
 	let lose = false;
 	/** Stands in the next answer to a write in place of what the host said there. */
 	let standing: object | undefined;
+	let resting: "disabled" | "login" | undefined;
 	beforeAll(async () => {
 		host = await spacePageHost();
 		f = await spacePage();
@@ -82,6 +83,12 @@ describeDb("a Space as a whole, on the page", () => {
 					init,
 					who,
 				);
+				if (resting && path.endsWith("/shares")) {
+					const person = await other();
+					return Response.json({
+						people: [{ id: person.id, name: person.name, resting }],
+					});
+				}
 				if ((init?.method ?? "GET") !== "GET") {
 					sent.push(`${init?.method} ${path.split(host.id)[1]}`);
 					if (lose) {
@@ -180,6 +187,7 @@ describeDb("a Space as a whole, on the page", () => {
 		await f.type('[data-el="entry"] [name="dia"]', "77");
 		await press("Save it", '[data-el="entry"]');
 		await f.until(() => toast() !== "", "recorded");
+		const recorded = toast();
 		expect(f.find(".toaster .toast-action")).toBeNull();
 		expect(sent).toEqual(["POST /records"]);
 		await f.type('[data-el="entry"] [name="note"]', "half a thought");
@@ -197,8 +205,28 @@ describeDb("a Space as a whole, on the page", () => {
 		expect(f.find("[data-el]")).toBeNull();
 		// The notice of his own entry is all that may still be fading.
 		expect(f.find(".space-room")?.textContent).not.toContain("123/77");
+		expect(recorded).toContain("Recorded 123/77");
 	});
 
+	test("a shared person asking again hears what was saved", async () => {
+		const { id } = await other();
+		const path = `shares/${encodeURIComponent(id)}`;
+		await elsewhere(path, "PUT");
+		try {
+			await as("member");
+			await f.type('[data-el="entry"] [name="sys"]', "124");
+			await f.type('[data-el="entry"] [name="dia"]', "80");
+			lose = true;
+			await press("Save it", '[data-el="entry"]');
+			await says("Not sure whether it was saved");
+			await press("Ask again", '[data-el="entry"]');
+			await says("only once", toast);
+			expect(toast()).toContain("124/80");
+			expect(sent).toEqual(["POST /records", "POST /records"]);
+		} finally {
+			await elsewhere(path, "DELETE");
+		}
+	});
 	test("the owner looks at it as the other one, and nothing he does there is kept", async () => {
 		await as("owner");
 		const { name } = await other();
@@ -221,6 +249,7 @@ describeDb("a Space as a whole, on the page", () => {
 		await f.type('[data-el="entry"] [name="dia"]', "99");
 		await press("Save it", '[data-el="entry"]');
 		await says("This is a preview. Nothing is recorded.", toast);
+		const preview = toast();
 		expect(sent).toEqual([]);
 		await press("Back to mine", ".space-seen");
 		await f.until(() => f.find('.space-head [aria-label="More"]'), "his own");
@@ -233,8 +262,32 @@ describeDb("a Space as a whole, on the page", () => {
 		await says("Sees it, and can add an entry", sheet);
 		await press(`Stop sharing with ${name}`);
 		await isAlone();
+		expect(preview).toContain("199/99");
 	});
 
+	for (const [reason, words] of [
+		["disabled", "Can't see it now: the account is disabled"],
+		["login", "Can't see it now: unable to sign in"],
+	] as const)
+		test(`the owner can stop a ${reason} grant without previewing it`, async () => {
+			await as("owner");
+			const { id, name } = await other();
+			await elsewhere(`shares/${encodeURIComponent(id)}`, "PUT");
+			resting = reason;
+			try {
+				await choose("Who sees it");
+				await f.until(() => f.find("dialog .space-share li"), "the grant");
+				expect(sheet()).toContain(words);
+				expect(sheet()).toContain("Only you see it now");
+				expect(f.find(`dialog [aria-label="As ${name} sees it"]`)).toBeNull();
+				await press(`Stop sharing with ${name}`);
+				await isAlone();
+				expect(sent).toEqual([`DELETE /shares/${encodeURIComponent(id)}`]);
+			} finally {
+				resting = undefined;
+				await elsewhere(`shares/${encodeURIComponent(id)}`, "DELETE");
+			}
+		});
 	test("another name, and back to the one before", async () => {
 		await as("owner");
 		const before = f.find(".space-name h1")?.textContent ?? "";

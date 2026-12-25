@@ -8,8 +8,9 @@ import {
 	type SpaceHost,
 	spaceHost,
 } from "../testing/space-host.ts";
-import { seedRecords, seedSpace } from "../testing/space-seed.ts";
+import { addVersion, seedRecords, seedSpace } from "../testing/space-seed.ts";
 import type { RecordSaved, SpaceData, SpaceView } from "./api-types.ts";
+import type { SharesView } from "./share-types.ts";
 import type { El, SpaceDef } from "./types.ts";
 
 const mine = { visible: { $state: "/me/owner", eq: true } } as const;
@@ -107,7 +108,7 @@ describeDb("the shared response", () => {
 			).not.toContain("mood");
 		}
 	});
-	test("a shared entry and its receipt omit marks and summaries absent from the form", async () => {
+	test("a shared entry and its receipt use the form's words but omit its private mark", async () => {
 		const id = await create({
 			form: { type: "Entry", props: { title: "Add", kinds: ["note"] } },
 		});
@@ -117,11 +118,96 @@ describeDb("the shared response", () => {
 				host.request(`/${id}/records`, "POST", body, "member"),
 			);
 			expect(record.flag).toBeUndefined();
-			expect(record.text).toBe("");
+			expect(record.text).toBe("Dinner");
 			expect(record.value).toBeNull();
 			expect(record.vals).toEqual({ what: "Dinner", much: 6 });
 		}
 	});
+	test("a repeated request only returns fields still offered, never a later edit or the old words", async () => {
+		const id = await create({
+			form: { type: "Entry", props: { title: "Add", kinds: ["note"] } },
+		});
+		const body = entry({ what: "PRIVATE", much: 6 }, "note");
+		const save = async () =>
+			(
+				await host.ok<RecordSaved>(
+					host.request(`/${id}/records`, "POST", body, "member"),
+				)
+			).record;
+		const { id: record } = await save();
+		await host.sql`UPDATE web_space_records SET vals='{"much":10}'::jsonb WHERE id=${record}`;
+		const { def } = await host.view(id);
+		const note = def.kinds[0];
+		if (!note?.fields[0]) throw new Error("missing note");
+		note.fields[0].retired = true;
+		note.show = "{much} cups";
+		await addVersion(host.sql, id, def);
+		const repeated = await save();
+		expect(repeated.vals).toEqual({ much: 6 });
+		expect(repeated.text).toBe("6 cups");
+		for (const preview of [true, false]) {
+			const shown = (await read<SpaceView>(id, "", preview)).def;
+			expect(shown.kinds[0]?.show).toBe("{much} cups");
+			expect(JSON.stringify(shown)).not.toContain("what");
+		}
+	});
+	test("a receipt for a form no longer offered carries neither values nor words", async () => {
+		const id = await create({
+			form: { type: "Entry", props: { title: "Add", kinds: ["note"] } },
+		});
+		const body = entry({ what: "PRIVATE" }, "note");
+		const save = () =>
+			host.ok<RecordSaved>(
+				host.request(`/${id}/records`, "POST", body, "member"),
+			);
+		await save();
+		const { def } = await host.view(id);
+		const form = def.pages[0]?.els.form;
+		if (!form) throw new Error("missing form");
+		Object.assign(form, mine);
+		await addVersion(host.sql, id, def);
+		expect((await save()).record).toMatchObject({ vals: {}, text: "" });
+	});
+	for (const resting of ["disabled", "login"] as const)
+		test(`the ${resting} grant can still be stopped but is not a reader`, async () => {
+			const id = await create({
+				txt: { type: "Text", props: { text: "hello" } },
+			});
+			const guest = await personOf(host, "guest");
+			await shelf.share(id, "guest");
+			if (resting === "disabled")
+				await host.sql`UPDATE principals SET disabled_at=now() WHERE id=${guest}`;
+			else
+				await host.sql`UPDATE principal_identities SET provider='away' WHERE principal_id=${guest} AND provider='space'`;
+			try {
+				const path = `/${id}/shares`;
+				const grant = async () =>
+					(await host.ok<SharesView>(host.request(path))).people.find(
+						(p) => p.id === guest,
+					);
+				expect(await grant()).toEqual({ name: "guest", id: guest, resting });
+				expect((await host.view(id)).people).toEqual(["member"]);
+				expect(
+					(await host.shelf()).spaces.find((s) => s.id === id)?.people,
+				).toEqual(["member"]);
+				expect(await shelf.share(id, "member")).toMatchObject({
+					people: ["member"],
+				});
+				const act = shelf.once();
+				await shelf.archive(id, act);
+				expect((await shelf.restore(id, act.requestId)).people).toEqual([
+					"member",
+				]);
+				expect(await grant()).toMatchObject({ resting });
+				await host.ok(host.request(`${path}/${guest}`, "DELETE", shelf.once()));
+				expect(await grant()).toBeUndefined();
+			} finally {
+				if (resting === "disabled")
+					await host.sql`UPDATE principals SET disabled_at=NULL WHERE id=${guest}`;
+				else
+					await host.sql`UPDATE principal_identities SET provider='space' WHERE principal_id=${guest} AND provider='away'`;
+			}
+		});
 	test("a disabled reader is absent from notices, shelf, view and undo without revoking the grant", async () => {
 		const id = await create(
 			{

@@ -272,7 +272,7 @@ describeDb("sharing a Space", () => {
 			VALUES (${host.team}, ${OWNER}, ${first}, ${away})`;
 		const there = async (space: string) =>
 			(await shares(space)).people.find(({ id }) => id === away);
-		expect(await there(first)).toMatchObject({ sees: true });
+		expect(await there(first)).toMatchObject({ resting: "disabled" });
 		expect(await there(second)).toBeUndefined();
 		const path = `/shares/${away}`;
 		expect(
