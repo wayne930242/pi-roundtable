@@ -20,7 +20,7 @@ test("a guest sees the same localized sleep duration on the cover, page and char
 		answers.sleep_last?.text,
 		answers.sleep_7?.rows.at(-1)?.text,
 	]).toEqual([duration, duration, duration]);
-	expect(health?.cover?.bars).toEqual(
-		answers.sleep_7?.rows.map((row) => row.value),
+	expect(answers.sleep_7?.rows.map((row) => row.value)).toEqual(
+		health?.cover?.bars,
 	);
 });
