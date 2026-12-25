@@ -6,6 +6,7 @@ import type { OwnRow } from "../correction.ts";
 import type { OpenSpace } from "../open-space.ts";
 import { useSpace } from "../space-context.ts";
 import { PartHead, toldValue, unread, useShownRows } from "./bits.tsx";
+import { NoneLeft, RowCount } from "./extra/narrowed.tsx";
 import { RecordSheet } from "./record-sheet.tsx";
 import type { PartView } from "./registry.tsx";
 
@@ -17,11 +18,8 @@ export function TablePart(props: PartView<"Table">) {
 	const space = useSpace();
 	const { missing, note } = unread(space, queries);
 	const chosen = queries.find((query) => query === space.choice(el));
-	const rows = useShownRows(
-		space,
-		rowsOf(space, chosen ? [chosen] : queries),
-		where,
-	);
+	const from = rowsOf(space, chosen ? [chosen] : queries);
+	const rows = useShownRows(space, from, where);
 	const all = rowsOf(space, queries);
 	// The sheet keeps the record it was opened with while it closes, or while a new answer comes.
 	const [opened, open] = useState<{ row: OwnRow; times: number }>();
@@ -49,6 +47,7 @@ export function TablePart(props: PartView<"Table">) {
 					onChange={(query) => space.choose(el, query)}
 				/>
 			) : null}
+			<RowCount space={space} where={where} rows={rows} all={from} />
 			{rows.length ? (
 				<table
 					className="space-table"
@@ -107,11 +106,11 @@ export function TablePart(props: PartView<"Table">) {
 						))}
 					</tbody>
 				</table>
-			) : missing ? null : (
+			) : missing ? null : all.length ? (
+				<NoneLeft space={space} where={where} />
+			) : (
 				<p className="space-nothing">
-					{all.length
-						? t("Nothing matches.")
-						: t("Nothing recorded yet. The first one will show here.")}
+					{t("Nothing recorded yet. The first one will show here.")}
 				</p>
 			)}
 			{note}

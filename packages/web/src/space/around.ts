@@ -1,12 +1,12 @@
-import type { OwnerAppOptions } from "../app/app-options.ts";
 import type { SpaceView } from "./api-types.ts";
+import { type KnightHost, knightsOf } from "./knights.ts";
 import { partsOf } from "./parts.ts";
 import type { SpaceSchedules } from "./schedules.ts";
 import type { SpaceDef } from "./types.ts";
 
 /** What a Space names of the host around it, as it is now. */
 export async function around(
-	{ agents }: Pick<OwnerAppOptions, "agents">,
+	host: KnightHost,
 	schedules: Pick<SpaceSchedules, "view">,
 	owner: string,
 	def: SpaceDef,
@@ -19,6 +19,7 @@ export async function around(
 			on?.press?.do === "task" ? on.press.agent : [],
 		),
 	);
+	const known = asked.size ? await knightsOf(host) : [];
 	return {
 		schedules: Object.fromEntries(
 			await Promise.all(
@@ -30,7 +31,7 @@ export async function around(
 		knights: Object.fromEntries(
 			[...asked].map((name) => [
 				name,
-				agents.directory.agent(name)?.displayName ?? null,
+				known.find(({ id }) => id === name)?.name ?? null,
 			]),
 		),
 	};

@@ -1,5 +1,8 @@
+import { ZH_TW_HELPER } from "./zh-tw-helper.ts";
+
 /** The built-in zh-TW wording of the Spaces: part of `ZH_TW`. */
 export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
+	...ZH_TW_HELPER,
 	Spaces: "空間",
 	"Your Spaces could not be read.": "讀不到你的空間。",
 	"No Spaces yet": "還沒有空間",
@@ -42,11 +45,21 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"Nothing recorded yet. The first one will show here.":
 		"還沒有紀錄。記下第一筆，就會出現在這裡。",
 	"Which ones": "看哪一種",
+	"{count} entry": "{count} 筆",
+	"{count} entries": "{count} 筆",
+	"{shown} of {count} shown": "{count} 筆裡的 {shown} 筆",
+	"Clear the filters": "條件全部拿掉",
+	"{count} less": "少 {count}",
+	"{count} more": "多 {count}",
 	Time: "時間",
 	Value: "數值",
 	"{done} of {count}": "{done}/{count}",
 	"This knight is gone.": "這位騎士不在了",
 	"This schedule is gone.": "這個排程不在了",
+	// The drawing of the Builder
+	"Also inside: {parts}": "裡面還有：{parts}",
+	"Not always there: {parts}": "不一定會出現：{parts}",
+	"{first}, {next}": "{first}、{next}",
 	"{title} runs on time": "{title}照時間跑",
 	"Next run": "下次",
 	"Paused. It does not run by itself.": "停著，不會自己跑。",

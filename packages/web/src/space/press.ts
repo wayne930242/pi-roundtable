@@ -1,6 +1,5 @@
 import type { SQL, TransactionSQL } from "bun";
 import { TaskLedgerError } from "pi-roundtable";
-import type { OwnerAppOptions } from "../app/app-options.ts";
 import { missing } from "../app/task-http.ts";
 import { createOnce } from "../app/task-requests.ts";
 import { type ConsolePresentation, message } from "../features.ts";
@@ -9,6 +8,7 @@ import type { OpenSpace, SpaceAccess } from "./access.ts";
 import { answerHead } from "./answers.ts";
 import type { ScheduleAct, SpacePress, SpacePressed } from "./api-types.ts";
 import type { Definitions, Live } from "./definitions.ts";
+import { type KnightHost, knightsOf } from "./knights.ts";
 import { isPart, refreshOf } from "./parts.ts";
 import { leaveReceipt, markOf, receiptOf } from "./receipts.ts";
 import { badRequest, SpaceError } from "./refusal.ts";
@@ -57,7 +57,8 @@ export interface PressDesk {
 	/** What the host's sources are called. */
 	named: Readonly<Record<Id, SourceInfo>>;
 	presentation: ConsolePresentation | undefined;
-	agents: OwnerAppOptions["agents"];
+	/** The host, for the knights that a button may start. */
+	knights: KnightHost;
 }
 
 /**
@@ -222,10 +223,10 @@ export class Presses {
 		ask: SpacePress,
 		asked: string,
 	): Promise<SpacePressed> {
-		const { runs, agents } = this.desk;
+		const { runs } = this.desk;
 		const { book } = this.pressing;
-		// One that only takes people in is no choice for a task on the board either, and never starts it.
-		if (agents.directory.isFixedEntry?.(press.agent))
+		const knights = await knightsOf(this.desk.knights);
+		if (!knights.some(({ id }) => id === press.agent))
 			throw new SpaceError("gone");
 		const last = await runs.last(this.#whose, space.id, ask.el, book);
 		const state = last.followed?.run.state;

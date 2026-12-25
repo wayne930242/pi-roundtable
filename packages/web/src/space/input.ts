@@ -31,17 +31,17 @@ async function bodyIn(request: Request): Promise<Record<string, unknown>> {
 	}
 }
 /** The body as an object with these keys and no others. */
-async function read(request: Request, ...keys: string[]) {
+export async function read(request: Request, ...keys: string[]) {
 	const body = await bodyIn(request);
 	if (Object.keys(body).some((key) => !keys.includes(key))) throw badRequest();
 	return body;
 }
 
-function requestId(value: unknown): string {
+export function requestId(value: unknown): string {
 	if (!isUuid(value)) throw badRequest();
 	return value;
 }
-function versionOf(value: unknown): number {
+export function versionOf(value: unknown): number {
 	if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1)
 		throw badRequest();
 	return value;

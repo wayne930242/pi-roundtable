@@ -480,10 +480,9 @@ async function build(
 						sweeper = setInterval(sweep, SESSION_SWEEP_MS);
 					}
 				},
-				stop: () => {
+				stop: async () => {
 					clearInterval(sweeper);
-					app?.stop();
-					server.stop();
+					await Promise.all([app?.stop(), server.stop()]);
 				},
 			},
 		],

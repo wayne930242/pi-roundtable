@@ -134,8 +134,8 @@ describeDb("a schedule in a Space", () => {
 	/** Another version of the Space is live, with something else about it. */
 	const renewed = (space: string) =>
 		host.sql.begin(async (tx) => {
-			await tx`INSERT INTO web_space_versions (team_id, owner_id, space_id, n, def, say)
-				SELECT team_id, owner_id, space_id, 2, def, 'Newer' FROM web_space_versions
+			await tx`INSERT INTO web_space_versions (team_id, owner_id, space_id, n, name, cloth, def, say)
+				SELECT team_id, owner_id, space_id, 2, name, cloth, def, 'Newer' FROM web_space_versions
 				WHERE space_id = ${space} AND n = 1`;
 			await tx`UPDATE web_spaces SET cur = 2 WHERE id = ${space}`;
 		});

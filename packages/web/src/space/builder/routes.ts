@@ -1,0 +1,309 @@
+import type { TransactionSQL } from "bun";
+import type { OwnerAppOptions } from "../../app/app-options.ts";
+import { missing } from "../../app/task-http.ts";
+import type { Authenticated } from "../../auth/authenticator.ts";
+import { json } from "../../http.ts";
+import type { SpaceAccess } from "../access.ts";
+import type {
+	PlanTurn,
+	SpaceVersion,
+	TalkAsked,
+	TalkTurn,
+	TalkView,
+	VersionsView,
+	VersionUsed,
+} from "../api-types.ts";
+import { whenOf } from "../clock.ts";
+import { isUuid } from "../input.ts";
+import { LIMITS } from "../limits.ts";
+import { leaveReceipt, markOf, receiptOf } from "../receipts.ts";
+import { SpaceError } from "../refusal.ts";
+import { countSpaces, SpaceStore } from "../store.ts";
+import { askInput, onceInput, talkInput, versionInput } from "./input.ts";
+import { BUILDER } from "./limits.ts";
+import { heldOf } from "./login.ts";
+import { outdated, STEPS, type TurnRow, toldTurn } from "./plan.ts";
+import { type BuilderHost, BuilderRuns } from "./runs.ts";
+import {
+	addAsked,
+	busyIn,
+	countHour,
+	HeldTurn,
+	lockTalk,
+	settle,
+	startRun,
+	turnOf,
+	turnsOf,
+} from "./turns.ts";
+
+/** The talk with the Builder, its plans, and the versions they made: an owner's own, all of it. */
+export class BuilderApi {
+	readonly runs: BuilderRuns;
+	constructor(private readonly host: BuilderHost) {
+		this.runs = new BuilderRuns(host);
+	}
+
+	/** Undefined for a path that is not the Builder's. */
+	async route(
+		request: Request,
+		[id, area, item, action, ...rest]: readonly (string | undefined)[],
+		access: SpaceAccess,
+		admission: Authenticated,
+	): Promise<Response | undefined> {
+		const { method, url } = request;
+		if (id !== "talk" && id !== "plans" && area !== "versions")
+			return undefined;
+		if (!access.owns || rest.length) throw missing();
+		if (id === "talk") {
+			if (area !== undefined) throw missing();
+			if (method === "GET") {
+				const { space, before } = talkInput(url);
+				return json(await this.#talk(access, space, before));
+			}
+			if (method === "POST")
+				return json(await this.#ask(request, access, admission));
+		} else if (id === "plans") {
+			if (action !== undefined || !isUuid(area)) throw missing();
+			if (method === "GET" && item === undefined)
+				return json(await this.#turn(access, area));
+			if (method === "POST" && (item === "build" || item === "stop"))
+				return json(await this.#press(request, access, admission, area, item));
+		} else if (id !== undefined) {
+			if (method === "GET" && item === undefined)
+				return json(await this.#versions(access, id));
+			const n = /^[1-9]\d{0,8}$/.test(item ?? "") ? Number(item) : undefined;
+			if (method === "POST" && action === "use" && n !== undefined)
+				return json(await this.#use(request, access, id, n));
+		}
+		throw missing();
+	}
+
+	async #talk(
+		access: SpaceAccess,
+		space: string | null,
+		before: string | undefined,
+	): Promise<TalkView> {
+		const { database } = this.host.app;
+		if (space !== null) await access.open(database, space);
+		const talk = { ...access.scope, space };
+		const rows = await turnsOf(database, talk, {
+			...(before !== undefined && { before }),
+			limit: BUILDER.turns + 1,
+		});
+		return {
+			space,
+			turns: await this.#told(
+				access,
+				rows.slice(0, BUILDER.turns).toReversed(),
+			),
+			earlier: rows.length > BUILDER.turns,
+			busy: await busyIn(database, talk),
+		};
+	}
+
+	/** Rows of one talk as the page gets them, with who else sees their Space. */
+	async #told(
+		{ team }: SpaceAccess,
+		rows: readonly TurnRow[],
+	): Promise<TalkTurn[]> {
+		const { app } = this.host;
+		const space = rows.find((row) => row.space !== null)?.space;
+		const shared: { id: string }[] = space
+			? await app.database`SELECT person_id AS id FROM web_space_shares
+				WHERE team_id = ${team} AND space_id = ${space} ORDER BY since, person_id`
+			: [];
+		const people = await Promise.all(shared.map(({ id }) => nameOf(app, id)));
+		const zone = app.timeZone ?? "UTC";
+		return rows.map((row) => toldTurn(row, { zone, people }));
+	}
+	async #turn(access: SpaceAccess, id: string): Promise<TalkTurn> {
+		const row = await turnOf(this.host.app.database, access.scope, id);
+		if (!row || row.kind === "me") throw missing();
+		const [turn] = await this.#told(access, [row]);
+		if (!turn) throw missing();
+		return turn;
+	}
+
+	async #ask(
+		request: Request,
+		access: SpaceAccess,
+		admission: Authenticated,
+	): Promise<TalkAsked> {
+		const { database } = this.host.app;
+		const { space, act } = await askInput(request);
+		// The right comes before the form, as everywhere below a Space.
+		if (space !== null) await access.open(database, space);
+		const { requestId, text } = act();
+		await access.recheck();
+		const by = crypto.randomUUID();
+		const { ids, again } = await database.begin(async (tx) => {
+			const talk = { ...access.scope, space };
+			const open = await lockTalk(tx, access, space);
+			const asked = markOf(space, "ask", text);
+			const before = await receiptOf<{ me: string; plan: string }>(
+				tx,
+				access,
+				requestId,
+				asked,
+			);
+			if (!before) {
+				if (open?.archivedAt) throw new SpaceError("archived");
+				if (await busyIn(tx, talk)) throw new SpaceError("busy");
+				await this.#room(tx, access, space);
+				await countHour(tx, talk);
+			}
+			const ids =
+				before ??
+				(await addAsked(tx, talk, { text, login: heldOf(admission), by }));
+			if (!before) await leaveReceipt(tx, access, requestId, asked, ids);
+			await access.check(tx);
+			return { ids, again: !!before };
+		});
+		if (!again) this.#begin(access, ids.plan, by, space);
+		const me = await turnOf(database, access.scope, ids.me);
+		const [told] = me ? await this.#told(access, [me]) : [];
+		if (told?.kind !== "me") throw missing();
+		return { me: told, turn: await this.#turn(access, ids.plan) };
+	}
+	/** Refuses to think of another Space where there is no room for one. */
+	async #room(tx: TransactionSQL, access: SpaceAccess, space: string | null) {
+		if (space === null && (await countSpaces(tx, access)) >= LIMITS.spaces)
+			throw new SpaceError("too_many");
+	}
+	#begin(access: SpaceAccess, id: string, by: string, space: string | null) {
+		this.runs.begin(new HeldTurn(access.scope, id, by));
+		this.host.sync.talked(access.me, space);
+	}
+
+	async #press(
+		request: Request,
+		access: SpaceAccess,
+		admission: Authenticated,
+		id: string,
+		act: "build" | "stop",
+	): Promise<PlanTurn> {
+		const { database } = this.host.app;
+		const { scope } = access;
+		const seen = await turnOf(database, scope, id);
+		if (seen?.kind !== "plan") throw missing();
+		const requestId = await onceInput(request);
+		await access.recheck();
+		const by = crypto.randomUUID();
+		const done = await database.begin(async (tx) => {
+			const open = await lockTalk(tx, access, seen.space);
+			const asked = markOf(id, act);
+			const before = await receiptOf(tx, access, requestId, asked);
+			let done: "again" | "begun" | "halted" | "replaced" = "again";
+			if (!before) {
+				if (act === "build" && open?.archivedAt)
+					throw new SpaceError("archived");
+				const row = await turnOf(tx, scope, id, true);
+				// Its Space was made in the meantime, or its question came.
+				if (row?.kind !== "plan" || row.space !== seen.space)
+					throw new SpaceError("changed");
+				done =
+					act === "stop"
+						? await this.#stop(tx, access, row)
+						: await this.#build(tx, access, row, heldOf(admission), by);
+				await leaveReceipt(tx, access, requestId, asked, { plan: id });
+			}
+			await access.check(tx);
+			return done;
+		});
+		if (done === "begun") this.#begin(access, id, by, seen.space);
+		else if (done !== "again") {
+			if (done === "halted") this.runs.halt(id);
+			this.host.sync.talked(access.me, seen.space);
+		}
+		const turn = await this.#turn(access, id);
+		if (turn.kind !== "plan") throw new SpaceError("changed");
+		return turn;
+	}
+
+	async #stop(
+		tx: TransactionSQL,
+		{ scope }: SpaceAccess,
+		{ id, state, step }: TurnRow,
+	): Promise<"halted"> {
+		if (state !== "building" || step === "swap")
+			throw new SpaceError("changed");
+		await settle(tx, scope, id, { state: "stopped" });
+		return "halted";
+	}
+
+	async #build(
+		tx: TransactionSQL,
+		access: SpaceAccess,
+		row: TurnRow,
+		login: ReturnType<typeof heldOf>,
+		by: string,
+	): Promise<"begun" | "replaced"> {
+		const { scope } = access;
+		const { id, state, space, body } = row;
+		if (state !== "open" && state !== "failed" && state !== "stopped")
+			throw new SpaceError("changed");
+		if (await busyIn(tx, { ...scope, space })) throw new SpaceError("busy");
+		if (!body.plan) {
+			await this.#room(tx, access, space);
+			await countHour(tx, scope);
+			await startRun(tx, scope, id, { state: "thinking", login, by });
+			return "begun";
+		}
+		if (state !== "open" && outdated(row)) {
+			await settle(tx, scope, id, { state: "replaced", why: "moved" });
+			return "replaced";
+		}
+		await startRun(tx, scope, id, {
+			state: "building",
+			steps: STEPS,
+			login,
+			by,
+		});
+		return "begun";
+	}
+
+	async #versions(access: SpaceAccess, id: string): Promise<VersionsView> {
+		const { app, definitions } = this.host;
+		const space = await access.open(app.database, id);
+		const { version } = await definitions.live(app.database, space);
+		const rows: { n: number; say: string; at: Date }[] =
+			await app.database`SELECT n, say, at FROM web_space_versions
+			WHERE team_id = ${access.team} AND owner_id = ${space.owner} AND space_id = ${id}
+			ORDER BY n DESC LIMIT ${BUILDER.versions}`;
+		const versions: SpaceVersion[] = [];
+		for (const { n, say, at } of rows) {
+			const time = at.toISOString();
+			const opens = await definitions.at(app.database, space, n);
+			versions.push({
+				n,
+				say,
+				at: time,
+				when: whenOf(time, app.timeZone ?? "UTC"),
+				...(!opens && { shut: true as const }),
+			});
+		}
+		return { version, versions };
+	}
+
+	async #use(
+		request: Request,
+		access: SpaceAccess,
+		id: string,
+		n: number,
+	): Promise<VersionUsed> {
+		const { app, definitions, sync } = this.host;
+		await access.open(app.database, id);
+		const act = await versionInput(request, n);
+		await access.recheck();
+		const store = new SpaceStore(app.database, access, definitions);
+		const { again, ...used } = await store.save(id, { do: "use", ...act });
+		if (!again) sync.changed([access.me], id);
+		return used;
+	}
+}
+
+const nameOf = async (
+	{ nameOf, identity }: OwnerAppOptions,
+	id: string,
+): Promise<string> =>
+	nameOf?.(id) ?? (await identity.principal(id))?.displayName ?? "";

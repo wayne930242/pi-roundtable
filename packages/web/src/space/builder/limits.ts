@@ -1,0 +1,25 @@
+/** What bounds the work of the Builder. A test shortens them. */
+export const BUILDER = {
+	/** The longest one call of the model takes. */
+	callMs: 120_000,
+	/** The longest a plan thinks, or is built. */
+	runMs: 600_000,
+	/** How often an answer that is no plan is asked for again. */
+	reshapes: 2,
+	/** How often a plan that fails the checks is sent back. */
+	repairs: 2,
+	/** Requests of one owner in an hour. */
+	hourly: 20,
+	/** How long a run belongs to its process without a word from it, and how often it gives one. */
+	leaseMs: 30_000,
+	beatMs: 10_000,
+	/** How often a process looks for runs that nobody has any more. */
+	sweepMs: 15_000,
+	/** The rows of the talk that the model reads. */
+	log: 12,
+	/** The turns, and the versions, that a page gets at once. */
+	turns: 40,
+	versions: 100,
+	/** How long one query may take while a plan is joined to the data. */
+	queryMs: 5_000,
+};

@@ -47,8 +47,9 @@ export const ownOptions = (
 > => {
 	const runs = spaces && services.find(SCHEDULE_RUNS);
 	return {
-		...(pocket && { pocket, completions: services.get(COMPLETIONS) }),
+		...(pocket && { pocket }),
 		...(spaces && { spaces }),
+		...((pocket || spaces) && { completions: services.get(COMPLETIONS) }),
 		...(runs && { scheduleRuns: runs }),
 	};
 };

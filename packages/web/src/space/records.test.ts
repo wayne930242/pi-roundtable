@@ -190,8 +190,8 @@ describeDb("what a Space takes", () => {
 		const id = await seeded(health);
 		const kg = await host.add(id, entry({ kg: 70 }, "kg"));
 		const bp = await host.add(id, entry({ ...reading, note: "kept" }));
-		await host.sql`INSERT INTO web_space_versions (team_id, owner_id, space_id, n, def, say)
-			VALUES (${host.team}, ${OWNER}, ${id}, 2, ${JSON.stringify(retired)}::text::jsonb, 'Less')`;
+		await host.sql`INSERT INTO web_space_versions (team_id, owner_id, space_id, n, name, cloth, def, say)
+			VALUES (${host.team}, ${OWNER}, ${id}, 2, 'Health', 'pine', ${JSON.stringify(retired)}::text::jsonb, 'Less')`;
 		await host.sql`UPDATE web_spaces SET cur = 2 WHERE id = ${id}`;
 		expect((await host.view(id)).version).toBe(2);
 		for (const body of [

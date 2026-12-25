@@ -38,18 +38,29 @@ export class Definitions {
 				WHERE team_id = ${team} AND owner_id = ${owner} AND space_id = ${id} AND n < ${below}
 				ORDER BY n DESC LIMIT 1`;
 			if (!next) throw new SpaceError("unavailable");
-			const key = JSON.stringify([team, owner, id, next.n]);
-			let def = this.#checked.get(key);
-			if (def === undefined) {
-				const [row]: { def: unknown }[] =
-					await sql`SELECT def FROM web_space_versions
-					WHERE team_id = ${team} AND owner_id = ${owner} AND space_id = ${id} AND n = ${next.n}`;
-				def = this.#check(row?.def, { space: id, version: next.n });
-				this.#keep(key, def);
-			}
+			const def = await this.at(sql, { id, owner }, next.n);
 			if (def) return { version: next.n, def, older: next.n !== cur };
 			below = next.n;
 		}
+	}
+
+	/** One version; null when this host cannot open it, undefined when there is none. */
+	async at(
+		sql: SQL | TransactionSQL,
+		{ id, owner }: Pick<OpenSpace, "id" | "owner">,
+		n: number,
+	): Promise<SpaceDef | null | undefined> {
+		const team = this.team() ?? "";
+		const key = JSON.stringify([team, owner, id, n]);
+		const known = this.#checked.get(key);
+		if (known !== undefined) return known;
+		const [row]: { def: unknown }[] =
+			await sql`SELECT def FROM web_space_versions
+			WHERE team_id = ${team} AND owner_id = ${owner} AND space_id = ${id} AND n = ${n}`;
+		if (!row) return undefined;
+		const def = this.#check(row.def, { space: id, version: n });
+		this.#keep(key, def);
+		return def;
 	}
 
 	#check(stored: unknown, place: { space: string; version: number }) {

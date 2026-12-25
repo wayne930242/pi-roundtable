@@ -96,6 +96,8 @@ export function spaceAccess(
 	return {
 		...person,
 		...spacesOf(team, owner, tier !== "owner"),
+		/** Whether this person has Spaces of their own, and so a Builder. */
+		owns: tier === "owner",
 		name: admission.visitor.principal.displayName,
 	};
 }

@@ -11,6 +11,7 @@ export const spacesMigration: Migration = {
 			team_id text NOT NULL, owner_id text NOT NULL, id uuid NOT NULL,
 			name text NOT NULL CHECK (name <> ''),
 			cloth text NOT NULL CHECK (cloth IN ('pine','wine','ink','bark')),
+			named jsonb, -- a name given by hand, and the newest version then: {"name", "after"}
 			cur integer NOT NULL CHECK (cur > 0), -- the live version
 			rev bigint NOT NULL DEFAULT 1, -- goes up with every change of it or its records
 			archived_at timestamptz,
@@ -23,6 +24,8 @@ export const spacesMigration: Migration = {
 		await sql`CREATE TABLE IF NOT EXISTS web_space_versions (
 			team_id text NOT NULL, owner_id text NOT NULL, space_id uuid NOT NULL,
 			n integer NOT NULL CHECK (n > 0),
+			name text NOT NULL CHECK (name <> ''), -- what the Space was called and how it looked with it
+			cloth text NOT NULL CHECK (cloth IN ('pine','wine','ink','bark')),
 			def jsonb NOT NULL CHECK (jsonb_typeof(def) = 'object'),
 			say text NOT NULL, plan_id uuid,
 			at timestamptz NOT NULL DEFAULT clock_timestamp(),

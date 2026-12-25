@@ -230,10 +230,12 @@ test("the Spaces are a lazy chunk with json-render in it, which a host without t
 	expect(precached).toContain("chunk-workspace-");
 	expect(precached).not.toContain(space);
 	expect(readFileSync(join(dir, "index.html"), "utf8")).not.toContain(space);
-	// It was 74 KB when the first eight parts were drawn, json-render and zod being most of it.
+	// It was 77.3 KB with every part and its filters, json-render and zod being most of it. The Helper
+	// (its panel, drawing, steps, words and versions) made that 88.5 KB, and what the presses say in
+	// their parts, with how old the numbers of a source are, 91.7 KB.
 	expect(
 		gzipSync(readFileSync(join(dir, space)), { level: 9 }).length,
-	).toBeLessThanOrEqual(80 * 1024);
+	).toBeLessThanOrEqual(92 * 1024);
 });
 
 test("the files pane's editor is a lazy chunk of its own, each language another, and no file the page loads first carries CodeMirror", async () => {

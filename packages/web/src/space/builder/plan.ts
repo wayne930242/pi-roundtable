@@ -1,0 +1,148 @@
+import type { ActorFacts } from "pi-roundtable";
+import type {
+	BuildStep,
+	Cloth,
+	PlanDrawing,
+	PlanFault,
+	PlanLive,
+	PlanState,
+	PlanTurn,
+	TalkTurn,
+} from "../api-types.ts";
+import { whenOf } from "../clock.ts";
+import type { Id, SpaceDef } from "../types.ts";
+
+/** What `web_space_turns` holds of a plan, and what the page gets of it. */
+
+/** Whose rows: every statement about a turn names both. */
+export interface Scope {
+	team: string;
+	owner: string;
+}
+
+/** The login that asked or pressed last, as an open socket holds it, to be asked about again. */
+export interface HeldLogin {
+	actor?: ActorFacts;
+	session?: string;
+	/** When the login itself ends. */
+	until?: string;
+}
+
+/** Which run of which host process has the row, and until when unless it says more. */
+export interface Lease {
+	by: string;
+	/** Seconds since 1970 on the clock of the database. */
+	until: number;
+	/** How often a run of it was cut off. */
+	cuts: number;
+}
+
+/** A plan that has passed the checks and was drawn: a press builds this and nothing else. */
+export interface Planned {
+	will: string;
+	did: string;
+	name: string;
+	cloth: Cloth;
+	def: SpaceDef;
+	show: Id;
+	fresh: Id[];
+	drawing: PlanDrawing;
+	drops: string[];
+	also: PlanTurn["also"];
+	/** Someone it is shared with can add an entry on the page of the drawing. */
+	entry: boolean;
+	/** The version that was shown when it was drawn. */
+	from: number | null;
+}
+export interface PlanBody {
+	/** Only as long as a run goes on: its end takes both away. */
+	login?: HeldLogin;
+	run?: Lease;
+	/** When it was let think again, in seconds since 1970. */
+	again?: number[];
+	steps?: BuildStep[];
+	plan?: Planned;
+	live?: PlanLive;
+}
+
+export interface TurnRow {
+	id: string;
+	space: string | null;
+	at: Date;
+	kind: "me" | "say" | "plan";
+	state: PlanState | null;
+	/** The live version it was drawn on; null for a new Space. */
+	base: number | null;
+	step: BuildStep | null;
+	why: PlanFault | null;
+	/** The live version now; null as long as there is no Space. */
+	cur: number | null;
+	/** `text` of a `me` or `say`; the rest is of a `plan`. */
+	body: { text: string } & PlanBody;
+}
+
+/**
+ * The steps this host takes with a build. `write` and `try` belong to custom parts and the
+ * isolated browser (slice C1): until a host has one, no build lists them.
+ */
+export const STEPS = ["join", "swap"] as const satisfies readonly BuildStep[];
+export type Step = (typeof STEPS)[number];
+
+/** Another version is live than the one it was drawn on, so what it would put live is out of date. */
+export const outdated = ({ base, cur }: Pick<TurnRow, "base" | "cur">) =>
+	base !== cur;
+
+function mayOf(row: TurnRow): PlanTurn["may"] {
+	const { state, step, body } = row;
+	if (state === "open") return "build";
+	if (state === "building") return step === "swap" ? undefined : "stop";
+	if (state !== "failed" && state !== "stopped") return undefined;
+	return body.plan && outdated(row) ? undefined : "build";
+}
+
+/** A row as the page gets it. `people`: who else sees the Space, by name. */
+export function toldTurn(
+	row: TurnRow,
+	{ zone, people }: { zone: string; people: readonly string[] },
+): TalkTurn {
+	const at = row.at.toISOString();
+	const head = { id: row.id, at, when: whenOf(at, zone) };
+	const { state, body } = row;
+	if (row.kind !== "plan" || !state)
+		return {
+			...head,
+			kind: row.kind === "me" ? "me" : "say",
+			text: body.text,
+		};
+	const { plan, live, steps = [] } = body;
+	const may = mayOf(row);
+	return {
+		...head,
+		kind: "plan",
+		state,
+		...(may && { may }),
+		...(plan && {
+			will: plan.will,
+			did: plan.did,
+			...(state !== "replaced" && { drawing: plan.drawing }),
+		}),
+		drops: plan?.drops ?? [],
+		also: plan?.also ?? { pages: [], added: [], kinds: [] },
+		seenBy: plan
+			? { people: [...people], entry: plan.entry }
+			: { people: [], entry: false },
+		steps,
+		step: row.step,
+		why: row.why,
+		...(live && { live }),
+	};
+}
+
+/** Why a plan came to nothing, in a word that the page knows. */
+export class PlanError extends Error {
+	constructor(readonly why: PlanFault) {
+		super(`the plan failed: ${why}`);
+	}
+}
+/** The row is not this run's any more: it was stopped, or another run has it. */
+export class RowGone extends Error {}

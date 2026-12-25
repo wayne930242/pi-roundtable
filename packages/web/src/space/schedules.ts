@@ -30,6 +30,25 @@ export interface Acted {
 	run?: Date;
 }
 
+/** Whether a schedule is this owner's own. An old one names its creator by a user id that became a principal's. */
+const isOwn = async (
+	identity: Pick<OwnerAppOptions["identity"], "principal">,
+	{ createdById: by }: Pick<Schedule, "createdById">,
+	owner: string,
+): Promise<boolean> =>
+	by === owner || (await identity.principal(by))?.id === owner;
+
+/** The schedules a Space of this owner may name, and he may press: his own. */
+export async function ownSchedules(
+	{ schedules, identity }: Pick<OwnerAppOptions, "schedules" | "identity">,
+	owner: string,
+): Promise<Schedule[]> {
+	const own: Schedule[] = [];
+	for (const schedule of (await schedules?.all()) ?? [])
+		if (await isOwn(identity, schedule, owner)) own.push(schedule);
+	return own;
+}
+
 /** The schedules a Space names. One of another person is as good as gone, for reading and for a press. */
 export class SpaceSchedules {
 	constructor(
@@ -47,11 +66,7 @@ export class SpaceSchedules {
 	async #own(owner: string, name: string): Promise<Schedule | undefined> {
 		if (!/^\d{1,9}$/.test(name)) return undefined;
 		const found = await this.host.schedules?.get(Number(name));
-		if (!found) return undefined;
-		const { createdById: by } = found;
-		// An old schedule names its creator by a user id that became a principal's.
-		return by === owner ||
-			(await this.host.identity.principal(by))?.id === owner
+		return found && (await isOwn(this.host.identity, found, owner))
 			? found
 			: undefined;
 	}

@@ -11,6 +11,7 @@ import { useInView } from "../lib/pane.ts";
 import { hrefFor } from "../lib/router.ts";
 import { useSpaces } from "../lib/space-live.ts";
 import type { SpacesBook } from "./book.ts";
+import { WithHelper } from "./builder/panel.tsx";
 import { AdjustPlace } from "./builder-places.tsx";
 import { seenBy } from "./cover.tsx";
 import { HeldStrip, LeftStrip } from "./left-strip.tsx";
@@ -24,13 +25,15 @@ export function SpaceView({ id }: { id: string }) {
 	installSpaceStyle();
 	const book = useSpaces();
 	return (
-		<div className="space-room">
-			{book ? (
-				<Opened key={id} book={book} space={book.space(id)} />
-			) : (
-				<Head name="" />
-			)}
-		</div>
+		<WithHelper key={id} at={id}>
+			<div className="space-room">
+				{book ? (
+					<Opened book={book} space={book.space(id)} />
+				) : (
+					<Head name="" />
+				)}
+			</div>
+		</WithHelper>
 	);
 }
 
@@ -146,6 +149,20 @@ function Pages({ space }: { space: OpenSpace }) {
 			{ duration: 190, easing: EASE_OUT },
 		);
 	});
+	const { fresh } = space;
+	// The parts are drawn by the renderer, which knows nothing of a mark.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the parts of another page are other ones
+	useLayoutEffect(() => {
+		const parts = fresh.flatMap(
+			(el) =>
+				scroll.current?.querySelector<HTMLElement>(`[data-el="${el}"]`) ?? [],
+		);
+		for (const part of parts) part.dataset.fresh = "";
+		parts[0]?.scrollIntoView?.({ block: "nearest" });
+		return () => {
+			for (const part of parts) delete part.dataset.fresh;
+		};
+	}, [fresh, page?.id]);
 	if (!view || !page) return null;
 	const prefix = `space-${space.id}`;
 	return (

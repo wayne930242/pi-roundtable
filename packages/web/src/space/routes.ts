@@ -1,4 +1,4 @@
-import type { TaskLedger } from "pi-roundtable";
+import type { Completions, TaskLedger } from "pi-roundtable";
 import { HttpError } from "../app/api-http.ts";
 import type { OwnerAppOptions } from "../app/app-options.ts";
 import { ownerBook, ownerSpeaker } from "../app/owner-task.ts";
@@ -23,6 +23,7 @@ import type {
 	SpaceView,
 } from "./api-types.ts";
 import { around } from "./around.ts";
+import { BuilderApi } from "./builder/routes.ts";
 import { coverOf } from "./cover.ts";
 import { Definitions } from "./definitions.ts";
 import { FrameTrials } from "./frame/trial-server.ts";
@@ -54,6 +55,7 @@ import { wordsOf } from "./words.ts";
 /** `api/spaces` and everything below it. */
 export class SpaceApi {
 	readonly sync: SpaceSync;
+	readonly builder: BuilderApi;
 	readonly #definitions: Definitions;
 	readonly #telling: Telling;
 	readonly #trials = new FrameTrials();
@@ -61,11 +63,18 @@ export class SpaceApi {
 	constructor(
 		private readonly host: OwnerAppOptions,
 		private readonly options: NonNullable<OwnerAppOptions["spaces"]>,
-		private readonly ledger: TaskLedger,
+		private readonly needs: { ledger: TaskLedger; completions: Completions },
 		sockets: Sockets,
 	) {
 		this.sync = new SpaceSync(host, sockets);
 		this.#definitions = new Definitions(() => teamOf(host), host.logger);
+		this.builder = new BuilderApi({
+			app: host,
+			options,
+			completions: needs.completions,
+			definitions: this.#definitions,
+			sync: this.sync,
+		});
 		this.#telling = {
 			zone: host.timeZone ?? "UTC",
 			words: wordsOf(host.presentation),
@@ -84,7 +93,7 @@ export class SpaceApi {
 			schedules: new SpaceSchedules(host),
 			named: options.sources,
 			presentation: host.presentation,
-			agents: host.agents,
+			knights: host,
 		};
 	}
 
@@ -102,8 +111,13 @@ export class SpaceApi {
 		});
 	}
 
-	stop(): void {
+	/** What the Builder does goes on without a request, and after a restart. */
+	start(): void {
+		this.builder.runs.start();
+	}
+	stop(): Promise<void> {
 		this.#desk.sources.stop();
+		return this.builder.runs.stop();
 	}
 
 	/** Tells every Space of this person that shows numbers of the source. */
@@ -132,11 +146,13 @@ export class SpaceApi {
 		try {
 			access = spaceAccess(this.host, admission, request);
 			await access.recheck();
-			const result = await this.#route(request, parts, access, {
-				book: ownerBook(this.ledger, admission),
-				speaker: ownerSpeaker(admission),
-				login: this.sync.login(request, admission),
-			});
+			const result =
+				(await this.builder.route(request, parts, access, admission)) ??
+				(await this.#route(request, parts, access, {
+					book: ownerBook(this.needs.ledger, admission),
+					speaker: ownerSpeaker(admission),
+					login: this.sync.login(request, admission),
+				}));
 			await access.recheck();
 			return result;
 		} catch (error) {

@@ -14,11 +14,15 @@ export interface KeptBook {
 export function keepSpaces(owner: string): KeptBook {
 	const book = new SpacesBook({ owner });
 	const onFrame = (frame: ServerFrame) => {
-		if (frame.type === "spaces") book.changed(frame.ids);
+		if (frame.type !== "spaces") return;
+		if (frame.ids.length) book.changed(frame.ids);
+		if (frame.talk) book.talks.changed(frame.talk);
 	};
 	let { connects } = store.getState();
+	book.talks.away = store.getState().connection !== "open";
 	const onStore = () => {
-		const now = store.getState().connects;
+		const { connects: now, connection } = store.getState();
+		book.talks.away = connection !== "open";
 		if (now === connects) return;
 		connects = now;
 		book.again();
@@ -42,6 +46,8 @@ export function keepSpaces(owner: string): KeptBook {
 	document.addEventListener("visibilitychange", onVisible);
 	const stay = onLogout(() => mayLeave(book));
 	void book.load();
+	// Whether there is a Builder for him, and what it was doing when he left.
+	book.talks.of(null);
 	return {
 		book,
 		stop() {

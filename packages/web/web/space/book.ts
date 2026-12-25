@@ -1,6 +1,7 @@
 import type { SpaceCard, SpacesView } from "../../src/api-types.ts";
 import { PocketServer } from "../lib/pocket-server.ts";
 import { signal } from "../lib/signal.ts";
+import { Talks } from "./builder/talks.ts";
 import { Device } from "./device.ts";
 import { OpenSpace } from "./open-space.ts";
 
@@ -15,6 +16,8 @@ export class SpacesBook {
 	revision = 0;
 	readonly server: PocketServer;
 	readonly device: Device;
+	/** What he says to the Builder. */
+	readonly talks: Talks;
 	readonly #ended = new AbortController();
 	readonly ended = this.#ended.signal;
 	/** The live Spaces, the one changed last first; none before the first answer. */
@@ -35,6 +38,7 @@ export class SpacesBook {
 		this.owner = owner;
 		this.server = new PocketServer(owner);
 		this.device = new Device(owner);
+		this.talks = new Talks(this);
 	}
 
 	async load(): Promise<void> {
@@ -80,16 +84,20 @@ export class SpacesBook {
 	/** What another page of this login let go is let go here too. */
 	follow(): void {
 		for (const space of this.#open.values()) space.follow();
+		this.talks.follow();
 	}
 	/** In how many places words stand that are not saved, or not known to be. */
 	unsaved(): number {
 		this.follow();
 		const names = new Set(
-			this.device.names("").filter((name) => /\/(words|changes)\//.test(name)),
+			this.device
+				.names("")
+				.filter((name) => /\/(words|changes)\/|\/talk$/.test(name)),
 		);
 		// What the device had no room for stands on the page alone.
 		for (const space of this.#open.values())
 			for (const name of space.held()) names.add(name);
+		for (const name of this.talks.held()) names.add(name);
 		return names.size;
 	}
 
@@ -108,6 +116,7 @@ export class SpacesBook {
 	again(): void {
 		void this.load();
 		for (const space of this.#open.values()) void space.load();
+		this.talks.again();
 	}
 
 	close(): void {

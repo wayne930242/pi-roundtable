@@ -1,5 +1,6 @@
 // One Space on a page of its own, over the server of `space-fixture.ts`.
 import { spyOn } from "bun:test";
+import type { ReactNode } from "react";
 import type { ConfigView } from "../../src/api-types.ts";
 import { Toaster } from "../components/toaster.tsx";
 import { openPage, releaseDom } from "../dom.ts";
@@ -71,12 +72,13 @@ export async function spacePage() {
 			await book.load();
 			await page.render(null);
 		},
-		async show(id: string | null = uuid(1)) {
+		async show(id: string | null = uuid(1), more: ReactNode = null) {
 			await page.render(
 				<ConfigContext.Provider value={config}>
 					<SpacesContext.Provider value={book}>
 						{id ? <SpaceView id={id} /> : <SpaceShelf />}
 						<Toaster />
+						{more}
 					</SpacesContext.Provider>
 				</ConfigContext.Provider>,
 			);

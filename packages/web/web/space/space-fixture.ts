@@ -60,6 +60,14 @@ export interface SpaceCall {
 	body: Record<string, unknown>;
 }
 
+/** Routes that another fixture adds, asked first; none for a path that is not its own. */
+export type MoreRoutes = (
+	method: string,
+	parts: string[],
+	query: URLSearchParams,
+	body: Record<string, unknown>,
+) => Response | undefined;
+
 /** The samples are of its January. */
 const NOW = new Date("2026-02-01T00:00:00Z");
 const refusal = (status: number, code: string, more: object = {}) =>
@@ -210,6 +218,7 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 		barAfter: undefined as number | undefined,
 		/** While set, every answer waits for it. */
 		hold: undefined as Promise<void> | undefined,
+		more: undefined as MoreRoutes | undefined,
 		/** Queries that cannot be read. */
 		failed: [] as string[],
 		/** The next write is refused so. */
@@ -242,10 +251,10 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 			const barred = (status: number) =>
 				Response.json({ error: "Not found." }, { status });
 			if (server.bar) return barred(server.bar);
+			const parts = path.split("/").slice(2);
 			const response =
-				method === "GET"
-					? read(path.split("/").slice(2), query)
-					: write(method, path.split("/").slice(2), body);
+				server.more?.(method, parts, query, body) ??
+				(method === "GET" ? read(parts, query) : write(method, parts, body));
 			if (server.hold) await server.hold;
 			if (method !== "GET" && server.lose > 0) {
 				server.lose -= 1;
@@ -264,8 +273,12 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 		if (!id) {
 			const all = [...spaces.values()];
 			const live = all.filter(({ view }) => !view.archivedAt);
+			const asked =
+				query.get("archived") === "1"
+					? all.filter(({ view }) => view.archivedAt)
+					: live;
 			return Response.json({
-				spaces: live.map(card),
+				spaces: asked.map(card),
 				archived: all.length - live.length,
 			});
 		}
