@@ -69,6 +69,12 @@ import {
 } from "./fixture-tasks.ts";
 import { seedWorkspace } from "./fixture-workspace.ts";
 
+// This mode serves only invented Spaces, without a database or a Google client.
+if (process.env.FIXTURE_GUESTS === "1") {
+	const { guestFixture } = await import("./fixture-guests.ts");
+	await guestFixture(Number(process.env.PORT ?? 4180));
+}
+
 // The host serves the built page and stops at start-up without one: build it here when it is missing.
 const pageDir = fileURLToPath(new URL("../dist/", import.meta.url));
 if (!existsSync(join(pageDir, "index.html"))) {
