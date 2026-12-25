@@ -14,7 +14,7 @@ import { useShown } from "../../lib/pane.ts";
 import { bridge } from "./bridge.ts";
 import { ChangeSheet, isOfKind } from "./change-sheet.tsx";
 import type { CustomView } from "./custompart.tsx";
-import { holdPresses, partMoved } from "./held-press.ts";
+import { heightLimit, partMoved, watchPlace } from "./held-press.ts";
 import { lookOf, watchLook } from "./look.ts";
 import { watchSight } from "./sight.ts";
 import type { PartWrites } from "./writes.ts";
@@ -71,6 +71,8 @@ export function PartFrame(props: FrameOf) {
 		const element = frame.current;
 		if (!element) return;
 		const { loads } = bridge;
+		const resize = heightLimit();
+		let fault = false;
 		loads.begin(space.id, el);
 		let opened = false;
 		let answer: ((yes: boolean) => void) | undefined;
@@ -98,11 +100,18 @@ export function PartFrame(props: FrameOf) {
 				loads.opened(space.id, el);
 			},
 			onHeight(px) {
+				if (px === latest.current.height || !resize()) return;
 				if (box.current) partMoved(box.current);
 				latest.current.onHeight(px);
 			},
 			onKeep: (text) => space.kept.keep(el, text),
-			onError: (_said, line) => latest.current.onFault(line),
+			onError: (_said, line) => {
+				if (fault) return;
+				fault = true;
+				if (box.current && view.talks?.on && space.owner)
+					partMoved(box.current);
+				latest.current.onFault(line);
+			},
 			onEscape() {
 				element
 					.closest("dialog")
@@ -169,7 +178,10 @@ export function PartFrame(props: FrameOf) {
 		const stop = space.subscribe(aboutToMove);
 		return () => void stop();
 	}, [space]);
-	useEffect(holdPresses, []);
+	useLayoutEffect(
+		() => (box.current ? watchPlace(box.current) : undefined),
+		[],
+	);
 
 	return (
 		<>
