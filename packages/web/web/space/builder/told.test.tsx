@@ -70,6 +70,42 @@ test("it does not stand on a plan that has no button to press now", async () => 
 	expect(f.said()).not.toContain("told above");
 });
 
+test("of a part that is only sketched he hears before he presses, and where it does not show", async () => {
+	await drawn({});
+	expect(f.said()).not.toContain("dashed");
+	b.draw({ ...told(), custom: { drawn: true, parts: ["Pots", "Map"] } });
+	await f.told();
+	const above = () => line()?.textContent ?? "";
+	expect(f.said()).toContain("The dashed part is only a rough sketch.");
+	expect(above()).toContain("Pots and Map: not shown on an iPhone.");
+	const build = f.button("Build it like this", ".space-yes");
+	const described = build.getAttribute("aria-describedby") ?? "";
+	expect(
+		described.split(" ").map((id) => document.getElementById(id)?.textContent),
+	).toEqual([
+		"Pots and Map: not shown on an iPhone. There it says to open it in Chrome on a computer.",
+	]);
+	// One that is there already and stays as it is brings nothing new to an iPhone.
+	b.draw({ ...told(), custom: { drawn: true, parts: [] } });
+	await f.told();
+	expect(f.said()).toContain("The dashed part is only a rough sketch.");
+	expect(above()).not.toContain("iPhone");
+	b.draw({
+		...told({ here: seven }),
+		custom: { drawn: false, parts: ["Pots"] },
+	});
+	await f.told();
+	expect(f.said()).not.toContain("dashed");
+	expect(above()).toContain("2 more changes are told above");
+	expect(above()).toContain("Pots: not shown on an iPhone.");
+	expect(
+		f
+			.button("Build it like this", ".space-yes")
+			.getAttribute("aria-describedby")
+			?.split(" "),
+	).toHaveLength(2);
+});
+
 test("a long sentence is cut, and all of it is there in place at one press", async () => {
 	const long = `Pressing “Go” asks Guide: ${"all of it ".repeat(60)}and stop.`;
 	await drawn({ here: ["Short.", long] });

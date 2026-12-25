@@ -57,11 +57,14 @@ export interface Asking {
 	/** What the model says each time it is asked; after the last one it is silent. */
 	answers: object[];
 	base?: Base;
+	/** The host can try the code of a custom part. */
+	checker?: true;
 }
 /** Lets the Builder think with a model that has these answers ready; `wrong` is what it was told of each. */
 export async function thought({
 	answers,
 	base,
+	checker,
 }: Asking): Promise<{ wrong: string[][]; thought?: Thought }> {
 	const wrong: string[][] = [];
 	const left = [...answers];
@@ -78,7 +81,7 @@ export async function thought({
 		request: "Change it",
 		talk: [],
 		...(base && { space: base }),
-		world,
+		world: { ...world, ...(checker && { checker }) },
 	};
 	try {
 		return {
@@ -100,9 +103,14 @@ export async function thought({
 }
 
 /** The plan that comes of one answer. */
-export async function planOf(answer: object, base?: Base): Promise<Planned> {
+export async function planOf(
+	answer: object,
+	base?: Base,
+	checker?: true,
+): Promise<Planned> {
 	const { wrong, thought: made } = await thought({
 		answers: [answer],
+		...(checker && { checker }),
 		...(base && { base }),
 	});
 	if (!made || !("plan" in made)) throw new Error(JSON.stringify(wrong));
