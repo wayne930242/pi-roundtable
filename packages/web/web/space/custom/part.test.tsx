@@ -330,7 +330,9 @@ test("a press on what stands below a part is held back while the part has just m
 	await f.page.act(() => f.last().options.onHeight(210));
 	await press("Before");
 	expect(page()).toBe("one");
-	expect(f.find(".toast")?.textContent).toContain("Press again");
+	expect(
+		[...document.querySelectorAll(".toast")].at(-1)?.textContent,
+	).toContain("Press again");
 	await f.settle(520);
 	await press("Before");
 	expect(page()).toBe("two");

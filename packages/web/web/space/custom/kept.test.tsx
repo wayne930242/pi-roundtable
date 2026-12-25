@@ -50,7 +50,9 @@ for (const change of ["reads", "query", "fields"])
 	test(`different ${change} under the same id leaves the words above the page`, async () => {
 		await start();
 		await keep("draft before the change");
-		const next = mapped(change === "reads" ? { reads: [] } : {});
+		const next = structuredClone(
+			mapped(change === "reads" ? { reads: [] } : {}),
+		);
 		if (change === "query") next.queries.places!.limit = 1;
 		if (change === "fields")
 			next.kinds.find((k) => k.id === "place")!.fields[0]!.name = "Other";

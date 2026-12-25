@@ -110,8 +110,7 @@ export function PartFrame(props: FrameOf) {
 			onError: (_said, line) => {
 				if (fault) return;
 				fault = true;
-				if (box.current && view.talks?.on && space.owner)
-					partMoved(box.current);
+				if (box.current) partMoved(box.current);
 				latest.current.onFault(line);
 			},
 			onEscape() {
