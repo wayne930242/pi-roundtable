@@ -1,244 +1,238 @@
-import { isPart, readersOf } from "./parts.ts";
-import type { El, Id, Literal, Page, VisibleWhen } from "./types.ts";
+import { numberField } from "./answers.ts";
+import { isPart, OPENS } from "./parts.ts";
+import type {
+	El,
+	Id,
+	Literal,
+	Page,
+	SpaceDef,
+	VisibleWhen,
+	Where,
+} from "./types.ts";
 
-/**
- * Which parts of a page someone can bring up by the controls that stand on it. Found by doing it:
- * from the page as it opens, each thing that can be pressed, turned or typed is tried, until nothing
- * new comes of it.
- */
-
-/** What a place of the state holds; undefined before anybody wrote there. */
-type Held = Literal | undefined;
-
-/** Whether a condition holds for what stands at its place. The renderer decides the same way. */
+/** The Builder also uses this for the values it draws. */
 export function holds(when: VisibleWhen, value: unknown): boolean {
 	if ("eq" in when) return value === when.eq;
 	if ("ne" in when) return value !== when.ne;
 	if (typeof value !== "number") return false;
 	if ("gt" in when) return value > when.gt;
 	if ("gte" in when) return value >= when.gte;
-	return "lt" in when ? value < when.lt : value <= when.lte;
-}
-function literalOf({ $state: _, ...compare }: VisibleWhen): Literal {
-	const [value = true] = Object.values(compare) as Literal[];
-	return value;
+	if ("lt" in when) return value < when.lt;
+	return "lte" in when && value <= when.lte;
 }
 
-/** An element with every condition it stands behind, its own and those of what holds it. */
-interface Behind {
-	key: string;
-	el: Pick<El, "type" | "props" | "on">;
-	needs: VisibleWhen[];
+/** Each place grows independently. A later press need not see the same answers, or still
+ * have access to an earlier control. Even mutually exclusive orders of presses count. */
+interface Values {
+	fixed: Set<Literal | undefined>;
+	text?: true;
+	ranges?: { min: number; max: number; whole?: true }[];
 }
-/** An element's name among those of all pages. */
-export const keyOf = (page: Id, el: Id): string => `${page}/${el}`;
+const start = (): Values => ({ fixed: new Set([undefined]) });
+const numeric = (min = -Number.MAX_VALUE, max = Number.MAX_VALUE) => ({
+	min,
+	max,
+});
 
-function behind({ id: page, main, side, els }: Page): Behind[] {
-	const walk = (ids: readonly Id[], above: VisibleWhen[]): Behind[] =>
-		ids.flatMap((id) => {
-			const el = els[id];
-			if (!el) return [];
-			const needs = el.visible ? [...above, el.visible] : above;
-			return [
-				{ key: keyOf(page, id), el, needs },
-				...walk(el.children ?? [], needs),
-			];
-		});
-	return walk([...main, ...side], []);
-}
-
-/** A control: the place it writes, and what it can make of what stands there. */
-interface Control {
-	at: string;
-	needs: VisibleWhen[];
-	next(now: Held): Held[];
-}
-
-/** Numbers on every side of these, and they themselves. */
-function around(numbers: readonly number[]): number[] {
-	const all = [...new Set(numbers)].sort((a, b) => a - b);
-	const [first = 0, last = 0] = [all[0], all.at(-1)];
-	const between = all.map((one, at) => (one + (all[at + 1] ?? one)) / 2);
-	return [first - 1, ...all, ...between, last + 1];
-}
-/** Words that are none of these. */
-const otherThan = (words: readonly string[]): string =>
-	"x".repeat(Math.max(0, ...words.map(({ length }) => length)) + 1);
-/** One value for each way in which these conditions can come out. */
-function telling<T extends Held>(
-	values: readonly T[],
-	conditions: readonly VisibleWhen[],
-): T[] {
-	const known = new Map<string, T>();
-	for (const value of values) {
-		const how = conditions.map((when) => (holds(when, value) ? 1 : 0)).join("");
-		if (!known.has(how)) known.set(how, value);
-	}
-	return [...known.values()];
-}
-
-/** `asked`: the conditions on its place, which are all that a value matters for. */
-function controlOf(
-	pages: readonly Page[],
-	{ el, needs }: Behind,
-	asked: (at: string) => VisibleWhen[],
-): Control | undefined {
-	const control = (at: string, next: Control["next"]): Control => ({
-		at,
-		needs,
-		next: (now) => telling(next(now), asked(at)),
-	});
+function addControl(at: (path: string) => Values, el: El): void {
 	const press = el.on?.press;
-	if (press?.do === "set") return control(press.at, () => [press.to]);
-	if (isPart("Toggle")(el)) {
-		const { at } = el.props;
-		// Until it is turned it stands on the side on which it leaves nothing out.
-		const all = readersOf(pages, at).some(({ any }) => any === true);
-		return control(at, (now) => [!(typeof now === "boolean" ? now : all)]);
+	if (press?.do === "set") at(press.at).fixed.add(press.to);
+	else if (isPart("Toggle")(el)) at(el.props.at).fixed.add(true).add(false);
+	else if (isPart("Choice")(el)) {
+		const { fixed } = at(el.props.at);
+		for (const choice of el.props.choices) fixed.add(choice);
+	} else if (isPart("TextField")(el)) at(el.props.at).text = true;
+	else if (isPart("NumberField")(el)) {
+		const { at: path, min, max } = el.props;
+		const values = at(path);
+		values.ranges ??= [];
+		values.ranges.push(numeric(min, max));
 	}
-	if (isPart("Choice")(el)) {
-		const { at, choices } = el.props;
-		const all = readersOf(pages, at).find(({ any }) => typeof any === "string");
-		// The one that stands there already cannot be chosen again.
-		return control(at, (now) =>
-			choices.filter((one) => one !== (now ?? all?.any)),
-		);
-	}
-	if (isPart("TextField")(el)) {
-		const { at } = el.props;
-		const words = asked(at)
-			.map(literalOf)
-			// A line takes no other words.
-			.filter((one) => typeof one === "string" && !/\p{Cc}/u.test(one));
-		const typed = [...words, otherThan(words as string[]), undefined];
-		return control(at, () => typed);
-	}
-	if (isPart("NumberField")(el)) {
-		const { at, min = -Infinity, max = Infinity } = el.props;
-		const bounds = [min, max].filter(Number.isFinite);
-		const asks = asked(at)
-			.map(literalOf)
-			.filter((one) => typeof one === "number");
-		const typed = around([...asks, ...bounds]).filter(
-			(one) => one >= min && one <= max,
-		);
-		return control(at, () => [...typed, undefined]);
-	}
-	return undefined;
 }
 
-/**
- * What an answer may hold at one place: one value for each way to meet as many of the conditions
- * on it at once as can be.
- */
-function answersFor(conditions: readonly VisibleWhen[]): Literal[] {
-	const asked = conditions.map(literalOf);
-	const numbers = asked.filter((one) => typeof one === "number");
-	const words = asked.filter((one) => typeof one === "string");
-	const values: Literal[] = numbers.length
-		? around(numbers)
-		: words.length
-			? [...words, otherThan(words)]
-			: [true, false];
-	const met = telling(values, conditions).map((value) => ({
-		value,
-		by: conditions.filter((when) => holds(when, value)),
-	}));
-	return met
-		.filter(
-			({ by }) =>
-				!met.some(
-					(other) =>
-						other.by.length > by.length &&
-						by.every((when) => other.by.includes(when)),
-				),
-		)
-		.map(({ value }) => value);
+function answers(def: SpaceDef, path: string): Values {
+	const none: Values = { fixed: new Set() };
+	if (path === "/me/owner") return { fixed: new Set([false]) };
+	const [, root, id = "", key, field] = path.split("/");
+	const query = def.queries[id];
+	if (root !== "data" || !query) return none;
+	const kind = def.kinds.find((k) => k.id === query.from);
+	const part = key === "row" ? field : key;
+	if (part === "text" || part === "when") return { ...none, text: true };
+	if (part === "value") {
+		if (query.pick === "count")
+			return { ...none, ranges: [{ ...numeric(0), whole: true }] };
+		if (kind && !numberField(query, kind)) return start();
+		return { ...start(), ranges: [numeric()] };
+	}
+	const f = kind?.fields.find((f) => f.id === field);
+	if (!f) return none;
+	// A value absent from an old record stays absent, including an unticked check.
+	const values = start();
+	if (f.type === "number") values.ranges = [numeric(f.min, f.max)];
+	if (f.type === "text") values.text = true;
+	if (f.type === "choice")
+		for (const value of f.choices ?? []) values.fixed.add(value);
+	if (f.type === "check") values.fixed.add(true).add(false);
+	return values;
 }
 
-type State = ReadonlyMap<string, Held>;
-/** So many states are looked at in all. What was not brought up by then counts as out of reach. */
-const STATES = 10_000;
+/** Smallest representable number strictly above x. In particular, two adjacent bounds
+ * can leave no number between them. */
+function above(x: number): number {
+	if (x === 0) return Number.MIN_VALUE;
+	const n = new Float64Array([x]);
+	const bits = new BigUint64Array(n.buffer);
+	bits[0] = (bits[0] ?? 0n) + (x > 0 ? 1n : -1n);
+	return n[0] as number;
+}
 
-const isUi = (place: string): boolean => place.startsWith("/ui/");
+/** Test all comparisons on one place together. Equalities supply the only candidate;
+ * otherwise try the lower bound, advancing past each excluded point at most once. */
+function possible(
+	values: Values,
+	needs: readonly VisibleWhen[],
+	active?: Where,
+): boolean {
+	const fits = (x: Literal | undefined) =>
+		(!active || filters(active, x)) && needs.every((w) => holds(w, x));
+	for (const x of values.fixed) if (fits(x)) return true;
+	const eq = needs.find((w) => "eq" in w);
+	if (values.text) {
+		if (eq) return typeof eq.eq === "string" && eq.eq !== "" && fits(eq.eq);
+		// There are always more words than the finite exclusions.
+		return needs.every((w) => "ne" in w);
+	}
+	for (const { min, max, whole } of values.ranges ?? []) {
+		let x = min;
+		for (const w of needs) {
+			if ("eq" in w && typeof w.eq === "number") x = Math.max(x, w.eq);
+			if ("gte" in w) x = Math.max(x, w.gte);
+			if ("gt" in w) x = Math.max(x, above(w.gt));
+		}
+		if (whole) x = Math.ceil(x);
+		while (x <= max && needs.some((w) => "ne" in w && w.ne === x))
+			x = whole ? Math.ceil(above(x)) : above(x);
+		if (x <= max && fits(x)) return true;
+	}
+	return false;
+}
+const filters = ({ any }: Where, value: Literal | undefined) =>
+	value !== undefined &&
+	value !== any &&
+	!(typeof value === "string" && value.normalize("NFKC").trim() === "");
 
-/**
- * The elements, by `keyOf`, that someone brings up who has these pages and nothing else: some
- * numbers in the answers, which stay as they are, and some presses that lead there from the page
- * as it opens. In doubt an element is not among them.
- */
-export function reachOf(pages: readonly Page[]): ReadonlySet<string> {
-	const all = pages.flatMap(behind);
-	const conditions = new Map<string, VisibleWhen[]>();
-	for (const when of new Set(all.flatMap(({ needs }) => needs)))
-		conditions.set(when.$state, [...(conditions.get(when.$state) ?? []), when]);
-	const asked = (at: string) => conditions.get(at) ?? [];
-	const controls = Map.groupBy(
-		all.flatMap((one) => controlOf(pages, one, asked) ?? []),
-		({ at }) => at,
-	);
+export const keyOf = (page: Id, id: Id) => `${page}/${id}`;
+type Needs = Map<string, VisibleWhen[]>;
+interface Part {
+	key: string;
+	el: El;
+	needs: Needs;
+	repeat?: El["repeat"];
+}
+function parts({ id: page, els, main, side }: Page): Part[] {
+	const out: Part[] = [];
+	function visit(ids: Id[], above: VisibleWhen[], repeat?: El["repeat"]) {
+		for (const id of ids) {
+			const el = els[id];
+			if (!el) continue;
+			if (el.type === "Button" && (!el.on?.press || !OPENS.has(el.on.press.do)))
+				continue;
+			const all = el.visible ? [...above, el.visible] : above;
+			out.push({
+				key: keyOf(page, id),
+				el,
+				needs: Map.groupBy(all, (w) => w.$state),
+				repeat,
+			});
+			if (el.children) visit(el.children, all, el.repeat ?? repeat);
+		}
+	}
+	visit([...main, ...side], []);
+	return out;
+}
 
-	/** Every place that has a say in whether these conditions can hold. */
-	const placesOf = (needs: readonly VisibleWhen[]): string[] => {
-		const places = new Set(needs.map(({ $state }) => $state));
-		for (const place of places)
-			for (const control of controls.get(place) ?? [])
-				for (const { $state } of control.needs) places.add($state);
-		return [...places].toSorted();
+/** A filter that can stand unset places no restriction on a repeated child. Otherwise
+ * a row must satisfy both the filter and the conditions on that child. */
+function rowFits(
+	{ repeat, needs }: Part,
+	values: (path: string) => Values,
+): boolean {
+	if (!repeat?.where) return true;
+	const required = new Map<string, VisibleWhen[]>();
+	for (const w of repeat.where) {
+		const place = values(w.at),
+			tests = needs.get(w.at) ?? [];
+		const path = `/data/${repeat.query}/row/${w.f}` as const;
+		const row = values(path);
+		if (!tests.length) continue;
+		const candidates = [...place.fixed].filter((v) =>
+			tests.every((t) => holds(t, v)),
+		);
+		if (candidates.some((v) => !filters(w, v))) continue;
+		const equal = tests.find((t) => "eq" in t);
+		if (equal && possible(place, tests)) candidates.push(equal.eq);
+		else if (place.text || place.ranges) continue;
+		const checks = required.get(path) ?? needs.get(path) ?? [];
+		const fits = candidates.flatMap((v) => {
+			if (v === undefined) return [];
+			if (w.op === "has") {
+				const exact = checks.find((t) => "eq" in t);
+				const plain = (x: Literal) =>
+					String(x).normalize("NFKC").trim().toLowerCase();
+				return !exact || plain(exact.eq).includes(plain(v)) ? [checks] : [];
+			}
+			const test = { $state: path, [w.op]: v } as unknown as VisibleWhen;
+			const also = [...checks, test];
+			if (possible(row, also)) return [also];
+			return v === false && checks.every((t) => holds(t, undefined))
+				? [checks]
+				: [];
+		});
+		if (!fits.length) return false;
+		if (fits.length === 1 && fits[0]) required.set(path, fits[0]);
+	}
+	return true;
+}
+
+/** Reachability and the live filters of every reachable part. Each part contributes its
+ * controls once. No combinations of states are stored or enumerated. */
+export function reachOf(def: SpaceDef): ReadonlyMap<string, Where[]> {
+	const ui = new Map<string, Values>();
+	const values = (path: string) => {
+		let v = ui.get(path);
+		if (!v) {
+			v = path.startsWith("/ui/") ? start() : answers(def, path);
+			ui.set(path, v);
+		}
+		return v;
 	};
-	const groups = Map.groupBy(all, ({ needs }) =>
-		JSON.stringify(placesOf(needs)),
-	);
-
-	const reached = new Set<string>();
-	let left = STATES;
-	const smallest = [...groups]
-		.map(([key, waiting]) => ({ places: JSON.parse(key) as string[], waiting }))
-		.toSorted((a, b) => a.places.length - b.places.length);
-	for (const { places, waiting } of smallest) {
-		const open = new Set(waiting);
-		const moves = places.flatMap((place) => controls.get(place) ?? []);
-		for (const state of statesOf(places, moves, asked)) {
-			for (const one of open)
-				if (one.needs.every((when) => holds(when, state.get(when.$state)))) {
-					reached.add(one.key);
-					open.delete(one);
-				}
-			if (!open.size || --left <= 0) break;
+	const waiting = new Set(def.pages.flatMap(parts));
+	const reached: Part[] = [];
+	let before: number;
+	do {
+		before = waiting.size;
+		for (const part of waiting) {
+			if (
+				![...part.needs].every(([path, tests]) =>
+					possible(values(path), tests),
+				) ||
+				!rowFits(part, values)
+			)
+				continue;
+			waiting.delete(part);
+			reached.push(part);
+			addControl(values, part.el);
 		}
-	}
-	return reached;
-}
-
-/** Every state of these places that the controls lead to, for each set of answers. */
-function* statesOf(
-	places: readonly string[],
-	controls: readonly Control[],
-	asked: (at: string) => VisibleWhen[],
-): Generator<State> {
-	const answers = places.flatMap((place) =>
-		isUi(place) ? [] : { place, values: answersFor(asked(place)) },
+	} while (waiting.size < before);
+	return new Map(
+		reached.map(({ key, el, needs }) => {
+			const where =
+				el.repeat?.where ?? (el.props.where as Where[] | undefined) ?? [];
+			return [
+				key,
+				where.filter((w) => possible(values(w.at), needs.get(w.at) ?? [], w)),
+			];
+		}),
 	);
-	for (const start of eachOf(answers)) {
-		const known = new Set<string>();
-		const next: State[] = [start];
-		for (let state = next.shift(); state; state = next.shift()) {
-			const key = JSON.stringify(places.map((place) => [state?.get(place)]));
-			if (known.has(key)) continue;
-			known.add(key);
-			yield state;
-			for (const { at, needs, next: made } of controls)
-				if (needs.every((when) => holds(when, state?.get(when.$state))))
-					for (const value of made(state.get(at)))
-						next.push(new Map([...state, [at, value]]));
-		}
-	}
-}
-function* eachOf(
-	[first, ...rest]: readonly { place: string; values: readonly Literal[] }[],
-	held: State = new Map(),
-): Generator<State> {
-	if (!first) return yield held;
-	for (const value of first.values)
-		yield* eachOf(rest, new Map([...held, [first.place, value]]));
 }

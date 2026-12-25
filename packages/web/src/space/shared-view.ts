@@ -1,4 +1,4 @@
-import type { SpaceSchedule } from "./api-types.ts";
+import type { SpaceRecord, SpaceSchedule } from "./api-types.ts";
 import { isPart, OPENS, placed } from "./parts.ts";
 import { holds, keyOf, reachOf } from "./reach.ts";
 import type {
@@ -20,12 +20,9 @@ import type {
  */
 export interface SharedView {
 	def: SpaceDef;
-	/** The kinds he may add an entry of. */
 	offers: ReadonlySet<Id>;
-	/**
-	 * By page, the parts its owner alone sees there, without what stands inside another one of them.
-	 * That the buttons which act for him are his goes without saying.
-	 */
+	entry(record: SpaceRecord): SpaceRecord;
+	/** Top-level parts reserved for the owner, by page. */
 	alone: ReadonlyMap<Id, readonly Id[]>;
 	/** An answer with what is drawn of it. */
 	tell(query: Id, answer: QueryAnswer): QueryAnswer;
@@ -63,17 +60,13 @@ export function sharedView(def: SpaceDef): SharedView {
 function work(def: SpaceDef): SharedView {
 	const pages = pagesOf(def);
 	const { drawn, kinds } = drawnBy(def, pages);
-	const offers = new Set(
-		pages
-			.flatMap(placed)
-			.flatMap((el) =>
-				isPart("Entry")(el)
-					? el.props.kinds
-					: isPart("Custom")(el)
-						? (el.props.adds ?? [])
-						: [],
-			),
-	);
+	const offers = new Set<Id>();
+	for (const el of pages.flatMap(placed)) {
+		if (isPart("Entry")(el))
+			for (const kind of el.props.kinds) offers.add(kind);
+		if (isPart("Custom")(el))
+			for (const kind of el.props.adds ?? []) offers.add(kind);
+	}
 	return {
 		def: {
 			v: def.v,
@@ -86,6 +79,17 @@ function work(def: SpaceDef): SharedView {
 			pages,
 		},
 		offers,
+		entry: ({ id, kind, at, when, version, vals, flag }) => ({
+			id,
+			kind,
+			at,
+			when,
+			version,
+			vals: offers.has(kind) ? vals : {},
+			value: null,
+			text: "",
+			...(flag && kinds.flags.has(kind) && { flag }),
+		}),
 		alone: new Map(
 			def.pages.map((page, at) => [page.id, aloneOn(page, pages[at])]),
 		),
@@ -93,40 +97,78 @@ function work(def: SpaceDef): SharedView {
 	};
 }
 
-// ── The parts ──
-
-/**
- * The pages, without what no control on them brings up: only a control that is left there counts, so
- * what goes may take another part with it, and it is looked again until nothing does.
- */
+/** From reachable content back to the controls that open it. An opener that only
+ * opens another unused opener is itself unused, even across pages. */
 function pagesOf(def: SpaceDef): Page[] {
-	const out = new Set<string>();
-	for (;;) {
-		const pages = opened(def, out);
-		const reached = reachOf(pages);
-		const before = out.size;
-		for (const { id: page, els } of pages)
-			for (const id of Object.keys(els)) {
-				const key = keyOf(page, id);
-				if (!reached.has(key)) out.add(key);
+	const reached = reachOf(def);
+	const readers = new Set<string>();
+	const controls = new Map<string, string[]>();
+	const openers = openersOf(def);
+	for (const page of def.pages) {
+		const visit = (ids: Id[], above: string[]) => {
+			for (const id of ids) {
+				const el = page.els[id];
+				const where = reached.get(keyOf(page.id, id));
+				if (!el || !where) continue;
+				const reads = [
+					...above,
+					...pathsOf(el).filter((path) => path.startsWith("/ui/")),
+					...where.map((w) => w.at),
+				];
+				if (el.children?.length) {
+					visit(el.children, reads);
+					continue;
+				}
+				const at = openers.get(el);
+				if (at) {
+					const needs = controls.get(at) ?? [];
+					needs.push(...reads);
+					controls.set(at, needs);
+				} else for (const path of reads) readers.add(path);
 			}
-		if (out.size === before) return pages;
+		};
+		visit([...page.main, ...page.side], []);
 	}
+	for (const path of readers)
+		for (const need of controls.get(path) ?? []) readers.add(need);
+	const unused = new Set(
+		[...openers].flatMap(([el, path]) => (readers.has(path) ? [] : [el])),
+	);
+	return def.pages.map((page) => pageOf(page, unused, reached));
 }
-
-/**
- * The pages without these, and with the buttons that open something he gets. One that opens a part
- * of its owner's alone is left out as that part is; what a button opens may be another button, so it
- * is looked for until no more comes of it.
- */
-function opened(def: SpaceDef, out: ReadonlySet<string>): Page[] {
-	let read = new Set<string>();
-	for (;;) {
-		const pages = def.pages.map((page) => pageOf(page, read, out));
-		const now = new Set(pages.flatMap(placed).flatMap(uiRead));
-		if (now.size === read.size) return pages;
-		read = now;
+/** A stand-alone field stays. It is an opener only if one of its options opens
+ * something in the original definition (not just another button's option). */
+function openersOf(def: SpaceDef) {
+	const all = def.pages.flatMap(placed);
+	const openers = new Map<El, string>();
+	const tests = Map.groupBy(
+		all.flatMap((el) => el.visible ?? []),
+		(w) => w.$state,
+	);
+	const reads = new Set(
+		all.flatMap((el) => [
+			...pathsOf({ props: el.props }),
+			...(
+				(el.props.where as Where[] | undefined) ??
+				el.repeat?.where ??
+				[]
+			).map((w) => w.at),
+		]),
+	);
+	for (const el of all) {
+		const press = el.on?.press;
+		if (press?.do === "set") openers.set(el, press.at);
+		if (isPart("Choice")(el) || isPart("Toggle")(el)) {
+			const at = el.props.at;
+			const choices = isPart("Choice")(el) ? el.props.choices : [true, false];
+			if (
+				reads.has(at) ||
+				tests.get(at)?.some((w) => choices.some((v) => holds(w, v)))
+			)
+				openers.set(el, at);
+		}
 	}
+	return openers;
 }
 function aloneOn({ main, side, els }: Page, left: Page | undefined): Id[] {
 	const his = (id: Id): boolean => {
@@ -142,27 +184,19 @@ function aloneOn({ main, side, els }: Page, left: Page | undefined): Id[] {
 		});
 	return walk([...main, ...side]);
 }
-/** The places of the page's own state that an element shows or goes by. */
-function uiRead(el: El): string[] {
-	const { at, where = [] } = el.props as { at?: string; where?: Where[] };
-	return [
-		...pathsOf(el),
-		...(at === undefined ? [] : [at]),
-		...[...where, ...(el.repeat?.where ?? [])].map((one) => one.at),
-	].filter((path) => path.startsWith("/ui/"));
-}
 
 /** A page without what is not for him; he sees every page, also one that has nothing left. */
 function pageOf(
 	{ id: page, name, main, side, els }: Page,
-	read: ReadonlySet<string>,
-	out: ReadonlySet<string>,
+	unused: ReadonlySet<El>,
+	reached: ReadonlyMap<string, Where[]>,
 ): Page {
 	const left: Record<Id, El> = {};
 	const keep = (ids: readonly Id[]): Id[] =>
 		ids.filter((id) => {
-			if (!els[id] || out.has(keyOf(page, id))) return false;
-			const el = elementOf(els[id], keep, read);
+			const where = reached.get(keyOf(page, id));
+			if (!els[id] || !where || unused.has(els[id])) return false;
+			const el = elementOf(els[id], keep, where);
 			if (el) left[id] = el;
 			return el !== undefined;
 		});
@@ -172,25 +206,20 @@ function pageOf(
 function elementOf(
 	el: El,
 	keep: (ids: readonly Id[]) => Id[],
-	read: ReadonlySet<string>,
+	where: Where[],
 ): El | undefined {
 	const { type, children, visible, repeat, on } = el;
-	// What stands on the page for its owner alone, and every button that does more than open something.
-	if (visible && forOne(el) && !holds(visible, false)) return undefined;
-	if (type === "Button") {
-		const press = on?.press;
-		if (!press || !OPENS.has(press.do)) return undefined;
-		if (press.do === "set" && !read.has(press.at)) return undefined;
-	}
 	const inside = children && keep(children);
 	if (children?.length && !inside?.length) return undefined;
+	const { where: _, ...props } = propsOf(el, inside);
+	const filter = where.length ? { where } : {};
 	return {
 		type,
-		props: propsOf(el, inside),
+		props: repeat ? props : { ...props, ...filter },
 		...(type === "Button" && on && { on }),
 		...(inside && { children: inside }),
 		...(visible && !forOne(el) && { visible }),
-		...(repeat && { repeat }),
+		...(repeat && { repeat: { query: repeat.query, ...filter } }),
 	};
 }
 
@@ -209,13 +238,11 @@ function propsOf(el: El, inside: readonly Id[] | undefined): El["props"] {
 	return props;
 }
 
-// ── What they draw ──
-
 const PATH = /^\/data\/([a-z0-9_]+)\/(?:(value|text|when)|row\/([a-z0-9_]+))$/;
 const TEMPLATE = /\$\{([^}]*)\}/g;
 
 /** Every place of the state that an element reads by a path. */
-function pathsOf({ props, visible }: El): string[] {
+function pathsOf({ props, visible }: Pick<El, "props" | "visible">): string[] {
 	const bound = Object.values(props).flatMap((value) => {
 		if (typeof value !== "object" || value === null) return [];
 		const { $state, $template } = value as Record<string, unknown>;
@@ -350,8 +377,6 @@ const pairOf = (kind: Kind | undefined): Id[] =>
 		.filter(({ type, retired }) => type === "number" && !retired)
 		.slice(0, 2)
 		.map(({ id }) => id);
-
-// ── What is left of a kind, a query and an answer ──
 
 /** A kind he may add an entry of is there with all its form needs; of another one, what is drawn. */
 function kindOf(

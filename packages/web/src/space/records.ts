@@ -81,6 +81,10 @@ export class RecordStore {
 				await this.access.check(tx);
 				return { saved, again: false };
 			}
+			if (space.right === "shared") {
+				const { def } = await this.definitions.live(tx, space);
+				before.record = sharedView(def).entry(before.record);
+			}
 			await this.access.check(tx);
 			return { saved: before, again: true };
 		});
@@ -100,10 +104,8 @@ export class RecordStore {
 		if (space.archivedAt) throw new SpaceError("archived");
 		const { def } = await this.definitions.live(tx, space);
 		// Someone it is shared with adds what a form on his pages offers, and hears no more of the rest.
-		if (
-			space.right === "shared" &&
-			!(act.do === "add" && sharedView(def).offers.has(act.kind))
-		)
+		const shown = space.right === "shared" ? sharedView(def) : undefined;
+		if (shown && !(act.do === "add" && shown.offers.has(act.kind)))
 			throw new SpaceError("changed");
 		const row =
 			act.do === "add"
@@ -112,8 +114,9 @@ export class RecordStore {
 		const [{ rev }]: [{ rev: string }] =
 			await tx`UPDATE web_spaces SET rev = rev + 1, updated_at = clock_timestamp()
 			WHERE team_id = ${this.access.team} AND id = ${space.id} RETURNING rev::text`;
+		const record = this.#told(space, kindOf(def, row.kind), row);
 		return {
-			record: this.#told(space, kindOf(def, row.kind), row),
+			record: shown?.entry(record) ?? record,
 			rev: revFor({ right: space.right, rev: Number(rev) }),
 		};
 	}
