@@ -130,7 +130,7 @@ interface Part {
 	needs: Needs;
 	repeat?: El["repeat"];
 }
-function parts({ id: page, els, main, side }: Page): Part[] {
+function parts(def: SpaceDef, { id: page, els, main, side }: Page): Part[] {
 	const out: Part[] = [];
 	function visit(ids: Id[], above: VisibleWhen[], repeat?: El["repeat"]) {
 		for (const id of ids) {
@@ -145,7 +145,27 @@ function parts({ id: page, els, main, side }: Page): Part[] {
 				needs: Map.groupBy(all, (w) => w.$state),
 				repeat,
 			});
-			if (el.children) visit(el.children, all, el.repeat ?? repeat);
+			if (!el.children) continue;
+			if (!el.repeat) {
+				visit(el.children, all, repeat);
+				continue;
+			}
+			const { query } = el.repeat;
+			// The original query runs on the server. Its mandatory comparisons can
+			// also rule out children, without naming those filters in the shared page.
+			const standing = (def.queries[query]?.all ?? []).flatMap(
+				({ f, op, v }) => {
+					// SQL treats a missing check as false; the renderer sees undefined.
+					if (typeof v === "boolean" && (op === "eq" ? !v : v)) return [];
+					return [
+						{
+							$state: `/data/${query}/row/${f}`,
+							[op]: v,
+						} as unknown as VisibleWhen,
+					];
+				},
+			);
+			visit(el.children, [...all, ...standing], el.repeat);
 		}
 	}
 	visit([...main, ...side], []);
@@ -166,15 +186,46 @@ function rowFits(
 		const path = `/data/${repeat.query}/row/${w.f}` as const;
 		const row = values(path);
 		if (!tests.length) continue;
-		const candidates = [...place.fixed].filter((v) =>
-			tests.every((t) => holds(t, v)),
+		const candidates = new Set(
+			[...place.fixed].filter((v) => tests.every((t) => holds(t, v))),
 		);
-		if (candidates.some((v) => !filters(w, v))) continue;
-		const equal = tests.find((t) => "eq" in t);
-		if (equal && possible(place, tests)) candidates.push(equal.eq);
-		else if (place.text || place.ranges) continue;
+		if ([...candidates].some((v) => !filters(w, v))) continue;
 		const checks = required.get(path) ?? needs.get(path) ?? [];
-		const fits = candidates.flatMap((v) => {
+		const equal = tests.find((t) => "eq" in t);
+		if (equal) candidates.add(equal.eq);
+		else if (place.ranges) {
+			// For equality the same number must fit both places. For an order
+			// comparison only the least restrictive reachable threshold matters.
+			if (w.op === "eq") {
+				const ranges = place.ranges.flatMap((a) =>
+					(row.ranges ?? []).map((b) =>
+						numeric(Math.max(a.min, b.min), Math.min(a.max, b.max)),
+					),
+				);
+				if (possible({ fixed: new Set(), ranges }, [...tests, ...checks]))
+					continue;
+			} else {
+				const least = w.op === "gte";
+				for (const { min, max } of place.ranges) {
+					let x = least ? min : max;
+					for (const t of tests) {
+						if (least && "gt" in t) x = Math.max(x, above(t.gt));
+						if (least && "gte" in t) x = Math.max(x, t.gte);
+						if (!least && "lt" in t) x = Math.min(x, -above(-t.lt));
+						if (!least && "lte" in t) x = Math.min(x, t.lte);
+					}
+					while (
+						x >= min &&
+						x <= max &&
+						tests.some((t) => "ne" in t && t.ne === x)
+					)
+						x = least ? above(x) : -above(-x);
+					if (x >= min && x <= max && tests.every((t) => holds(t, x)))
+						candidates.add(x);
+				}
+			}
+		}
+		const fits = [...candidates].flatMap((v) => {
 			if (v === undefined) return [];
 			if (w.op === "has") {
 				const exact = checks.find((t) => "eq" in t);
@@ -207,7 +258,7 @@ export function reachOf(def: SpaceDef): ReadonlyMap<string, Where[]> {
 		}
 		return v;
 	};
-	const waiting = new Set(def.pages.flatMap(parts));
+	const waiting = new Set(def.pages.flatMap((page) => parts(def, page)));
 	const reached: Part[] = [];
 	let before: number;
 	do {
