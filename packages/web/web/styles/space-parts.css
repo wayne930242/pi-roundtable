@@ -1302,18 +1302,18 @@ button.space-danger {
 
 /* ── Fields that filter ────────────────────────────────────────────────────────────────────────── */
 
-.space-steps {
+.space-stepper {
 	display: flex;
 	gap: 6px;
 }
 
-.space-steps input {
+.space-stepper input {
 	flex: 1;
 	min-width: 0;
 	text-align: center;
 }
 
-.space-steps button {
+.space-stepper button {
 	flex: none;
 	width: var(--touch);
 	min-height: var(--touch);
@@ -1321,7 +1321,7 @@ button.space-danger {
 	font-size: 1.1875rem;
 }
 
-.space-steps button[aria-disabled] {
+.space-stepper button[aria-disabled] {
 	opacity: 0.5;
 	cursor: default;
 }

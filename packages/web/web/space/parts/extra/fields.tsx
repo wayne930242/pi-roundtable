@@ -137,7 +137,7 @@ export function NumberFieldPart({
 	return (
 		<div className="space-field">
 			<label htmlFor={id}>{unit ? `${label} ${unit}` : label}</label>
-			<div className="space-steps">
+			<div className="space-stepper">
 				{button(-step, "−", t("{count} less", { count }))}
 				<TextField
 					id={id}

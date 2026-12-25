@@ -47,7 +47,7 @@ export function ShareSheet({
 			onClose={onClose}
 		>
 			{answer ? (
-				<div className="space-share">
+				<div className="space-sharing">
 					{answer.people.length ? (
 						<p className="space-small">
 							{seeing.length

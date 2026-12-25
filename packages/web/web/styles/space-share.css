@@ -3,13 +3,13 @@
  * `space.css`.
  */
 
-.space-share ul {
+.space-sharing ul {
 	margin: 10px 0 0;
 	padding: 0;
 	list-style: none;
 }
 
-.space-share li {
+.space-sharing li {
 	display: flex;
 	align-items: center;
 	gap: 12px;
@@ -17,26 +17,26 @@
 }
 
 .space-person > span:not(.space-initial),
-.space-share li > span:not(.space-initial) {
+.space-sharing li > span:not(.space-initial) {
 	flex: 1;
 	min-width: 0;
 	overflow-wrap: anywhere;
 	text-align: start;
 }
 
-.space-share small {
+.space-sharing small {
 	display: block;
 	color: var(--muted);
 	font-size: 0.8125rem;
 	line-height: 1.4;
 }
 
-.space-share h3 {
+.space-sharing h3 {
 	margin: 18px 0 0;
 	font-size: 1rem;
 }
 
-.space-share li .icon-button {
+.space-sharing li .icon-button {
 	width: var(--touch);
 	height: var(--touch);
 	border: 0;
@@ -44,7 +44,7 @@
 	color: var(--muted);
 }
 
-.space-share :is(li > .secondary, .space-allow button) {
+.space-sharing :is(li > .secondary, .space-allow button) {
 	min-height: var(--touch);
 }
 
@@ -127,23 +127,6 @@
 }
 
 .space-seen button {
-	min-height: var(--touch);
-}
-
-.space-put-away li {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	min-height: 52px;
-}
-
-.space-put-away a {
-	flex: 1;
-	min-width: 0;
-}
-
-.space-put-away button {
-	flex: none;
 	min-height: var(--touch);
 }
 

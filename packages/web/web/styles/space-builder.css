@@ -101,7 +101,7 @@ button:not(.icon-button) {
 	padding: 8px 20px 22px;
 }
 
-.space-log > button {
+.space-log > div > button {
 	width: 100%;
 	margin-bottom: 20px;
 }
@@ -604,10 +604,19 @@ button.space-archived.link-button {
 	flex: none;
 }
 
-.space-put-away a {
+.space-put-away li {
 	display: flex;
 	align-items: center;
+	gap: 10px;
+	min-height: 52px;
+}
+
+.space-put-away a {
+	display: flex;
+	flex: 1;
+	align-items: center;
 	gap: 13px;
+	min-width: 0;
 	min-height: 52px;
 	padding: 4px 10px;
 	border-radius: 12px;
@@ -623,4 +632,9 @@ button.space-archived.link-button {
 	flex: 1;
 	min-width: 0;
 	overflow-wrap: anywhere;
+}
+
+.space-put-away button {
+	flex: none;
+	min-height: var(--touch);
 }
