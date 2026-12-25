@@ -10,7 +10,7 @@ import { sampleState } from "../sample.ts";
 import type { Id, SpaceDef } from "../types.ts";
 import { askModel, type ModelHost } from "./ask-model.ts";
 import { asLive, changesOf } from "./changes.ts";
-import { moreForOthers } from "./disclosure.ts";
+import { comparedWith } from "./disclosure.ts";
 import { draw } from "./draw.ts";
 import { fitting, runQueries } from "./fitness.ts";
 import { hereOf } from "./here.ts";
@@ -206,15 +206,10 @@ function planned(
 		say,
 	});
 	const page = def.pages.find(({ id }) => id === show);
-	const what = base && moreForOthers(def, base.def, world.sources, say);
+	const disclosure =
+		base && comparedWith(base.def, world, say, presentation?.locale)(def);
 	return {
-		...(what && {
-			disclosure: {
-				what,
-				words: say("{names} will also see: {what}"),
-				locale: presentation?.locale ?? "en",
-			},
-		}),
+		...(disclosure && { disclosure }),
 		will,
 		did,
 		name,

@@ -135,6 +135,8 @@ export interface PlanTurn extends TurnHead {
 		 * holds what a button sends can be as long as that is.
 		 */
 		here: string[];
+		/** The first lines name new shared readings and must stay in full view. */
+		disclosures?: number;
 	};
 	/** Who else sees the page of the drawing, by name, and whether they can add an entry on it. */
 	seenBy: { people: string[]; entry: boolean };
@@ -158,6 +160,8 @@ export interface PlanDrawing {
 	parts: string[];
 }
 export interface PlanLive {
+	/** Additional shared readings if he undoes this build. */
+	undoDisclosure?: string[];
 	space: string;
 	version: number;
 	/** The version that was live before, for going back; null for a new Space. */
@@ -211,6 +215,8 @@ export interface VersionsView {
 	versions: SpaceVersion[];
 }
 export interface SpaceVersion {
+	/** Additional shared readings if he returns to this version. */
+	disclosure?: string[];
 	n: number;
 	/** What it brought, such as "Has a page for blood pressure now". */
 	say: string;
@@ -228,6 +234,8 @@ export interface VersionUse extends OnceInput {
  * Space by hand stays with every version that was there by then. Read the Space again for both.
  */
 export interface VersionUsed {
+	/** Additional shared readings if he takes the return back. */
+	undoDisclosure?: string[];
 	version: number;
 	/** The one live before: use it to take this back. */
 	before: number;

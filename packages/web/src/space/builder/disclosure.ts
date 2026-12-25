@@ -1,9 +1,12 @@
 import { LIMITS } from "../limits.ts";
+import { partsOf } from "../parts.ts";
 import { sourceOf } from "../rules/queries.ts";
 import { type Sent, sentBy } from "../sent.ts";
+import { sharedView } from "../shared-view.ts";
 import type { Id, Kind, Query, SourceInfo, SpaceDef } from "../types.ts";
 import { same } from "./fitness.ts";
 import { fill, listed, type Say } from "./say.ts";
+import type { World } from "./world.ts";
 
 type Sources = Readonly<Record<Id, SourceInfo>>;
 const filters = (q: Query) => [q.all ?? [], q.any ?? [], q.onDays];
@@ -13,14 +16,21 @@ const limit = (q: Query) => q.limit ?? LIMITS.rows;
  * even a stricter one, is not enough to prove that no more will be sent. */
 function covers(a: Query, b: Query) {
 	if (a.from !== b.from || !same(filters(a), filters(b))) return false;
-	// The same newest row is selected before presentation order is applied.
-	// Its text, number and date still have to be covered individually below.
-	if (a.pick !== b.pick && !(a.pick === "rows" && b.pick === "last"))
-		return false;
-	if (a.days !== undefined && (b.days === undefined || a.days < b.days))
-		return false;
-	if (b.pick !== "rows") return true;
-	return limit(a) >= limit(b) && (a.order ?? "new") === (b.order ?? "new");
+	// A different time span computes another answer, even when shorter. For
+	// last, the newest of the same rows suffices, subject to the field check.
+	if (b.pick !== "rows")
+		return (
+			a.days === b.days &&
+			(a.pick === b.pick || (a.pick === "rows" && b.pick === "last"))
+		);
+	// SQL selects newest first, *then* rowsAnswer may reverse them. Both
+	// windows must end today: future records can fill an undated limit.
+	return (
+		a.pick === "rows" &&
+		limit(a) >= limit(b) &&
+		(a.days === b.days ||
+			(a.days !== undefined && b.days !== undefined && a.days > b.days))
+	);
 }
 
 function renamed(before: string | undefined, now: string, say: Say) {
@@ -118,7 +128,7 @@ export function readings(
 			ids,
 			say,
 		);
-	const lines = new Set<string>();
+	const lines = new Map<Id, Set<string>>();
 	for (const { id, query: q, facts } of now) {
 		const prior = before.filter((a) => a.query.from === q.from);
 		const covering = prior.filter(({ id: old, query: a }) => {
@@ -185,18 +195,58 @@ export function readings(
 					}),
 				);
 		}
-		lines.add(parts.filter(Boolean).join(" · "));
+		const group = lines.get(q.from) ?? new Set<string>();
+		group.add(parts.filter(Boolean).join(" · "));
+		lines.set(q.from, group);
 	}
-	return [...lines];
+	return [...lines.values()].map((group) => [...group].join("; "));
 }
 
-export function moreForOthers(
-	def: SpaceDef,
+export interface Disclosure {
+	// Earlier saved plans had a single sentence.
+	what: string[] | string;
+	words: string;
+	locale: string;
+}
+
+/** Names belong to delivery, not to the stored plan. */
+export function addressed(
+	info: Disclosure | undefined,
+	people: readonly string[],
+): string[] {
+	if (!info || !people.length) return [];
+	const names = new Intl.ListFormat(info.locale).format(people);
+	const lines = Array.isArray(info.what) ? info.what : [info.what];
+	return lines.map((what) => fill(info.words, { names, what }));
+}
+
+/** Reuse the live projection for all the versions on the sheet. */
+export function comparedWith(
 	live: SpaceDef,
-	sources: Sources,
+	world: Pick<World, "sources" | "schedules">,
 	say: Say,
-): string {
-	return readings(sentBy(def), sentBy(live), def, live, sources, say).join(
-		"; ",
-	);
+	locale = "en",
+) {
+	const project = (def: SpaceDef) => {
+		const view = sharedView(def);
+		return {
+			facts: sentBy(def, view),
+			schedules: new Set(
+				partsOf(view.def, "Schedule").map((el) => el.props.schedule),
+			),
+		};
+	};
+	const old = project(live);
+	return (def: SpaceDef): Disclosure | undefined => {
+		const next = project(def);
+		const what = readings(next.facts, old.facts, def, live, world.sources, say);
+		for (const id of next.schedules) {
+			if (old.schedules.has(id)) continue;
+			const title = world.schedules.find((one) => one.id === id)?.title;
+			if (title) what.push(fill(say("Schedule: {title}"), { title }));
+		}
+		return what.length
+			? { what, words: say("{names} will also see: {what}"), locale }
+			: undefined;
+	};
 }
