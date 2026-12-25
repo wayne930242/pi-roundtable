@@ -2,6 +2,22 @@
 type: Added
 packages: [web]
 ---
-With the host option `spaces` on, an owner shares a Space with people who sign in to the same app, where the host has `admission: "access"`. Such a person sees every page, except the parts that nothing on it can open for them: those are not sent, and give no right to add an entry. The owner's preview and what the helper calls "seen by you alone" go by the same rule. A shared person can press what only opens something on it or another page, and can add an entry where a page has a form for it, at most 200 a day in one Space; the buttons that ask a knight, start a task or fetch a source, the schedules, the helper, earlier versions and sharing stay with the owner, and nobody but the owner changes an entry. Of a schedule he sees its title, the next time and how the last run ended, but not which knight runs it or what it said. The owner can look at the Space as that person sees it. Once sharing is stopped, the next request finds nothing. While an owner is disabled, what he shares rests: nobody else reaches it until he is enabled again.
+With `spaces` on and `admission: "access"`, an owner can share a Space with people who sign in to the same app.
+Each reader sees every page and can use the controls that open content on it or another page.
+A form lets the reader add entries of the kinds it offers, up to 200 entries a day in that Space.
+Only the owner can change entries, ask a knight, start a task, fetch a source, manage schedules, use the helper, see earlier versions or share the Space.
+Readers see a schedule’s title, next run and last status, but not the knight’s name or the result.
+
+The server starts with the page’s initial values and adds the values each available control can set, including those of controls that become available in turn.
+Answers can change between presses.
+All conditions on the same value must hold together, including those of enclosing parts.
+The server considers different values independently: it may send a part even if no single order of presses would open it.
+The owner’s preview and the helper’s “seen by you alone” notice use the same rule.
+A filter only the owner can set gives readers neither the condition nor the field behind it.
+The server still applies the query’s standing filters before returning rows.
+
+Stopping a share takes effect on the next request.
+If the owner’s account is disabled or the owner loses that role, shares remain on file but give no access until the account is active and the role restored.
+Notices name only current readers.
 
 A Space can be renamed and archived from its menu. Archiving pauses the schedules that only this Space shows and ends its sharing; the undo beside the notice brings back both, except what was changed since: whoever was stopped meanwhile stays out, and a schedule that somebody paused or resumed by hand stays as it is. The notice after sharing, archiving or undoing either says who sees the Space now, and names the schedules that are paused once it is archived or back. An archive that a failing schedule store left half done is finished by the next press, or by the host within 15 seconds. Put back later from the archived ones, it comes alone: its schedules stay paused and nobody else sees it.
