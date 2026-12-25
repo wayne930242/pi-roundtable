@@ -54,6 +54,8 @@ interface Options {
 	/** The team of a host that ran before, whose rows this one goes on with. */
 	team?: string;
 	plugins?: RoundtablePlugin[];
+	/** The page as it was built, with the one a plan is tried on beside it. */
+	assets?: string;
 	/** For a real browser: the page as it was built, where that browser finds it, and the socket behind it. */
 	browser?: { assetDir: string; origin: string; socket: string };
 	/** Signs people in by a session of the app instead, whose people come from this provider. */
@@ -70,14 +72,15 @@ export async function spaceHost({
 	runTurn = async () => ({ ok: true, text: "Done." }),
 	team = crypto.randomUUID(),
 	plugins = [],
+	assets,
 	browser,
 	oidc,
 }: Options = {}) {
 	const provider = oidc?.provider ?? "space";
 	const dataDir = mkdtempSync(join(tmpdir(), "space-"));
 	const socket = browser?.socket ?? join(dataDir, "app.sock");
-	const assetDir = browser?.assetDir ?? join(dataDir, "assets");
-	if (!browser) {
+	const assetDir = browser?.assetDir ?? assets ?? join(dataDir, "assets");
+	if (!browser && !assets) {
 		// Beside the page, the one a plan is tried on.
 		mkdirSync(join(assetDir, "check"), { recursive: true });
 		writeFileSync(join(assetDir, "check", "run.mjs"), "");
