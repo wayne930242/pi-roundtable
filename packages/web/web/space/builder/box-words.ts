@@ -1,5 +1,5 @@
 import type { TalkAsk } from "../../../src/api-types.ts";
-import type { SentWords } from "../device.ts";
+import { type SentWords, withoutLines } from "../device.ts";
 
 // What stands in the box of a talk, as the device keeps it.
 
@@ -24,11 +24,10 @@ const isIn = (text: string, lines: string) =>
  * beside it, or all of it if he changed it.
  */
 export function beyond(text: string, sent: string): string {
+	const left = withoutLines(text, sent.length, (lines) => lines === sent);
+	if (left !== undefined) return left;
 	const from = text.trimStart();
-	if (from.startsWith(sent)) return from.slice(sent.length).trimStart();
-	if (!isIn(text, sent)) return text;
-	const [before = "", ...after] = `\n${text}\n`.split(`\n${sent}\n`);
-	return joined(before.slice(1), after.join(`\n${sent}\n`).slice(0, -1));
+	return from.startsWith(sent) ? from.slice(sent.length).trimStart() : text;
 }
 
 /** The words of several pages stand in the box together, and the same words once. */
@@ -56,8 +55,12 @@ export function without(
 	{ text = "", doubts = [] }: Kept,
 	sent: SentWords,
 ): Kept {
-	const left = sent.in(text).reduce(beyond, text);
 	const open = doubts.filter(({ body }) => !sent.took(body.requestId));
+	const taken = doubts.flatMap((one) => (open.includes(one) ? [] : one.body));
+	const left = sent.outOf(
+		taken.reduce((left, { text }) => beyond(left, text), text),
+		taken.map(({ requestId }) => requestId),
+	);
 	return { ...(left && { text: left }), ...(open.length && { doubts: open }) };
 }
 export const isHeld = ({ text = "" }: Kept) => text.trim() !== "";

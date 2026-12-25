@@ -340,8 +340,12 @@ export class Talk {
 		const before = this.#words.outAs(text);
 		if (before) return before;
 		// The last row here says later whether it arrived; and before other words go out, the rows say
-		// whether the first ones did.
-		if (this.#words.doubts.length || this.state !== "ready") {
+		// whether the first ones did. So they do of the same words that another page left in doubt.
+		if (
+			this.#words.doubts.length ||
+			this.#words.elsewhere.some(({ body }) => body.text === text) ||
+			this.state !== "ready"
+		) {
 			await this.load();
 			if (this.host.ended.aborted) return undefined;
 			if (!this.#reached) {
@@ -357,6 +361,8 @@ export class Talk {
 				return undefined;
 			}
 		}
+		const theirs = this.#words.takeOver(text);
+		if (theirs) return theirs;
 		const no =
 			[...text].length > LIMITS.talk
 				? "too_long"
@@ -402,15 +408,23 @@ export class Talk {
 	}
 	/** The rows show whether words in doubt arrived. */
 	#settleDoubts(): void {
-		for (const { body, after } of this.#words.doubts) {
-			const at = this.turns.findIndex(({ id }) => id === after);
-			const arrived = this.turns
-				.slice(at + 1)
-				.some((turn) => turn.kind === "me" && turn.text === body.text);
-			if (!arrived) continue;
+		const arrived = (doubts: TalkWords["doubts"]) =>
+			doubts.flatMap(({ body, after }) => {
+				const at = this.turns.findIndex(({ id }) => id === after);
+				return this.turns
+					.slice(at + 1)
+					.some((turn) => turn.kind === "me" && turn.text === body.text)
+					? body
+					: [];
+			});
+		for (const body of arrived(this.#words.doubts)) {
 			this.said = undefined;
 			this.#words.sent(body);
 		}
+		const theirs = arrived(this.#words.elsewhere);
+		for (const body of theirs) this.#words.arrived(body);
+		// While he sends, it is for the sending to tell what became of the box.
+		if (theirs.length && !this.sending) this.follow();
 	}
 	/** Goes on as the talk of this Space, with the words of either. */
 	moveTo(space: string, other?: Talk): void {

@@ -7,6 +7,7 @@ import { beyond, readTyped, sameWords, type Typed, wordsOf } from "./typed.ts";
 import {
 	faultsOf,
 	refusalText,
+	sameElsewhere,
 	savedElsewhere,
 	typedElsewhere,
 } from "./wording.ts";
@@ -26,27 +27,32 @@ export interface Aside {
 	doubt?: RecordAdd;
 }
 
+/** What a copy holds for one kind. */
+interface Found extends Aside {
+	/** The requests that he was shown beside these words, so that these are another entry. */
+	shown?: (string | undefined)[];
+}
+
 const isFilled = (typed: Typed) => !sameWords(typed, {});
 
 /** The copies of several pages: the first words for a kind stand in the form, any others beside it. */
 function join(copies: readonly Kept[]): Kept {
-	const all = copies.flatMap(({ typed = {}, doubt, beside = [] }) => [
+	const all: Found[] = copies.flatMap(({ typed = {}, doubt, beside = [] }) => [
 		...[
 			...new Set([...Object.keys(typed), ...(doubt ? [doubt.kind] : [])]),
-		].map(
-			(kind): Aside => ({
-				kind,
-				typed: typed[kind] ?? {},
-				...(doubt?.kind === kind && { doubt }),
-			}),
-		),
+		].map((kind) => ({
+			kind,
+			typed: typed[kind] ?? {},
+			...(doubt?.kind === kind && { doubt }),
+			shown: beside.map(({ doubt }) => doubt?.requestId),
+		})),
 		...beside,
 	]);
 	const kind = copies.find((copy) => copy.kind)?.kind;
 	const words: Record<Id, Typed> = {};
 	const beside: Aside[] = [];
 	let doubt: RecordAdd | undefined;
-	for (const [at, one] of all.entries()) {
+	for (const [at, { shown, ...one }] of all.entries()) {
 		if (!one.doubt && !isFilled(one.typed)) continue;
 		const known = all
 			.slice(0, at)
@@ -61,7 +67,9 @@ function join(copies: readonly Kept[]): Kept {
 			!one.doubt &&
 			all.some(
 				(other) =>
-					other.doubt?.kind === one.kind && sameWords(other.typed, one.typed),
+					other.doubt?.kind === one.kind &&
+					!shown?.includes(other.doubt.requestId) &&
+					sameWords(other.typed, one.typed),
 			);
 		if (known || out) continue;
 		if (words[one.kind] || (one.doubt && doubt)) beside.push(one);
@@ -294,9 +302,15 @@ export class Words {
 			this.#tell({ faults: faultsOf(kind, read.fields), said: undefined });
 			return undefined;
 		}
-		this.sending = true;
 		const out = this.#outAs(id);
-		if (out) return this.#send(out);
+		if (out?.doubt) {
+			this.#words.takeOver(out.doubt.requestId);
+			this.#keep({ ...this.#kept, beside: [...this.beside, out] });
+			this.#tell({ faults: {}, said: sameElsewhere() });
+			this.space.told();
+			return undefined;
+		}
+		this.sending = true;
 		return this.#send({
 			requestId: newId(),
 			kind: id,
@@ -305,17 +319,21 @@ export class Words {
 			vals: read.vals,
 		});
 	}
-	/** The entry with the same words that went out from another page, and whose answer is not known. */
-	#outAs(kind: Id): RecordAdd | undefined {
+	/**
+	 * The entry with the same words that went out from another page, and whose answer is not known. He is
+	 * shown it once: only he can tell whether what he saves is that one or another.
+	 */
+	#outAs(kind: Id): Aside | undefined {
 		const typed = this.typed(kind);
 		return this.#words
 			.others()
 			.flatMap(({ typed: theirs = {}, doubt, beside = [] }) => [
-				...(doubt ? [{ typed: theirs[doubt.kind] ?? {}, doubt }] : []),
+				...(doubt
+					? [{ kind: doubt.kind, typed: theirs[doubt.kind] ?? {}, doubt }]
+					: []),
 				...beside,
 			])
-			.find((one) => one.doubt?.kind === kind && sameWords(one.typed, typed))
-			?.doubt;
+			.find((one) => one.doubt?.kind === kind && sameWords(one.typed, typed));
 	}
 	/** Asks for the same record again, under the same id. */
 	async askAgain(): Promise<SpaceRecord | undefined> {
