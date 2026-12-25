@@ -218,10 +218,13 @@ test("list samples are numbered after the field", () => {
 	for (const n of [1, 2, 3]) expect(svg).toContain(`>Task ${n}<`);
 });
 test("a small goal or limit also guides the samples in the nearby table", () => {
-	for (const mark of [{ goal: 3 }, { limit: [3] }]) {
+	for (const mark of [
+		{ form: "bars", goal: 3 },
+		{ form: "line", limit: [3] },
+	]) {
 		const svg = picture({
 			table,
-			chart: { type: "Chart", props: { form: "bars", query: "jobs", ...mark } },
+			chart: { type: "Chart", props: { query: "jobs", ...mark } },
 		});
 		const sizes = [...svg.matchAll(/>(\d+)<\/text>/g)].map((m) => Number(m[1]));
 		expect(sizes).toHaveLength(3);
