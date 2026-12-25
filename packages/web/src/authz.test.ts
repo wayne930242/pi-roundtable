@@ -238,6 +238,11 @@ describe("the authorization table", () => {
 			"GET api/spaces/x",
 			"GET api/spaces/x/data",
 			"POST api/spaces/x/records",
+			"GET api/spaces/x/frame/y",
+			"POST api/spaces/frame-test",
+			"DELETE api/spaces/frame-test/x",
+			"GET api/spaces/frame-test/x/guarded",
+			"GET api/spaces/frame-test/x/guarded/arrived",
 		]);
 		for (const [method, path] of [
 			["GET", "api/spaces"],
@@ -252,6 +257,7 @@ describe("the authorization table", () => {
 			["POST", "api/spaces/plans/x/stop"],
 			["GET", "api/spaces/x"],
 			["GET", "api/spaces/x/data"],
+			["GET", "api/spaces/x/frame/y"],
 			["POST", "api/spaces/x/press"],
 			["GET", "api/spaces/x/versions"],
 			["POST", "api/spaces/x/versions/1/use"],

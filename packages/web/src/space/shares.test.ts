@@ -16,10 +16,10 @@ import type { RecordSaved, SpaceData, SpaceView } from "./api-types.ts";
 
 /** Below `api/spaces`, what each row lets in: `V` with a share, `O` his own Spaces alone. */
 const SPACES = `
-O POST api/spaces/frame-test
-O DELETE api/spaces/frame-test/:test
-O GET api/spaces/frame-test/:test/:frame
-O GET api/spaces/frame-test/:test/:frame/arrived
+V POST api/spaces/frame-test
+V DELETE api/spaces/frame-test/:test
+V GET api/spaces/frame-test/:test/:frame
+V GET api/spaces/frame-test/:test/:frame/arrived
 V GET api/spaces
 O GET,POST api/spaces/talk
 O GET api/spaces/plans/:plan
@@ -36,6 +36,7 @@ O POST api/spaces/:id/restore
 O PATCH api/spaces/:id/name
 V GET api/spaces/:id
 V GET api/spaces/:id/data
+V GET api/spaces/:id/frame/:hash
 O POST api/spaces/:id/press
 V POST api/spaces/:id/records
 O PATCH,DELETE api/spaces/:id/records/:record

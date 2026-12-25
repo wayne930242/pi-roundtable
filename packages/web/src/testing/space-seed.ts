@@ -1,5 +1,7 @@
 import type { SQL } from "bun";
 import type { Cloth } from "../space/api-types.ts";
+import { hashOfCode } from "../space/code.ts";
+import type { FrameCode } from "../space/frame/document.ts";
 import { sampleOf, sampleSeries } from "../space/sample.ts";
 import type { Id, SourceInfo, SpaceDef, Vals } from "../space/types.ts";
 
@@ -45,6 +47,19 @@ export async function addVersion(
 			SELECT team_id, owner_id, id, ${row?.n ?? 0}, name, cloth, ${JSON.stringify(def)}::text::jsonb, 'Seeded'
 			FROM web_spaces WHERE id = ${space}`;
 	});
+}
+
+/** The code of a custom part of this owner; answers what a definition names it by. */
+export async function seedCode(
+	sql: SQL,
+	{ team, owner }: { team: string; owner: string },
+	code: FrameCode,
+): Promise<string> {
+	const hash = hashOfCode(code);
+	await sql`INSERT INTO web_space_code (team_id, owner_id, hash, html, css, js, tests)
+		VALUES (${team}, ${owner}, ${hash}, ${code.html}, ${code.css}, ${code.js}, '[]'::jsonb)
+		ON CONFLICT DO NOTHING`;
+	return hash;
 }
 
 export interface SeedRecord {

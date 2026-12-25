@@ -44,6 +44,12 @@ describe("the host option", () => {
 			options({ builder: { model: "acme/planner-1" } }).spaces?.builder,
 		).toEqual({ model: "acme/planner-1" });
 		expect(options({}).spaces).not.toHaveProperty("builder");
+		const checker = {
+			check: async () => {},
+			run: async () => new Uint8Array(),
+		};
+		expect(options({ checker }).spaces?.checker).toBe(checker);
+		expect(options({}).spaces).not.toHaveProperty("checker");
 		for (const [spaces, said] of [
 			[true, "spaces must be an object"],
 			[{ sources: watch }, "spaces.sources must be a list"],
@@ -58,6 +64,8 @@ describe("the host option", () => {
 			[{ sources: [{ ...watch, read: null }] }, "spaces.sources[0].read"],
 			[{ builder: "acme/planner-1" }, "spaces.builder must be an object"],
 			[{ builder: { model: "planner-1" } }, "spaces.builder.model"],
+			[{ checker: true }, "spaces.checker must be a sealed browser"],
+			[{ checker: { run() {} } }, "spaces.checker must be a sealed browser"],
 		] as const)
 			expect(() => options(spaces)).toThrow(said);
 	});

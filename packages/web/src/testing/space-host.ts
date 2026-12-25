@@ -188,6 +188,14 @@ export async function spaceHost({
 			who,
 			...(body && { body: JSON.stringify(body) }),
 		});
+	/** The headers of the page itself. */
+	const pageHeaders = async () =>
+		(
+			await fetch("http://localhost/console/", {
+				headers: { "x-actor": "owner" },
+				unix: socket,
+			} as never)
+		).headers;
 	async function ok<T>(asked: Promise<Response>): Promise<T> {
 		const response = await asked;
 		const text = await response.text();
@@ -207,6 +215,7 @@ export async function spaceHost({
 		sql: host.context.database(),
 		request,
 		call,
+		pageHeaders,
 		ok,
 		config: async (who = "owner") =>
 			(await ok<ConfigView>(rest({ socket }, "config", { who }))).app,
