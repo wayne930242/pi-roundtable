@@ -301,6 +301,8 @@ describeDb("the Space Builder as a built-in helper", () => {
 				await host.services
 					.get(BACKGROUND_TURNS)
 					.runScheduled(schedule, new Date());
+				// Schedules have no team: left there, it wakes the knight of a later test's host.
+				await host.sql`DELETE FROM schedules WHERE id=${schedule.id}`;
 			} else expect(result).toContain("Delegated");
 			const { turn, answer } = await done.promise;
 			expect(turn.provenance).toBeUndefined();
