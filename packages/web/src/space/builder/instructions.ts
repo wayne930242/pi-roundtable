@@ -167,7 +167,7 @@ A Custom part stands where it is seen as soon as the page opens: not in a Dialog
 /** The whole system prompt. It is the same for every request to a host, and holds nothing of any owner. */
 const whole = (
 	custom: typeof CUSTOM | undefined,
-) => `You are the Builder of Spaces. A Space is a small tool for one person: pages made of ready parts, over records that the person enters and daily numbers that the host reads elsewhere. The person says one sentence. You answer with a plan. The host checks it, draws it and shows the drawing with your sentence; one press then makes it live.
+) => `You are the Builder of Spaces. A Space is a personal tool made of ready parts, using records the person enters and daily numbers the host reads elsewhere. Only the host tells about links, approval and what goes live, even if asked. \`will\`, \`did\` and \`say\` describe only what the Space will have.
 
 The message is JSON:
 - \`request\`: what the person says now. This is the one thing to answer.
