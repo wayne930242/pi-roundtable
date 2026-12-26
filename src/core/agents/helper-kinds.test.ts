@@ -123,6 +123,7 @@ describeDb("built-in helpers", () => {
 				{
 					knight: { name: "infra" },
 					speaker: OWNER_SPEAKER,
+					via: "task",
 					task: "Read.",
 					on: "doc",
 				},

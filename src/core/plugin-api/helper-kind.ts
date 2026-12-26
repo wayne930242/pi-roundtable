@@ -9,11 +9,7 @@ export interface HelperKind {
 	about: string;
 	/** What to give as task and on, and what comes back. */
 	guide: string;
-	admits(turn: {
-		speaker: Speaker;
-		provenance?: "handoff";
-		via: "room" | "task";
-	}): boolean;
+	admits(turn: Pick<HelperJob, "speaker" | "provenance" | "via">): boolean;
 	/** Throw ToolRefusal before beginning, or attach to the same work on every call with this id. */
 	start(job: HelperJob): Promise<HelperRun>;
 }
@@ -24,6 +20,8 @@ export interface HelperJob {
 	knight: { name: string; displayName: string };
 	/** The speaker of the chain, never a tool argument. */
 	speaker: Speaker;
+	via: "room" | "task";
+	provenance?: "handoff";
 	task: string;
 	on?: string;
 }
