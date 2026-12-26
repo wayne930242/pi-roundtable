@@ -15,6 +15,13 @@ test("the Builder describes the Space even when the request asks for a link and 
 	}
 });
 
+test("the Builder knows the knight may repeat new button words to the room", () => {
+	for (const checker of [false, true])
+		expect(instructionsFor(checker)).toMatch(
+			/Others may read .*new button labels and texts.*only words from the request/,
+		);
+});
+
 test("a failed read waits for the next signal, even one that raced the read", async () => {
 	let reads = 0,
 		warnings = 0,

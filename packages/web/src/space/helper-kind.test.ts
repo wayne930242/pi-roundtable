@@ -325,12 +325,22 @@ describeDb("the Space Builder as a built-in helper", () => {
 				// The room retains cards posted under an earlier owner list.
 				const earlier = new Set((await cards()).map((m) => m.id));
 				await dispatch(ask);
-				await answer(answerFor(sheet()));
+				await answer({ say: "Which day?" });
 				const posted = (await cards()).filter((m) => !earlier.has(m.id));
 				expect(posted.map((m) => m.text)).toEqual([
 					sole ? ask.task : "At work.",
 					"Done.",
 				]);
+				if (sole) expect(posted[1]?.intercom?.outcome).toBe("question");
+				else {
+					expect(posted[1]?.intercom).not.toHaveProperty("outcome");
+					const other = await host.ok<MessagesView>(
+						host.call(path, "GET", "other"),
+					);
+					expect(
+						other.messages.find((m) => m.id === posted[1]?.id)?.intercom,
+					).toEqual(posted[1]?.intercom);
+				}
 				expect((await host.call(path, "GET", "member")).status).toBe(404);
 			} finally {
 				if (sole)
@@ -369,8 +379,9 @@ describeDb("the Space Builder as a built-in helper", () => {
 					"lobby:agent.guide",
 				),
 			).toContain("Working on it");
-			await answer(answerFor(sheet()));
+			await answer({ say: "Which day?" });
 			expect(cards.map((c) => c.text)).toEqual(["At work.", "Done."]);
+			expect(cards[1]).not.toHaveProperty("outcome");
 			expect(cards.every((c) => c.stateOnly)).toBe(true);
 		} finally {
 			await host.sql`UPDATE principals SET disabled_at=NULL WHERE id=${OTHER}`;
@@ -395,46 +406,53 @@ describeDb("the Space Builder as a built-in helper", () => {
 		expect(reports()).toHaveLength(2);
 	}, 15000);
 
-	test("the room stores only the outcome of a question, a wait and an owner's stop", async () => {
+	test("a sole owner's room stores only the outcome of a question, a wait and an owner's stop", async () => {
 		await boot();
-		const lastCard = async () => {
-			const path = `rooms/${encodeURIComponent(channel)}/messages`;
-			const { messages } = await host.ok<MessagesView>(
-				host.call(path, "GET", "owner"),
+		await host.sql`UPDATE principals SET disabled_at=now() WHERE id=${OTHER}`;
+		try {
+			const lastCard = async () => {
+				const path = `rooms/${encodeURIComponent(channel)}/messages`;
+				const { messages } = await host.ok<MessagesView>(
+					host.call(path, "GET", "owner"),
+				);
+				return messages.findLast((m) => m.intercom);
+			};
+			await dispatch();
+			await answer({ say: "Which day?" });
+			const question = await lastCard();
+			await dispatch();
+			await answer(answerFor(sheet("Today", true)));
+			const waiting = await lastCard();
+			await dispatch();
+			await host.model.next();
+			const draft = (await host.shelf()).drafts?.find(
+				(d) => d.state === "thinking",
 			);
-			return messages.findLast((m) => m.intercom);
-		};
-		await dispatch();
-		await answer({ say: "Which day?" });
-		const question = await lastCard();
-		await dispatch();
-		await answer(answerFor(sheet("Today", true)));
-		const waiting = await lastCard();
-		await dispatch();
-		await host.model.next();
-		const draft = (await host.shelf()).drafts?.find(
-			(d) => d.state === "thinking",
-		);
-		const { last } = await host.ok<TalkView>(
-			host.request(`/talk?draft=${draft?.id}`),
-		);
-		if (!last) throw new Error("missing plan");
-		await host.press("stop", last.plan);
-		await until(async () => reports()[2]);
-		const stopped = await lastCard();
-		expect([question, waiting, stopped].map((m) => m?.intercom)).toMatchObject([
-			{ stateOnly: true, kind: "answered", outcome: "question" },
-			{ stateOnly: true, kind: "answered", outcome: "waiting" },
-			{ stateOnly: true, kind: "failed", outcome: "stopped" },
-		]);
-		expect([question, waiting, stopped].map((m) => m?.text)).toEqual([
-			"Done.",
-			"Done.",
-			"Not done.",
-		]);
-		expect(JSON.stringify([question, waiting, stopped])).not.toMatch(
-			/Which day|Please check|He stopped it/,
-		);
+			const { last } = await host.ok<TalkView>(
+				host.request(`/talk?draft=${draft?.id}`),
+			);
+			if (!last) throw new Error("missing plan");
+			await host.press("stop", last.plan);
+			await until(async () => reports()[2]);
+			const stopped = await lastCard();
+			expect(
+				[question, waiting, stopped].map((m) => m?.intercom),
+			).toMatchObject([
+				{ stateOnly: true, kind: "answered", outcome: "question" },
+				{ stateOnly: true, kind: "answered", outcome: "waiting" },
+				{ stateOnly: true, kind: "failed", outcome: "stopped" },
+			]);
+			expect([question, waiting, stopped].map((m) => m?.text)).toEqual([
+				"Done.",
+				"Done.",
+				"Not done.",
+			]);
+			expect(JSON.stringify([question, waiting, stopped])).not.toMatch(
+				/Which day|Please check|He stopped it/,
+			);
+		} finally {
+			await host.sql`UPDATE principals SET disabled_at=NULL WHERE id=${OTHER}`;
+		}
 	}, 15000);
 
 	test("a task handoff waits for the live link in the call itself", async () => {

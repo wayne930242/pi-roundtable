@@ -174,9 +174,79 @@ test("only a finished draft offers to discard, and it leaves the talk even witho
 	);
 	expect(
 		b.server.calls.find((call) => call.path === "spaces/talk/discard")?.body,
-	).toMatchObject({ draft, last: plan.id });
+	).toMatchObject({ draft, last: plan.id, state: "failed" });
 	expect(f.box()).toBeNull();
 });
+
+test("discarding a stale question shows the new drawing before a second press", async () => {
+	const b = builderServer();
+	dispatch(b);
+	b.say("Which day?", key);
+	await f.start({ over: b, at: key });
+	dispatch(b);
+	const next = b.draw({}, key);
+	await f.press("Discard draft");
+	await f.wait("There will be a page for your walks.");
+	expect(f.toast()).toContain(
+		"This has just changed. Look again before you press.",
+	);
+	expect(b.server.writes()).toHaveLength(1);
+	await f.press("Discard draft");
+	await f.wait("This draft is no longer here.");
+	expect(b.server.writes().at(-1)?.body).toEqual({
+		draft,
+		last: next.id,
+		state: "open",
+		mark: next.mark,
+	});
+});
+
+for (const reason of ["busy", "signed out", "live"])
+	test(`a discard never asks him to repeat a refused press: ${reason}`, async () => {
+		const b = builderServer();
+		dispatch(b);
+		b.draw({}, key);
+		await f.start({ over: b, at: key });
+		if (reason === "busy") b.step("join", key);
+		else if (reason === "live") b.live(key);
+		else b.server.bar = 401;
+		await f.press("Discard draft");
+		await f.settle(30);
+		expect(f.toast()).not.toContain("No answer came");
+		if (reason === "busy")
+			expect(f.toast()).toContain("It is still at something else here");
+		if (reason === "signed out")
+			expect(f.toast()).toContain("The sign-in has ended");
+		if (reason === "live") expect(f.book.talks.open?.talk.space).not.toBe(key);
+	});
+
+for (const elsewhere of [false, true])
+	test(`a confirmed discard ends retries, including after a reconnect (another page: ${elsewhere})`, async () => {
+		const b = builderServer();
+		dispatch(b);
+		b.draw({}, key);
+		await f.start({ over: b, at: key });
+		if (elsewhere) {
+			const more = b.server.more;
+			b.server.more = (m, parts, q, body) =>
+				q.get("draft") === draft
+					? Response.json(
+							{ error: "Not found.", discarded: true },
+							{ status: 404 },
+						)
+					: more?.(m, parts, q, body);
+			await f.told(key);
+		} else await f.press("Discard draft");
+		await f.wait("This draft is no longer here.");
+		const reads = () =>
+			b.server.calls.filter(
+				({ path }) => path.includes(draft) || path.startsWith("spaces/plans/"),
+			);
+		const before = reads();
+		await f.page.act(() => f.book.again());
+		await f.settle(20);
+		expect(reads()).toEqual(before);
+	});
 
 test("a question can be put away without answering it", async () => {
 	const b = builderServer();

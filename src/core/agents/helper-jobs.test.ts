@@ -49,8 +49,10 @@ const desk: HelperKind = {
 		};
 	},
 };
+let reader: string | undefined;
 const options = {
 	local: false,
+	privateReader: async () => reader,
 	helperKinds: () => [desk],
 	helpers: {
 		perParent: 1,
@@ -80,6 +82,7 @@ async function answer(outcome?: unknown) {
 describeDb("built-in room jobs", () => {
 	useTeamFixture(options);
 	beforeEach(() => {
+		reader = OWNER_SPEAKER.principalId;
 		saved.length = 0;
 		runs.clear();
 		calls.length = 0;
@@ -111,6 +114,14 @@ describeDb("built-in room jobs", () => {
 		expect(
 			fx.channels.posts.findLast((p) => p.post.intercom)?.post.intercom,
 		).toHaveProperty("outcome", "waiting");
+	});
+	test("a card checks its reader again when the report arrives", async () => {
+		await send();
+		reader = undefined;
+		await answer("waiting");
+		expect(
+			fx.channels.posts.findLast((p) => p.post.intercom)?.post.intercom,
+		).not.toHaveProperty("outcome");
 	});
 	test("a plugin cannot put arbitrary words in a job card's outcome", async () => {
 		await send();
