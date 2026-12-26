@@ -98,6 +98,7 @@ async function setup(update = false, code = script) {
 				schedulesExtension(
 					{
 						...schedules,
+						helperHandoff: ctx.helperHandoff,
 						channelFor: async (c, id) => {
 							if (state.delayed) await state.run();
 							return schedules.channelFor(c, id, name);
