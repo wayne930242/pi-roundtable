@@ -8,7 +8,11 @@ import type { Planned } from "./plan.ts";
 
 /** A button's wording and what it sends both matter. A task's readings can change
  * even when the list of query ids on the button stays the same. */
-function speaks(def: SpaceDef, live: SpaceDef | undefined) {
+function speaks(
+	{ def, name }: Planned,
+	space: OpenSpace | undefined,
+	live: SpaceDef | undefined,
+) {
 	for (const page of def.pages) {
 		const before = live?.pages.find((one) => one.id === page.id);
 		for (const [id, el] of Object.entries(page.els)) {
@@ -17,7 +21,9 @@ function speaks(def: SpaceDef, live: SpaceDef | undefined) {
 			if (!live || stable(before?.els[id]) !== stable(el)) return true;
 			if (
 				press.do === "task" &&
-				readingOf(def, press.reads) !== readingOf(live, press.reads)
+				(name !== space?.name ||
+					page.name !== before?.name ||
+					readingOf(def, press.reads) !== readingOf(live, press.reads))
 			)
 				return true;
 		}
@@ -41,7 +47,7 @@ export function waitsFor(
 	live: SpaceDef | undefined,
 	readers: Audience | undefined,
 ): PlanTurn["waiting"] {
-	if (speaks(plan.def, live)) return "button";
+	if (speaks(plan, space, live)) return "button";
 	if (!space) return undefined;
 	if (!readers || !live) return "readers";
 	if (!readers.granted) return undefined;

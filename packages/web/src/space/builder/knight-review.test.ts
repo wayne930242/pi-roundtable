@@ -18,6 +18,7 @@ import { SpaceApi } from "../routes.ts";
 import type { SpaceDef } from "../types.ts";
 import type { BuilderApi } from "./routes.ts";
 import { takeCut } from "./turns.ts";
+import { waitsFor } from "./unseen.ts";
 
 const speaker: Speaker = {
 	id: OWNER,
@@ -199,6 +200,98 @@ describeDb("work the owner did not approve", () => {
 		);
 		const told = (await (await host.book()).get(task ?? ""))?.description;
 		for (const name of names) expect(told).toContain(JSON.stringify(name));
+	});
+	test("a task keeps its label, title, words and every input to its readings", async () => {
+		const def = page();
+		const press = def.pages[0]?.els.go?.on?.press;
+		if (press?.do !== "task") throw new Error("missing task");
+		press.reads = ["n"];
+		def.kinds = [
+			{
+				id: "job",
+				name: "Jobs",
+				show: "{cost}",
+				fields: [
+					{ id: "cost", name: "Cost", type: "number", unit: "kg" },
+					{ id: "size", name: "Size", type: "choice", choices: ["A", "B"] },
+				],
+			},
+		];
+		def.queries.n = { from: "job", pick: "sum", of: "cost" };
+		const id = await seed(def);
+		const { body } = await run(
+			id,
+			answerFor(def, { name: "Another name", cloth: "pine" }),
+		);
+		const original = {
+			name: "Health",
+			owner: OWNER,
+			right: "owner" as const,
+			cloth: "pine" as const,
+			id,
+			rev: 1,
+			cur: 1,
+			archivedAt: null,
+		};
+		const check = (after: SpaceDef) =>
+			waitsFor(
+				{ ...body.plan, name: original.name, def: after },
+				original,
+				def,
+				undefined,
+			);
+		expect(check(def)).not.toBe("button");
+		for (const key of [
+			"label",
+			"title",
+			"text",
+			"name",
+			"field",
+			"unit",
+			"choices",
+			"show",
+			"query",
+		]) {
+			const changed = structuredClone(def);
+			const el = changed.pages[0]?.els.go,
+				kind = changed.kinds[0];
+			if (
+				!kind ||
+				!el?.on?.press ||
+				!changed.queries.n ||
+				!kind.fields[0] ||
+				!kind.fields[1]
+			)
+				throw new Error("missing task inputs");
+			switch (key) {
+				case "label":
+					el.props.label = "Changed";
+					break;
+				case "title":
+				case "text":
+					Object.assign(el.on.press, { [key]: "Changed" });
+					break;
+				case "name":
+					kind.name = "Count";
+					break;
+				case "field":
+					kind.fields[0].name = "Weight";
+					break;
+				case "unit":
+					kind.fields[0].unit = "g";
+					break;
+				case "choices":
+					kind.fields[1].choices = ["C", "B"];
+					break;
+				case "show":
+					kind.show = "Paid {cost}";
+					break;
+				case "query":
+					changed.queries.n.name = "Total";
+					break;
+			}
+			expect(check(changed)).toBe("button");
+		}
 	});
 	test("a question and both unapproved requests stay out of a knight's prompt", async () => {
 		const space = await seed();
