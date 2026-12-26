@@ -233,6 +233,7 @@ export class AgentServerTeam implements AgentOps, AgentTeam {
 	start(): Promise<void> {
 		return this.#lifecycle.start().then(() => {
 			this.#turns.routes.warnUnknown();
+			this.#turns.jobs.startSweeper();
 			return this.#turns.replayMessages();
 		});
 	}
@@ -240,6 +241,11 @@ export class AgentServerTeam implements AgentOps, AgentTeam {
 	/** What the team still writes that a shutdown must wait for. */
 	busy(): string[] {
 		return this.#turns.busy();
+	}
+
+	/** Take up room jobs left by another host since this one started. */
+	sweepHelperJobs() {
+		return this.#turns.jobs.sweep();
 	}
 
 	/** Ends the background work the team started. */

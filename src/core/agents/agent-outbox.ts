@@ -40,7 +40,6 @@ export interface JobEntry extends OutboxFields {
 	knightDisplayName: string;
 	on?: string;
 	timeouts?: number;
-	replaces?: { name: string; finishedAt: number };
 }
 
 export type OutboxEntry =
@@ -111,9 +110,10 @@ export class AgentOutbox {
 	}
 
 	/** Every kept entry, oldest first. */
-	async pending(): Promise<StoredOutboxEntry[]> {
+	async pending(jobsOnly = false): Promise<StoredOutboxEntry[]> {
 		const rows: OutboxRow[] = await this.#sql`
-			SELECT id, payload FROM agent_outbox WHERE guild_id = ${this.#team} ORDER BY id`;
+			SELECT id, payload FROM agent_outbox WHERE guild_id = ${this.#team}
+			AND (NOT ${jobsOnly}::boolean OR payload->>'kind' = 'job') ORDER BY id`;
 		return rows.map((row) => ({
 			...(typeof row.payload === "string"
 				? (JSON.parse(row.payload) as OutboxEntry)

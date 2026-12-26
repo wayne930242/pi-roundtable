@@ -110,7 +110,9 @@ export class TeamHelpers {
 					]
 				: [];
 		if (stopping.length) await jobs.end(caller.name, stopping);
-		const stopped = stopping.length ? `Stopped ${stopping.join(", ")}.` : "";
+		const stopped = stopping.length
+			? `Asked ${stopping.join(", ")} to stop; a last step already begun may still finish.`
+			: "";
 		const left =
 			working.length === 0
 				? ""

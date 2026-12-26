@@ -86,11 +86,10 @@ export async function watchJob(
 	on: string,
 	linkOf: (id: string) => string,
 ) {
-	let next = Promise.withResolvers<void>();
-	const off = runs.listen(id, () => next.resolve());
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	try {
-		while (!runs.stopped) {
+	return watchForReport(
+		runs,
+		id,
+		async () => {
 			const row = await turnOf(app.database, scope, id);
 			if (!row) return failed();
 			if (
@@ -98,13 +97,33 @@ export async function watchJob(
 				(row.state !== "thinking" && row.state !== "building")
 			)
 				return reportOf(row, on, linkOf);
+		},
+		() =>
+			app.logger.warn(
+				{ plan: id },
+				"the Builder's report was not read; looking again",
+			),
+	);
+}
+
+export async function watchForReport(
+	runs: Pick<BuilderRuns, "listen" | "stopped">,
+	id: string,
+	read: () => Promise<{ ok: boolean; text: string } | undefined>,
+	warn: () => void,
+) {
+	let next = Promise.withResolvers<void>();
+	const off = runs.listen(id, () => next.resolve());
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		while (!runs.stopped) {
+			const result = await read().catch(warn);
+			if (result) return result;
 			timer = setTimeout(next.resolve, BUILDER.watchMs);
 			await next.promise;
 			clearTimeout(timer);
 			next = Promise.withResolvers<void>();
 		}
-	} catch {
-		app.logger.warn({ plan: id }, "the Builder's report was not read");
 	} finally {
 		clearTimeout(timer);
 		off();

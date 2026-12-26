@@ -358,13 +358,15 @@ export class AgentMessages {
 	 * once even with a second replay or another host reading the same table; one the queue refuses
 	 * stays for the next start.
 	 */
-	async replay(jobs: HelperJobs): Promise<void> {
+	async replay(jobs: HelperJobs, jobsOnly = false): Promise<void> {
 		const { store, queue, logger } = this.#host.options;
 		// A failed read leaves the entries kept for the next start and does not fail this one.
-		const entries = await store.outbox.pending().catch((error: unknown) => {
-			logger.error({ err: error }, "kept agent messages not read");
-			return [];
-		});
+		const entries = await store.outbox
+			.pending(jobsOnly)
+			.catch((error: unknown) => {
+				logger.error({ err: error }, "kept agent messages not read");
+				return [];
+			});
 		if (entries.length === 0) return;
 		logger.info({ count: entries.length }, "replaying agent messages");
 		const chains = new Map<string, Chain>();

@@ -11,7 +11,7 @@ import { ToolRefusal } from "../plugin-api/tool-turn.ts";
 const START_MS = 4_000;
 const STOP_MS = 750;
 export const failedReport = { ok: false, text: "The helper failed." };
-export class HelperStartTimeout extends AgentError {}
+export class RefusedStart extends AgentError {}
 
 /** A broken plugin must not interrupt the rest of archive or hold a cancelled task open. */
 export async function stopRun(run: HelperRun, id: string, logger: Logger) {
@@ -35,6 +35,8 @@ export async function startKind(
 	job: HelperJob,
 	logger: Logger,
 	signal: AbortSignal,
+	/** A replay is already off the turn queue. Keep listening until the retry budget is spent. */
+	replayExpired?: () => Promise<boolean>,
 ): Promise<HelperRun> {
 	const id = job.id;
 	const limit = Promise.withResolvers<never>();
@@ -43,11 +45,18 @@ export async function startKind(
 	if (signal.aborted)
 		throw new AgentError("That helper is unavailable in this turn.");
 	signal.addEventListener("abort", cancel, { once: true });
-	const timer = setTimeout(
-		() =>
-			limit.reject(new HelperStartTimeout("The helper did not start in time.")),
-		START_MS,
-	);
+	const timer = setTimeout(() => {
+		if (!replayExpired) {
+			limit.reject(
+				new AgentError("The helper did not start in time. Try again."),
+			);
+			return;
+		}
+		void replayExpired().then((expired) => {
+			if (expired)
+				limit.reject(new AgentError("The helper did not reattach in time."));
+		}, limit.reject);
+	}, START_MS);
 	try {
 		const started = kind.start(job).then((run) => ({
 			report: run.report.catch((err: unknown) => {
@@ -59,14 +68,16 @@ export async function startKind(
 		try {
 			return await Promise.race([started, limit.promise]);
 		} catch (error) {
-			void started.then(
-				(run) => stopRun(run, id, logger),
-				() => {},
-			);
+			// A delayed lookup is not a stop request: another host may still be building.
+			if (!replayExpired || signal.aborted)
+				void started.then(
+					(run) => stopRun(run, id, logger),
+					() => {},
+				);
 			throw error;
 		}
 	} catch (error) {
-		if (error instanceof ToolRefusal) throw new AgentError(error.message);
+		if (error instanceof ToolRefusal) throw new RefusedStart(error.message);
 		logger.warn({ id, err: error }, "helper start failed");
 		throw error;
 	} finally {
