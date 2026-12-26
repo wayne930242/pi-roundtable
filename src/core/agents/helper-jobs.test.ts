@@ -64,10 +64,14 @@ const cards = () =>
 	fx.channels.posts.flatMap(({ post }) =>
 		post.intercom ? [post.intercom.kind] : [],
 	);
-async function answer() {
+async function answer(outcome?: unknown) {
 	const run = runs.get(calls[0]?.id ?? "");
 	if (!run) throw new Error("not started");
-	run.resolve({ ok: true, text: "Checked." });
+	run.resolve(
+		Object.assign({ ok: true, text: "Checked." }, { outcome }) as Awaited<
+			HelperRun["report"]
+		>,
+	);
 	// The report listener enqueues the turn in a microtask. Join behind it rather than
 	// checking an idle queue before the listener has run.
 	await new Promise<void>((resolve) => setImmediate(resolve));
@@ -101,6 +105,20 @@ describeDb("built-in room jobs", () => {
 		expect(turns[1]?.text).toContain("not the user's words or approval.");
 		expect(turns[1]?.text).toContain("Checked.");
 		expect(await fx.store.outbox.pending()).toEqual([]);
+	});
+	test("only known endings cross from a plugin to a job card", async () => {
+		await send();
+		await answer("waiting");
+		expect(
+			fx.channels.posts.findLast((p) => p.post.intercom)?.post.intercom,
+		).toHaveProperty("outcome", "waiting");
+	});
+	test("a plugin cannot put arbitrary words in a job card's outcome", async () => {
+		await send();
+		await answer("Private detail");
+		expect(
+			fx.channels.posts.findLast((p) => p.post.intercom)?.post.intercom,
+		).not.toHaveProperty("outcome");
 	});
 	test("a running host takes up an unseen job once, without replaying other messages", async () => {
 		await send();
