@@ -288,6 +288,17 @@ describeDb("the saved precheck is not a one-call release", () => {
 			(await operations.locate(db.sql, card.ref))?.binding.audience.approverIds,
 		).toEqual([]);
 	});
+	test("an approved script-only edit keeps the helper handoff across a restart", async () => {
+		const f = await setup(true);
+		const card = required((await f.issue(false, true))[0]);
+		f.restart();
+		await f.api().decide(ada, press(card));
+		await f.drain();
+		expect((await f.rows())[0]).toMatchObject({
+			precheckScript: script,
+			helperHandoff: true,
+		});
+	});
 	test("one-shot update shows its own destination and keeps its original creator", async () => {
 		const f = await setup(true);
 		const card = required((await f.issue())[0]);

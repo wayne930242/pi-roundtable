@@ -72,7 +72,13 @@ const handoff = () =>
 describeDb("built-in helper fault isolation", () => {
 	useTeamFixture({
 		helperKinds: () =>
-			mode === "gone" ? [] : [{ ...desk, private: mode === "private" }],
+			mode === "gone" ? [] : [{ ...desk, private: mode.startsWith("private") }],
+		privateReader: async () =>
+			mode === "private owner"
+				? OWNER_SPEAKER.principalId
+				: mode === "private other"
+					? "someone-else"
+					: undefined,
 		helpers: { perParent: 1, perHost: 3, archiveFinishedAfterHours: false },
 	});
 	beforeEach(() => {
@@ -323,6 +329,26 @@ describeDb("built-in helper fault isolation", () => {
 			expect(cards()).toEqual(["sent", "failed"]);
 			expect(await fx.store.outbox.pending()).toEqual([]);
 		});
+	for (const scope of ["private owner", "private other", "private shared"]) {
+		test(`the ${scope} room gets matching handles and only the owner alone sees the request`, async () => {
+			mode = scope;
+			await send();
+			report.resolve({ ok: true, text: "Private answer." });
+			await until(
+				() => turnsOf("coordinator").length === 2,
+				"the private report",
+			);
+			const intercom = fx.channels.posts.flatMap(({ post }) =>
+				post.intercom ? [post.intercom] : [],
+			);
+			expect(intercom.map((c) => c.text)).toEqual([
+				scope === "private owner" ? ask.task : "At work.",
+				"Done.",
+			]);
+			expect(intercom[0]?.peer.name).toMatch(/^desk#\d+$/);
+			expect(intercom[1]?.peer.name).toBe(intercom[0]?.peer.name);
+		});
+	}
 	test("a private kind seals its call and keeps both card bodies out of the room", async () => {
 		mode = "private";
 		const response = await asCoordinator(async (scope) => {

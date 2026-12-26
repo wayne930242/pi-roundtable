@@ -176,7 +176,7 @@ export async function policySession(
 			live.runtime.dispose();
 			live = start();
 		},
-		async issue(handoff = false) {
+		async issue(handoff = false, helperHandoff = false) {
 			const origin = live.producer.begin({
 				turnId: crypto.randomUUID(),
 				proof: "request",
@@ -203,6 +203,7 @@ export async function policySession(
 				selection: { id: "test", tools: [name], groups: [] },
 				speaker,
 				byMessage: !handoff,
+				...(helperHandoff && { helperHandoff: true as const }),
 				...(handoff ? { provenance: "handoff" as const } : {}),
 				text: "Do it.",
 				approvalOrigin: origin,
