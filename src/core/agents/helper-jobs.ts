@@ -390,6 +390,7 @@ export class HelperJobs {
 	) {
 		const { speaker } = slot.entry;
 		const { privateReader, logger } = this.host.options;
+		let stateOnly = kind.private === true;
 		if (
 			kind.private &&
 			status === "sent" &&
@@ -400,16 +401,19 @@ export class HelperJobs {
 				logger.warn({ err }, "helper card reader unavailable");
 				return undefined;
 			});
-			if (reader !== speaker.principalId) text = "At work.";
-		} else if (kind.private) {
-			text = { sent: "At work.", answered: "Done.", failed: "Not done." }[
-				status
-			];
+			stateOnly = reader === undefined || reader !== speaker.principalId;
 		}
 		return this.messages.card(slot.entry.channel, sender, {
 			kind: status,
 			peer: { name: handle(slot), displayName: kind.displayName },
-			text,
+			...(stateOnly
+				? {
+						stateOnly: true,
+						text: { sent: "At work.", answered: "Done.", failed: "Not done." }[
+							status
+						],
+					}
+				: { text }),
 		});
 	}
 
