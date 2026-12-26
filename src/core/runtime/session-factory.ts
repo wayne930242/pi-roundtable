@@ -335,6 +335,7 @@ export class SessionFactory {
 			},
 			speaker: () => current()?.speaker,
 			provenance: () => current()?.provenance,
+			helperHandoff: () => current()?.helperHandoff,
 			handle: () => current()?.handle,
 			byMessage: () => Boolean(source()),
 			messageSource: () => {
@@ -417,7 +418,11 @@ export class SessionFactory {
 						conversation.visibility === "shared",
 						readers.memory,
 						state.draws,
-						readers.turn,
+						() => ({
+							...readers.turn(),
+							privateReport: !worker && current()?.privateReport,
+							helperKinds: this.link().helperKinds,
+						}),
 						this.#options.soleOwner,
 					),
 					surfaceFormatting: surfaceFormattingExtension(() =>

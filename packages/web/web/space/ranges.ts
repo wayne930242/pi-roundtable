@@ -1,7 +1,7 @@
 import type { SpaceData } from "../../src/api-types.ts";
 import { isPart } from "../../src/space/parts.ts";
 import type { Id, QueryAnswer, SpaceDef } from "../../src/space/types.ts";
-import { ApiFailure } from "../lib/api.ts";
+import { ApiFailure } from "../lib/api-failure.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { PocketServer } from "../lib/pocket-server.ts";
 import { toast } from "../lib/toast.ts";
@@ -11,7 +11,9 @@ interface Look {
 	/** What he chose; undefined for the query's own number of days. */
 	days: number | undefined;
 	/** What is drawn, which is what he chose as soon as it is here. */
-	drawn?: { days: number; answer: QueryAnswer } | undefined;
+	drawn?:
+		| { days: number; answer: QueryAnswer; sources: SpaceData["sources"] }
+		| undefined;
 }
 
 /** The other numbers of days that charts are looked at over. */
@@ -19,9 +21,16 @@ export class Ranges {
 	readonly #looks = new Map<Id, Look>();
 	constructor(
 		private readonly space: string,
-		private readonly server: PocketServer,
+		private readonly server: Pick<PocketServer, "ask">,
 		private readonly changed: () => void,
 	) {}
+
+	/** A selected range can reach further back than the page's ordinary queries. */
+	partial(source: Id, state: "filling" | "incomplete"): boolean {
+		return [...this.#looks.values()].some(
+			({ drawn }) => drawn?.sources[source]?.[state],
+		);
+	}
 
 	chosen(el: Id): number | undefined {
 		return this.#looks.get(el)?.days;
@@ -73,14 +82,14 @@ export class Ranges {
 		const { query, days } = look;
 		if (days === undefined) return;
 		try {
-			const { answers } = await this.server.ask<SpaceData>(
+			const { answers, sources } = await this.server.ask<SpaceData>(
 				`spaces/${this.space}/data?q=${query}&days=${days}`,
 			);
 			const answer = answers[query];
 			if (!answer) throw new Error("no answer");
 			// He chose something else meanwhile.
 			if (this.#looks.get(el) !== look) return;
-			look.drawn = { days, answer };
+			look.drawn = { days, answer, sources };
 		} catch (failure) {
 			if (this.#looks.get(el) !== look) return;
 			// 409: the live version does not offer these days, whatever this page has.

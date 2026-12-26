@@ -105,19 +105,50 @@ export const spacesMigration: Migration = {
 	},
 };
 
+/** Large sets of disclosure digests outlive a browser, a build and a host restart. */
+export const spaceMarksMigration: Migration = {
+	name: "web-space-marks",
+	async up(sql) {
+		await sql`CREATE TABLE IF NOT EXISTS web_space_marks (
+			team_id text NOT NULL, owner_id text NOT NULL, space_id uuid NOT NULL,
+			digest text NOT NULL, facts text NOT NULL,
+			PRIMARY KEY (team_id, owner_id, space_id, digest),
+			FOREIGN KEY (team_id, owner_id, space_id) REFERENCES web_spaces (team_id, owner_id, id) ON DELETE CASCADE
+				DEFERRABLE INITIALLY DEFERRED
+		)`;
+	},
+};
+
+/** A knight's draft has its own talk. Existing rows with no Space stay together. */
+export const spaceDraftsMigration: Migration = {
+	name: "web-space-drafts",
+	async up(sql) {
+		await sql`ALTER TABLE web_space_turns ADD COLUMN IF NOT EXISTS draft uuid`;
+		await sql`CREATE INDEX IF NOT EXISTS web_space_drafts ON web_space_turns
+			(team_id, owner_id, draft, seq) WHERE space_id IS NULL`;
+		// The lease sweep also drops grants left behind by a pre-draft host.
+		await sql`CREATE INDEX IF NOT EXISTS web_space_grants ON web_space_turns
+			(team_id) WHERE body ? 'grant'`;
+	},
+};
+
 /** What the host asked elsewhere for an owner's Spaces: its sources, and runs of his schedules. */
 export const spaceActsMigration: Migration = {
 	name: "web-space-acts",
 	async up(sql) {
-		// It is being asked while `until` is to come; an ask that was never answered has no `answered_at` after it.
+		// The lease spans one call. Only a refresh of the newest days advances answered_at.
 		await sql`CREATE TABLE IF NOT EXISTS web_space_sources (
 			team_id text NOT NULL, owner_id text NOT NULL, source text NOT NULL,
 			lease uuid, until timestamptz, -- whoever asks it now, and how long that may take
 			asked_at timestamptz NOT NULL,
 			answered_at timestamptz,
+			batch boolean NOT NULL DEFAULT false, -- the current lease is for older days
+			refresh boolean NOT NULL DEFAULT false, -- a press during that lease
+			retry jsonb, -- a refused range and the size to try next
+			skipped jsonb NOT NULL DEFAULT '{}', -- isolated refusals by day, not successful reads
 			PRIMARY KEY (team_id, owner_id, source)
 		)`;
-		// Which days a source was asked for and answered, whether it had a number or not. Kept for a day.
+		// Which days a source was asked for and answered, whether it had a number or not. Kept up to a week.
 		await sql`CREATE TABLE IF NOT EXISTS web_space_source_asks (
 			team_id text NOT NULL, owner_id text NOT NULL, source text NOT NULL, lease uuid NOT NULL,
 			first_day date NOT NULL, last_day date NOT NULL, series text[] NOT NULL,

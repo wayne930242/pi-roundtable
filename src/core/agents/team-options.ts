@@ -6,6 +6,7 @@ import type { ThinkingSetting } from "../domain/models.ts";
 import type { ToolSelection } from "../domain/sessions.ts";
 import type { ConversationModes } from "../modes/conversation-modes.ts";
 import type { FormerChannelOps } from "../plugin-api/agent-ops.ts";
+import type { HelperKind } from "../plugin-api/helper-kind.ts";
 import type { AgentTools, PromptSection } from "../plugin-api/plugin.ts";
 import type { AvatarStudio, SkillRegistry } from "../plugin-api/services.ts";
 import type { AgentModels } from "./agent-ports.ts";
@@ -77,6 +78,8 @@ export interface AgentTeamOptions
 	 * defaults apply.
 	 */
 	helpers?: ResolvedHelpers | false;
+	/** Linked after the plugins' setup, just like seeds. */
+	helperKinds?: () => readonly HelperKind[];
 	/** The app's room groups, read at each call; absent or undefined, the tools refuse a room group. */
 	rooms?: () => RoomLayoutService | undefined;
 	/**

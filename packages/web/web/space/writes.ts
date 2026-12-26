@@ -5,8 +5,9 @@ import type {
 	ValueFault,
 } from "../../src/api-types.ts";
 import type { Id, Literal } from "../../src/space/types.ts";
-import { ApiFailure } from "../lib/api.ts";
-import { answered, type PocketServer } from "../lib/pocket-server.ts";
+import { answered } from "../lib/answered.ts";
+import { ApiFailure } from "../lib/api-failure.ts";
+import type { PocketServer } from "../lib/pocket-server.ts";
 
 /** One request that changes a record. Sent again it is the very same, so it is done once. */
 export interface Ask {
@@ -28,13 +29,18 @@ export type Lost = {
 	is: "lost";
 	/** The sign-in refused it. */
 	signedOut?: true;
+	/** The guest entry explicitly refused this attempt before saving it. */
+	expired?: true;
 };
 export type Outcome =
 	| { is: "saved"; record: SpaceRecord; rev: number }
 	| Refused
 	| Lost;
 
-export async function send(server: PocketServer, ask: Ask): Promise<Outcome> {
+export async function send(
+	server: Pick<PocketServer, "ask">,
+	ask: Ask,
+): Promise<Outcome> {
 	try {
 		const { record, rev } = await server.ask<{
 			record: SpaceRecord;
@@ -50,6 +56,11 @@ export function refusalOf(failure: unknown): Refused | Lost {
 	if (!(failure instanceof ApiFailure) || !answered(failure))
 		return { is: "lost" };
 	// The right is asked again after a write: by then the record can be there.
+	if (
+		failure.status === 401 &&
+		(failure.body as { code?: string } | undefined)?.code === "expired"
+	)
+		return { is: "lost", signedOut: true, expired: true };
 	if (failure.status === 401 || failure.status === 403)
 		return { is: "lost", signedOut: true };
 	if (failure.status === 404) return { is: "lost" };

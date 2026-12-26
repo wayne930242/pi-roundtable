@@ -132,6 +132,7 @@ const team: AgentTeam = {
 	archive: async () => "archived",
 	restore: async () => "restored",
 	remove: async () => "deleted",
+	builtInHelpers: () => [],
 	helpersOf: () => [],
 	finishedHelpers: () => [],
 	archiveHelpers: async () => [],

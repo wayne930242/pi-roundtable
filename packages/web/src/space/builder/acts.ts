@@ -2,7 +2,9 @@ import type { El, Id, Page, Press, SpaceDef } from "../types.ts";
 import { scheduleIn } from "./draw.ts";
 import { idsIn } from "./draw-seen.ts";
 import { same } from "./fitness.ts";
+import type { Compared } from "./on-page.ts";
 import { fill, type Say } from "./say.ts";
+import { speakingButtons } from "./unseen.ts";
 import type { World } from "./world.ts";
 
 /** What the presses of a page would do in his name. */
@@ -51,6 +53,28 @@ export function actsOf({
 			);
 	}
 	return said;
+}
+
+/** Use the approval check, not a search through the drawing's prose. A changed
+ * label or task input can require a press even when the message is unchanged. */
+export function* buttonWords(
+	plan: Pick<Compared, "name" | "def" | "base" | "show" | "world" | "say">,
+) {
+	const { base, show, say } = plan;
+	// The Builder may rename a button or move it to another page. What it sends is then still live.
+	const live = (base?.def.pages ?? [])
+		.flatMap(({ els }) => Object.values(els))
+		.map((el) => el.on?.press);
+	for (const { page, id, press } of speakingButtons(plan, base, base?.def)) {
+		const said = pressText(press, namesOf(page).get(id) ?? "", plan);
+		yield {
+			words:
+				page.id === show
+					? said
+					: fill(say("On “{page}”: {said}"), { page: page.name, said }),
+			changed: !live.some((was) => same(press, was)),
+		};
+	}
 }
 
 /** The buttons of a page by their words; of two with the same words, by what stands beside them too. */

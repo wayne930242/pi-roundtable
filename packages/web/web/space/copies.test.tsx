@@ -5,6 +5,7 @@ import { whenOf } from "../../src/space/clock.ts";
 import { checkDef } from "../../src/space/definition.ts";
 import { health, healthHost } from "../../src/space/example/health.ts";
 import type { El, Page, SpaceDef } from "../../src/space/types.ts";
+import { loadBuiltInMessages, translate } from "../lib/messages.ts";
 import { type SpaceServer, spaceServer, uuid } from "./space-fixture.ts";
 import { type SpacePageFixture, spacePage } from "./space-page-fixture.tsx";
 
@@ -60,6 +61,74 @@ const chart: El = {
 };
 const bp: El = { type: "Numbers", props: { lead: "bp_last", rest: [] } };
 
+for (const locale of [undefined, "zh-TW"] as const) {
+	test(`source notices join every pair of states cleanly (${locale ?? "en"})`, async () => {
+		try {
+			await loadBuiltInMessages(locale);
+			await open(pageOf({ nums: numbers("watch") }));
+			for (const at of [null, "2026-01-31T07:12:00Z"])
+				for (const status of [
+					{},
+					{ busy: true },
+					{ failed: true },
+					{ busy: true, failed: true },
+				] as const)
+					for (const filling of [false, true])
+						for (const incomplete of [false, true]) {
+							await watch({
+								at,
+								...status,
+								...(filling && { filling: true }),
+								...(incomplete && { incomplete: true }),
+							});
+							const line = f.find(".space-copy span")?.textContent ?? "";
+							expect(line).not.toBe("");
+							expect(line).not.toMatch(/[.,。，·] *[.,。，·]/u);
+							expect(
+								line.includes(translate(" · older days are still coming")),
+							).toBe(filling);
+							expect(
+								line.includes(translate(" · some older days are unavailable")),
+							).toBe(incomplete);
+						}
+		} finally {
+			await loadBuiltInMessages(undefined);
+		}
+	});
+
+	test(`empty source charts distinguish no data, fetching and failure (${locale ?? "en"})`, async () => {
+		try {
+			await loadBuiltInMessages(locale);
+			server = spaceServer([{ def: pageOf({ chart }), empty: true }]);
+			await f.open(server);
+			await f.show();
+			const words = () => f.find(".space-plot-none")?.textContent ?? "";
+			expect(words()).toContain(
+				translate("Nothing from {name} yet", { name: "Watch" }),
+			);
+			expect(words()).not.toContain(
+				translate("Nothing recorded yet. The chart starts with the first one."),
+			);
+			for (const state of [
+				{ busy: true },
+				{ filling: true },
+				{ busy: true, failed: true },
+			] as const) {
+				await watch(state);
+				expect(words()).toContain(
+					translate("Asking {name} for numbers", { name: "Watch" }),
+				);
+			}
+			await watch({ failed: true, filling: true });
+			expect(words()).toContain(
+				translate("{name} could not be reached.", { name: "Watch" }),
+			);
+		} finally {
+			await loadBuiltInMessages(undefined);
+		}
+	});
+}
+
 test("a last number that is not of today says of which day it is", async () => {
 	const now = new Date();
 	server = spaceServer();
@@ -95,6 +164,54 @@ test("a number worked out from many days, or from none, names no day", async () 
 	await f.show();
 	expect(part("nums")?.textContent).toContain("—");
 	expect(f.find(".space-when")).toBeNull();
+});
+
+test("partial ranges say so until the next update, with or without a refresh control", async () => {
+	const note = "older days are still coming";
+	const pages: Record<string, El>[] = [
+		{ chart },
+		{ chart, nums: numbers("watch") },
+		{
+			chart,
+			ask: {
+				type: "Button",
+				props: { about: "Numbers", label: "Ask" },
+				on: { press: { do: "refresh", source: "watch" } },
+			},
+		},
+	];
+	for (const els of pages) {
+		await open(pageOf(els));
+		await watch({ filling: true });
+		expect(f.page.container.querySelectorAll(".space-copy")).toHaveLength(1);
+		expect(f.text()).toContain(note);
+		await watch({});
+		expect(f.text()).not.toContain(note);
+		await f.reset();
+	}
+	await open(pageOf({ chart }), { by: "Owner" });
+	await watch({ filling: true });
+	expect(f.find(".space-copy")).toBeNull();
+	await f.reset();
+	try {
+		await loadBuiltInMessages("zh-TW");
+		await open(pageOf({ chart }));
+		await watch({ filling: true });
+		const translated = translate(" · older days are still coming");
+		expect(translated).toMatch(/\p{Script=Han}/u);
+		expect(f.text()).toContain(translated);
+	} finally {
+		await loadBuiltInMessages(undefined);
+	}
+});
+
+test("a passed-over day is unavailable, not a day promised to arrive", async () => {
+	await open(pageOf({ chart }));
+	await watch({ incomplete: true });
+	expect(f.text()).toContain("some older days are unavailable");
+	expect(f.text()).not.toContain("older days are still coming");
+	await watch({});
+	expect(f.find(".space-copy")).toBeNull();
 });
 
 test("numbers of a source that cannot be reached say so in their place, once on a page", async () => {

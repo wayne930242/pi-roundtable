@@ -176,6 +176,29 @@ async function open(): Promise<void> {
 	}
 }
 
+test("built-in helpers stand before search and have no controls", async () => {
+	const builtIn = [
+		{ name: "desk", displayName: "Coding desk", about: "Checks a change." },
+	];
+	track(
+		spyOn(teamApi, "allPresets").mockImplementation(async () => ({
+			builtIn,
+			presets,
+			max: 20,
+		})),
+	);
+	await open();
+	const first = q("[data-presets-page] article");
+	expect(first?.textContent).toContain("Built in");
+	expect(first?.textContent).toContain("Coding desk");
+	expect(first?.textContent).toContain("Checks a change.");
+	expect(first?.textContent).toContain("All knights can ask");
+	expect(first?.querySelector("button,a,input,select,[tabindex]")).toBeNull();
+	expect(first?.compareDocumentPosition(q("input[type=search]") as Node)).toBe(
+		Node.DOCUMENT_POSITION_FOLLOWING,
+	);
+});
+
 test("the presets are grouped by knight, each row with its skills, sharing and recruits", async () => {
 	await open();
 	expect(owners()).toEqual(["boss", "scout"]);

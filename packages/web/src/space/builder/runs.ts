@@ -4,15 +4,16 @@ import { HttpError } from "../../app/api-http.ts";
 import type { OwnerAppOptions } from "../../app/app-options.ts";
 import { teamOf } from "../../pocket/access.ts";
 import { errorKind } from "../../pocket/error-kind.ts";
-import type { SpaceAccess } from "../access.ts";
 import type { BuildStep, PlanFault } from "../api-types.ts";
 import { cleanChecks } from "../check/sweep.ts";
 import type { Definitions } from "../definitions.ts";
 import { SpaceStore } from "../store.ts";
 import type { SpaceSync } from "../sync.ts";
+import { withAudience } from "./audience.ts";
 import { CustomBuild } from "./custom-build.ts";
 import { idsIn } from "./draw-seen.ts";
 import { faultOf, fitting, runQueries } from "./fitness.ts";
+import { knightWay, type OwnerWay } from "./knight-way.ts";
 import { BUILDER } from "./limits.ts";
 import { reopened } from "./login.ts";
 import {
@@ -28,8 +29,10 @@ import {
 	lockTalk,
 	replaceOthers,
 	takeCut,
+	talkName,
 	wordsBefore,
 } from "./turns.ts";
+import { waitsFor } from "./unseen.ts";
 import { untried } from "./untried.ts";
 import { worldOf } from "./world.ts";
 
@@ -51,7 +54,7 @@ interface Run {
 interface Work {
 	turn: HeldTurn;
 	row: TurnRow;
-	access: SpaceAccess;
+	access: OwnerWay;
 	signal: AbortSignal;
 	onQueue(waiting: boolean): void;
 }
@@ -67,6 +70,19 @@ export class BuilderRuns {
 	#sweeping: Promise<void> | undefined;
 	#stopCleaning: (() => Promise<void>) | undefined;
 	#stopped = false;
+	readonly #events = new EventTarget();
+	get stopped() {
+		return this.#stopped;
+	}
+	/** Also woken on shutdown so no job keeps polling from a closed host. */
+	listen(id: string, wake: () => void) {
+		this.#events.addEventListener(id, wake);
+		this.#events.addEventListener("stop", wake);
+		return () => {
+			this.#events.removeEventListener(id, wake);
+			this.#events.removeEventListener("stop", wake);
+		};
+	}
 	constructor(private readonly host: BuilderHost) {}
 
 	get #sql(): SQL {
@@ -100,6 +116,7 @@ export class BuilderRuns {
 	/** Ends every run of this process and lets go of its row, for the next one to go on with. */
 	async stop(): Promise<void> {
 		this.#stopped = true;
+		this.#events.dispatchEvent(new Event("stop"));
 		clearInterval(this.#sweeper);
 		await this.#stopCleaning?.();
 		await this.#sweeping;
@@ -116,10 +133,12 @@ export class BuilderRuns {
 	async #takeUp(): Promise<void> {
 		const team = teamOf(this.host.app);
 		if (!team) return;
-		const { taken, failed } = await takeCut(this.#sql, team);
-		for (const { owner, space, id } of failed) {
+		const { taken, failed, stopped } = await takeCut(this.#sql, team);
+		for (const { id } of failed)
 			this.host.app.logger.warn({ plan: id }, "a plan was cut off twice");
-			this.host.sync.talked(owner, space);
+		for (const row of [...failed, ...stopped]) {
+			this.host.sync.talked(row.owner, talkName(row));
+			this.#events.dispatchEvent(new Event(row.id));
 		}
 		for (const { team, owner, id, by } of taken)
 			this.begin(new HeldTurn({ team, owner }, id, by));
@@ -131,6 +150,7 @@ export class BuilderRuns {
 		const stop = new AbortController();
 		const done = this.#work(turn, stop).finally(() => {
 			if (this.#runs.get(turn.id)?.turn === turn) this.#runs.delete(turn.id);
+			this.#events.dispatchEvent(new Event(turn.id));
 		});
 		this.#runs.set(turn.id, { turn, stop, done });
 	}
@@ -138,6 +158,7 @@ export class BuilderRuns {
 	/** He stopped it: what still runs for the row here ends at once. Elsewhere it finds out by itself. */
 	halt(id: string): void {
 		this.#runs.get(id)?.stop.abort(new RowGone("it was stopped"));
+		this.#events.dispatchEvent(new Event(id));
 	}
 
 	async #work(turn: HeldTurn, stop: AbortController): Promise<void> {
@@ -171,7 +192,7 @@ export class BuilderRuns {
 		};
 		let space: string | null = null;
 		let made: string | undefined;
-		let access: SpaceAccess | undefined;
+		let access: OwnerWay | undefined;
 		const log = (state: string, more: object = {}) =>
 			this.host.app.logger.info(
 				{
@@ -184,14 +205,26 @@ export class BuilderRuns {
 			);
 		try {
 			const row = await turn.read(this.#sql);
-			space = row.space;
-			access = await reopened(this.host.app, turn.scope, row.body.login);
+			space = talkName(row);
+			const { grant, asked, login } = row.body;
+			if (grant && (!asked || !grant.generation || login))
+				throw new PlanError("signed_out");
+			access =
+				grant && asked
+					? knightWay(this.host.app, turn.scope, asked.knight, grant.generation)
+					: await reopened(this.host.app, turn.scope, login);
 			await access.recheck();
 			const work = { turn, row, access, signal: stop.signal, onQueue };
-			if (row.state === "thinking") log(await this.#think(work));
+			const next =
+				row.state === "thinking" ? await this.#think(work) : "building";
+			if (next !== "building") log(next);
 			else {
+				if (row.state === "thinking") {
+					work.row = await turn.read(this.#sql);
+					this.host.sync.talked(turn.scope.owner, space);
+				}
 				made = await this.#build(work);
-				log("live");
+				log(made ? "live" : "open");
 			}
 		} catch (error) {
 			const reason: unknown = stop.signal.aborted ? stop.signal.reason : error;
@@ -226,32 +259,69 @@ export class BuilderRuns {
 		return "unavailable";
 	}
 
-	async #think({ turn, row, access, signal }: Work): Promise<"open" | "say"> {
+	async #think({
+		turn,
+		row,
+		access,
+		signal,
+	}: Work): Promise<"open" | "say" | "building"> {
 		const { app, options, completions, definitions } = this.host;
-		const talk = { ...turn.scope, space: row.space };
+		const talk = { ...turn.scope, space: row.space, draft: row.draft };
 		const base = await baseOf(this.#sql, access, definitions, row.space);
 		const world = await worldOf(app, turn.scope.owner);
-		const asked = await askedOf(this.#sql, talk, turn.id, base, world);
+		const asked = await askedOf(
+			this.#sql,
+			talk,
+			turn.id,
+			base,
+			world,
+			!!row.body.asked,
+		);
 		const thought = await think(asked, base, {
 			sql: this.#sql,
 			completions,
 			model: options.builder?.model ?? this.#model(),
+			calls: 0,
 			presentation: app.presentation,
 			signal,
 			failed: (kind) => this.#noAnswer(kind, turn),
 		});
 		await access.recheck();
-		await this.#sql.begin(async (tx) => {
-			await lockTalk(tx, access, row.space);
-			if ("say" in thought) await turn.say(tx, thought.say);
-			else {
-				await turn.reach(tx, "open", thought, base?.cur ?? null);
-				await replaceOthers(tx, talk, turn.id);
-			}
-			await access.check(tx);
-			signal.throwIfAborted();
-		});
-		return "say" in thought ? "say" : "open";
+		return withAudience(
+			app,
+			access,
+			row.body.grant ? row.space : null,
+			async (tx, check) => {
+				const space = await lockTalk(tx, access, row.space);
+				let next: "say" | "open" | "building" = "say";
+				if ("say" in thought) await turn.say(tx, thought.say);
+				else {
+					if (row.body.grant && space?.archivedAt)
+						throw new PlanError("archived");
+					if (row.body.grant && space?.cur !== base?.cur)
+						throw new PlanError("moved");
+					const waiting = row.body.grant
+						? waitsFor(thought.plan, space, base?.def, await check())
+						: undefined;
+					if (row.body.grant && !waiting) {
+						await turn.build(
+							tx,
+							thought.plan,
+							base?.cur ?? null,
+							stepsOf(thought.plan, !!options.check),
+						);
+						next = "building";
+					} else {
+						await turn.reach(tx, "open", thought, base?.cur ?? null, waiting);
+						await replaceOthers(tx, talk, turn.id, !!row.body.grant);
+						next = "open";
+					}
+				}
+				await access.check(tx);
+				signal.throwIfAborted();
+				return next;
+			},
+		);
 	}
 	#model(): string {
 		const { team } = this.host.app.agents;
@@ -260,8 +330,8 @@ export class BuilderRuns {
 		return team.modelOf(name).model;
 	}
 
-	/** The id of the Space that has it now. */
-	async #build(work: Work): Promise<string> {
+	/** The id of the Space that has it now; absent if the owner must press again. */
+	async #build(work: Work): Promise<string | undefined> {
 		const { turn, row, access, signal } = work;
 		const { plan, steps } = row.body;
 		if (!plan) throw new Error("there is no plan to build");
@@ -270,22 +340,33 @@ export class BuilderRuns {
 		const at = async (step: BuildStep) => {
 			signal.throwIfAborted();
 			if (step === told) return;
-			await turn.step(this.#sql, step);
+			if (row.body.grant)
+				await this.#sql.begin(async (tx) => {
+					await turn.step(tx, step);
+					await access.check(tx);
+				});
+			else await turn.step(this.#sql, step);
 			told = step;
-			this.host.sync.talked(turn.scope.owner, row.space);
+			this.host.sync.talked(turn.scope.owner, talkName(row));
 		};
-		const custom = await this.#custom(work, plan, at);
-		let made = "";
+		const custom = row.body.ready
+			? undefined
+			: await this.#custom(work, plan, at);
+		let made: string | undefined;
 		const take: Record<BuildStep, () => Promise<void>> = {
 			write: async () => custom?.write(),
 			join: () => this.#join(work, plan),
 			try: async () => custom?.try(),
 			swap: async () => {
 				await access.recheck();
-				const store = new SpaceStore(this.#sql, access, this.host.definitions);
+				const store = new SpaceStore(
+					this.host.app,
+					access,
+					this.host.definitions,
+				);
 				const tried = custom?.tried ?? [];
 				const live = await store.save(row.space, { do: "swap", turn, tried });
-				made = live.space;
+				made = live?.space;
 			},
 		};
 		for (const step of steps ?? stepsOf(plan, !!custom)) {
@@ -306,7 +387,7 @@ export class BuilderRuns {
 		const base = await this.#drawnOn(access, definitions, row, plan.from);
 		const words = await wordsBefore(
 			this.#sql,
-			{ ...turn.scope, space: row.space },
+			{ ...turn.scope, space: row.space, draft: row.draft },
 			turn.id,
 		);
 		const world = await worldOf(app, turn.scope.owner);
@@ -315,6 +396,12 @@ export class BuilderRuns {
 			scope: turn.scope,
 			completions,
 			model: builder?.model ?? this.#model(),
+			calls: 0,
+			picture: (result) =>
+				app.logger.info(
+					{ plan: turn.id, result },
+					"the Builder asked with a picture",
+				),
 			signal,
 			onQueue,
 			check,
@@ -372,7 +459,7 @@ export class BuilderRuns {
 	}
 	/** The version it was drawn on, though another may be live by now: the swap has a word for that. */
 	async #drawnOn(
-		access: SpaceAccess,
+		access: OwnerWay,
 		definitions: Definitions,
 		{ space }: TurnRow,
 		from: number | null,

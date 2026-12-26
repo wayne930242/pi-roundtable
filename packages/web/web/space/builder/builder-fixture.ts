@@ -215,11 +215,11 @@ export function builderServer(
 			const plan = b.plan(space);
 			let id = space;
 			let before: number | null = null;
-			if (space === NEW) {
+			if (space === NEW || space.startsWith("new:")) {
 				id = server.put({ name: "Walks", def: withWalks(health) });
 				history(id);
-				talks.set(id, rows(NEW));
-				talks.delete(NEW);
+				talks.set(id, rows(space));
+				talks.delete(space);
 			} else {
 				const kept = server.space(id);
 				before = kept.view.version;
@@ -257,8 +257,27 @@ export function builderServer(
 
 	server.more = (method, [area = "", item, act, use], query, body) => {
 		if (area === "talk") {
-			const space =
-				(method === "GET" ? query.get("space") : (body.space as string)) ?? NEW;
+			const draft =
+				method === "GET"
+					? query.get("draft")
+					: (body.draft as string | undefined);
+			const space = draft
+				? `new:${draft}`
+				: ((method === "GET" ? query.get("space") : (body.space as string)) ??
+					NEW);
+			if (draft && !talks.has(space)) return missing();
+			if (method === "POST" && item === "discard" && draft) {
+				if (atWork(space)) return refuse("busy");
+				const last = rows(space).at(-1);
+				if (
+					!last ||
+					body.last !== last.id ||
+					(last.kind === "plan" ? !isAs(last, body) : body.state !== undefined)
+				)
+					return refuse("changed");
+				talks.delete(space);
+				return Response.json({});
+			}
 			if (method === "GET") {
 				const all = rows(space);
 				const before = query.get("before");
@@ -268,7 +287,8 @@ export function builderServer(
 				const from = Math.max(0, end - b.page);
 				const last = all.findLast((turn) => turn.kind === "plan");
 				return Response.json({
-					space: space === NEW ? null : space,
+					space: space === NEW || draft ? null : space,
+					...(draft && { draft }),
 					turns: all.slice(from, end),
 					earlier: from > 0,
 					busy: atWork(space),

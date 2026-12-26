@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "../components/icons.tsx";
 import "../lib/layout-icons.ts";
 import { type MenuItem, openMenu } from "../lib/action-menu.ts";
@@ -23,8 +23,13 @@ export function OwnerMenu({
 	space: OpenSpace;
 	onLook(name: string): void;
 }) {
-	const { on } = useFollow(book.talks);
+	const { on, versions } = useFollow(book.talks);
 	const [open, setOpen] = useState<Open>();
+	useEffect(() => {
+		if (versions !== space.id) return;
+		book.talks.versions = undefined;
+		setOpen("versions");
+	}, [versions, space.id, book]);
 	// A sheet is there from its first opening on, so that it can slide away.
 	const [last, setLast] = useState<Open>();
 	if (open && open !== last) setLast(open);

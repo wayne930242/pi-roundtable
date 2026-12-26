@@ -15,6 +15,7 @@ import {
 	answerHead,
 	answerOf,
 	holds,
+	type NumberWords,
 	numberField,
 	rowOf,
 	rowsAnswer,
@@ -44,12 +45,17 @@ interface Held {
 	by?: string;
 }
 interface Seed {
+	/** Query order and filters that the reader's definition does not carry. */
+	sourceDef?: SpaceDef;
+	cover?: SpaceCard["cover"];
 	def?: SpaceDef;
 	empty?: boolean;
 	name?: string;
 	more?: Partial<SpaceView>;
 }
 interface Kept {
+	sourceDef?: SpaceDef;
+	cover?: SpaceCard["cover"];
 	view: SpaceView;
 	records: Held[];
 	empty: boolean;
@@ -73,15 +79,24 @@ const NOW = new Date("2026-02-01T00:00:00Z");
 const refusal = (status: number, code: string, more: object = {}) =>
 	Response.json({ error: "Refused.", code, ...more }, { status });
 
-export function spaceServer(seeds: Seed[] = [{}]) {
+export function spaceServer(seeds: Seed[] = [{}], words: NumberWords = {}) {
 	const spaces = new Map<string, Kept>();
 	const calls: SpaceCall[] = [];
 	const receipts = new Map<string, { body: string; answer: object }>();
 	let made = 100;
 
-	const put = ({ def = health, empty = false, name, more }: Seed): string => {
+	const put = ({
+		def = health,
+		empty = false,
+		name,
+		more,
+		sourceDef,
+		cover,
+	}: Seed): string => {
 		const id = uuid(spaces.size + 1);
 		spaces.set(id, {
+			...(sourceDef && { sourceDef }),
+			...(cover && { cover }),
 			empty,
 			records: empty
 				? []
@@ -125,6 +140,7 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 					...held,
 					when: whenOf(held.at, "UTC", NOW),
 				},
+				words,
 			),
 			kind: kind.id,
 			version: held.version,
@@ -139,6 +155,7 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 	): Record<string, QueryAnswer> => {
 		const sources = healthHost.sources ?? {};
 		const samples = sampleAnswers(def, {
+			...words,
 			sources,
 			empty,
 			count,
@@ -148,11 +165,32 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 			Object.entries(def.queries).map(([id, query]) => {
 				const kind = def.kinds.find((one) => one.id === query.from);
 				if (!kind) return [id, samples[id] as QueryAnswer];
+				if (query.daily) {
+					const answer = sampleAnswers(
+						{ ...def, queries: { [id]: query } },
+						{
+							...words,
+							sources,
+							count,
+							...(server.until && { until: server.until }),
+							records: (kind) =>
+								records
+									.filter((one) => one.kind === kind.id && !one.gone)
+									.sort((a, b) => b.at.localeCompare(a.at)),
+						},
+					);
+					return [id, answer[id] as QueryAnswer];
+				}
 				const rows: QueryRow[] = records
 					.filter((one) => one.kind === kind.id && !one.gone)
 					.sort((a, b) => (a.at < b.at ? 1 : -1))
 					.map((one) =>
-						rowOf(kind, query, { ...one, when: whenOf(one.at, "UTC", NOW) }),
+						rowOf(
+							kind,
+							query,
+							{ ...one, when: whenOf(one.at, "UTC", NOW) },
+							words,
+						),
 					)
 					.filter(
 						({ vals }) =>
@@ -173,18 +211,24 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 								: null;
 				return [
 					id,
-					answerOf(head, query, numberField(query, kind), {
-						value,
-						at: last?.at ?? null,
-						when: last?.when ?? "",
-						...(last && { text: last.text }),
-					}),
+					answerOf(
+						head,
+						query,
+						numberField(query, kind),
+						{
+							value,
+							at: last?.at ?? null,
+							when: last?.when ?? "",
+							...(last && { text: last.text }),
+						},
+						words,
+					),
 				];
 			}),
 		);
 	};
 
-	const card = ({ view, empty }: Kept): SpaceCard => ({
+	const card = ({ view, empty, cover }: Kept): SpaceCard => ({
 		id: view.id,
 		name: view.name,
 		cloth: view.cloth,
@@ -192,7 +236,7 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 		people: view.people,
 		archivedAt: view.archivedAt,
 		cover: view.by
-			? null
+			? (cover ?? null)
 			: {
 					lead: empty
 						? { name: "Sleep", text: "—", when: "" }
@@ -292,19 +336,14 @@ export function spaceServer(seeds: Seed[] = [{}]) {
 		const own = def.queries[one];
 		if (days && days !== own?.days && !offersDays(def, one, days))
 			return refusal(409, "changed");
+		const queries = { ...def.queries };
+		for (const id of Object.keys(queries)) {
+			const original = kept.sourceDef?.queries[id];
+			if (original) queries[id] = original;
+		}
+		if (days && own) queries[one] = { ...(queries[one] ?? own), days };
 		const all = answers(
-			days && own
-				? {
-						...kept,
-						view: {
-							...kept.view,
-							def: {
-								...def,
-								queries: { ...def.queries, [one]: { ...own, days } },
-							},
-						},
-					}
-				: kept,
+			{ ...kept, view: { ...kept.view, def: { ...def, queries } } },
 			days || undefined,
 		);
 		const data: SpaceData = {

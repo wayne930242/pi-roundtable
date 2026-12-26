@@ -1,8 +1,8 @@
 import { Children, useCallback, useRef, useState } from "react";
 import { Icon } from "../../../components/icons.tsx";
+import { Notices } from "../../../components/notices.tsx";
 import { Sheet } from "../../../components/sheet.tsx";
 import { panelId, Tabs, tabId } from "../../../components/tabs.tsx";
-import { Toaster } from "../../../components/toaster.tsx";
 import { translate as t } from "../../../lib/messages.ts";
 import { useSpace } from "../../space-context.ts";
 import type { PartView } from "../registry.tsx";
@@ -108,7 +108,7 @@ export function DialogPart({ label, title, children }: PartView<"Dialog">) {
 					{children}
 				</div>
 				{/* The page behind it cannot be pressed: a notice of what he does here, and its way back, stand here. */}
-				<Toaster />
+				<Notices />
 			</Sheet>
 		</>
 	);

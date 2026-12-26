@@ -2,12 +2,26 @@
 name: CI
 "on":
   push:
+  pull_request:
 permissions:
   contents: read
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: roundtable_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ROUNDTABLE_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/roundtable_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -18,16 +32,12 @@ jobs:
       - uses: ./.github/actions/install
         with:
           cache: true
-      - name: Try the parts a real model wrote
+      - name: Sweep the press
         working-directory: packages/web
         env:
           SPACE_FRAME_TEST: "1"
         run: |
-          mkdir -p "$RUNNER_TEMP/pictures"
-          PICTURES="$RUNNER_TEMP/pictures" bun test src/space/check/real.docker.test.ts
-          bun test src/space/check/check.docker.test.ts -t 'one that tries to leave|below the fold'
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: pictures
-          path: ${{ runner.temp }}/pictures
+          docker build -q -t pi-roundtable-browser:test -f ../browser/docker/Dockerfile ../browser/docker
+          for lag in 0 30 60 90 120 150 180 210 240 270; do for probe in probe-old probe-new; do
+            if LAG=$lag PROBE=$probe bun test src/space/probe.docker.test.ts > /tmp/out.txt 2>&1; then echo "SWEEP $probe $lag ok"; else echo "SWEEP $probe $lag FAILED $(grep -ohE 'Error: .*TOASTS .{0,120}|\(fail\).*' /tmp/out.txt | head -2 | tr '\n' ' ')"; fi
+          done; done

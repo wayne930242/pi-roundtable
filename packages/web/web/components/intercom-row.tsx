@@ -1,6 +1,9 @@
 import { memo } from "react";
 import type { RoomIntercom, RoomMessage } from "../../src/api-types.ts";
+import { isJob, jobRequest } from "../lib/helper-cards.ts";
 import { translate as t } from "../lib/messages.ts";
+import "../lib/space-icons.ts";
+import { Icon } from "./icons.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
 
 /** The most characters of a card's summary line. */
@@ -40,6 +43,7 @@ export const IntercomRow = memo(function IntercomRow(props: {
 	enter: boolean;
 }) {
 	const { message } = props;
+	if (isJob(message.intercom)) return <Job {...props} />;
 	const summary = intercomSummary(message.text);
 	const line = (
 		<>
@@ -69,3 +73,68 @@ export const IntercomRow = memo(function IntercomRow(props: {
 		</li>
 	);
 });
+
+function jobEnding(outcome: RoomIntercom["outcome"]) {
+	switch (outcome) {
+		case "stopped":
+			return t("Stopped.");
+		case "waiting":
+			return t("Waiting for review");
+		case "question":
+			return t("Has a question for you");
+	}
+}
+
+function Job({
+	message,
+	enter,
+}: {
+	message: RoomMessage & { intercom: RoomIntercom };
+	enter: boolean;
+}) {
+	const card = message.intercom;
+	const text = jobRequest(card, message.text).trim();
+	const working = card.kind === "sent";
+	const failed = card.kind === "failed";
+	const ending = jobEnding(card.outcome);
+	const heading = (
+		<>
+			<span className="job-tool">
+				<Icon name="tool" size={18} />
+			</span>
+			<strong>{card.peer.displayName}</strong>
+			<span className="job-state" role="status">
+				{ending ?? (
+					<>
+						{working ? (
+							<i aria-hidden="true" />
+						) : (
+							<Icon name={failed ? "warning" : "check"} size={16} />
+						)}
+						{working ? t("At work") : failed ? t("Not done") : t("Done!")}
+					</>
+				)}
+			</span>
+			{text ? (
+				<span className="intercom-summary">{intercomSummary(text)}</span>
+			) : null}
+		</>
+	);
+	return (
+		<li
+			className="line intercom"
+			data-mid={message.id}
+			data-intercom={ending ? card.outcome : card.kind}
+			data-enter={enter || undefined}
+		>
+			{text ? (
+				<details className="job-card">
+					<summary>{heading}</summary>
+					<div className="intercom-body">{text}</div>
+				</details>
+			) : (
+				<div className="job-card">{heading}</div>
+			)}
+		</li>
+	);
+}

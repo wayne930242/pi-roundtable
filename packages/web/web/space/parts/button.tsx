@@ -10,7 +10,7 @@ import { coordinatorRoom, elementOf } from "../press.ts";
 import { useSpace } from "../space-context.ts";
 import { Dots, PressNote } from "./press-note.tsx";
 import type { PartView } from "./registry.tsx";
-import { CopyLine } from "./source-copy.tsx";
+import { CopyLine, partial } from "./source-copy.tsx";
 
 export function ButtonPart(part: PartView<"Button">) {
 	const { el, about, label, press } = part;
@@ -29,7 +29,8 @@ export function ButtonPart(part: PartView<"Button">) {
 	return (
 		<>
 			<About icon="rooms" text={about} busy={busy} />
-			{refresh !== undefined && !busy && space.sources[refresh]?.failed ? (
+			{refresh !== undefined &&
+			((!busy && space.sources[refresh]?.failed) || partial(space, refresh)) ? (
 				<CopyLine source={refresh} />
 			) : null}
 			<PressNote el={el} />

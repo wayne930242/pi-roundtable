@@ -37,6 +37,7 @@ import {
 	AGENTS,
 	BACKGROUND_TURNS,
 	CHANNEL_CONTEXT,
+	CONVERSATIONS,
 	IDENTITY,
 	MODES,
 	PROMPTS,
@@ -45,6 +46,7 @@ import {
 	SKILLS,
 } from "../plugin-api/services.ts";
 import { agentPromptExtension } from "../runtime/extensions/agent-prompt.ts";
+import { soleOwner } from "../runtime/sole-owner.ts";
 import { approvalSeat } from "./approval-seat.ts";
 import { archiveSources } from "./archive-sources.ts";
 import { agentOnly } from "./session-tool.ts";
@@ -294,6 +296,15 @@ export function agentServerPlugin(
 								options.coordinator ?? context.sessions().seeds[0]?.name,
 						}),
 				seeds: () => context.sessions().seeds,
+				helperKinds: () => context.sessions().helperKinds ?? [],
+				privateReader: async (scope, place) => {
+					if (scope.session !== place || !surfaces.of(place)) return;
+					const record = await context.services.find(CONVERSATIONS)?.get(place);
+					if (record?.visibility === "private") return record.principalId;
+					// Agent sessions are shared even on a surface whose only readers are owners.
+					if (ownersOnlyConversation(store, places, surfaces, scope))
+						return soleOwner(context.services.find(IDENTITY), logger);
+				},
 				promptSections: () => context.sessions().prompt,
 				agentTools: context.env.agentTools,
 				...(context.env.runner

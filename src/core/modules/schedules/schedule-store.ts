@@ -16,6 +16,8 @@ import {
 import type { SchedulePlan } from "./schedule-tools.ts";
 
 export interface Schedule {
+	/** Whether the prompt came from a handed-off room turn. */
+	helperHandoff?: true;
 	/** While paused, nextRun is the stored time, not a pending firing. */
 	paused?: boolean;
 	/** What the pause was made for, as whoever made it named that; absent for one made by hand. */
@@ -49,6 +51,7 @@ export interface Schedule {
 }
 
 export interface NewSchedule {
+	helperHandoff?: true;
 	channel: ChannelKey;
 	target: string;
 	title: string;
@@ -68,7 +71,20 @@ export interface NewSchedule {
 	timeLimitMinutes?: number;
 }
 
+/** The heading and the precheck's findings reach the next turn beside its prompt. */
+export function changesTurnText(change: ScheduleChange) {
+	return [
+		change.title,
+		change.prompt,
+		change.precheck,
+		change.precheckScript,
+		change.precheckTools,
+	].some((value) => value !== undefined);
+}
+
 export interface ScheduleChange {
+	/** Any handed-off turn text sets this; only an owner's replacement prompt clears it. */
+	helperHandoff?: true;
 	paused?: boolean;
 	/**
 	 * With `paused: true`: what it is paused for, a name of the caller's own, kept with the pause this
@@ -91,6 +107,7 @@ export interface ScheduleChange {
 }
 
 interface Row {
+	helper_handoff: boolean;
 	paused: boolean;
 	paused_for: string | null;
 	definition_id: string;
@@ -129,6 +146,7 @@ function toSchedule(row: Row): Schedule {
 			target: row.mode,
 			title: row.title,
 			prompt: row.prompt,
+			...(row.helper_handoff && { helperHandoff: true }),
 			recurrence: recurrenceOf(row),
 			nextRun: row.next_run,
 			createdById: row.created_by_id,
@@ -168,13 +186,13 @@ async function insert(sql: SQL, schedule: NewSchedule): Promise<Schedule> {
 	const rows: Row[] = await sql`
 		INSERT INTO schedules (channel_key, mode, title, prompt, recurrence, next_run,
 			created_by_id, created_by_name, created_tier, precheck, precheck_script, precheck_tools,
-			time_limit_minutes)
+			time_limit_minutes, helper_handoff)
 		VALUES (${schedule.channel}, ${schedule.target}, ${schedule.title}, ${schedule.prompt},
 			${JSON.stringify(schedule.recurrence)}, ${schedule.nextRun},
 			${schedule.createdById}, ${schedule.createdByName}, ${schedule.createdTier},
 			${schedule.precheck ?? null}, ${schedule.precheckScript ?? null},
 			${schedule.precheckScript ? JSON.stringify(schedule.precheckTools) : null},
-			${schedule.timeLimitMinutes ?? null})
+			${schedule.timeLimitMinutes ?? null}, ${!!schedule.helperHandoff})
 		RETURNING *`;
 	const [row] = rows;
 	if (!row) throw new Error("the schedule insert returned no row");
@@ -389,6 +407,7 @@ export class PgScheduleStore implements ScheduleStore {
 				paused_for = CASE WHEN ${keeps}::boolean THEN paused_for ELSE ${named}::text END,
 				title = ${change.title ?? current.title},
 				prompt = ${change.prompt ?? current.prompt},
+				helper_handoff = ${!!change.helperHandoff || (change.prompt === undefined && !!current.helperHandoff)},
 				recurrence = ${JSON.stringify(change.recurrence ?? current.recurrence)},
 				next_run = COALESCE(${next ?? null},next_run),
 				precheck = ${precheck},

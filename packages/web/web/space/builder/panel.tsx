@@ -15,8 +15,10 @@ import { useMedia } from "../../lib/media.ts";
 import { translate as t } from "../../lib/messages.ts";
 import { reducedMotion } from "../../lib/motion.ts";
 import { onScreen, useShown } from "../../lib/pane.ts";
+import { hrefFor, navigate } from "../../lib/router.ts";
 import { useSpaces } from "../../lib/space-live.ts";
 import type { SpacesBook } from "../book.ts";
+import { LeftWords } from "../left-strip.tsx";
 import { useFollow } from "../space-context.ts";
 import { TalkBox } from "./box.tsx";
 import { glide } from "./glide.ts";
@@ -117,7 +119,17 @@ function Panel({ book, talk, wide, shown, leaving, onGone }: PanelProps) {
 		};
 	}, [leaving]);
 
+	const at = talks.open?.at;
+	const draft = at?.startsWith("new:") ? at : undefined;
 	const close = () => {
+		if (draft) {
+			book.focusDraft = draft;
+			talks.hide();
+			if (window.history.state?.rtShelf === draft && window.history.length > 1)
+				window.history.back();
+			else navigate("space", undefined, { replace: true });
+			return;
+		}
 		const held = box.current?.contains(document.activeElement);
 		if (wide) glide(() => talks.hide());
 		else talks.hide();
@@ -167,8 +179,40 @@ function Panel({ book, talk, wide, shown, leaving, onGone }: PanelProps) {
 					</button>
 				) : null}
 			</header>
-			<TalkLog book={book} talk={talk} onWords={() => field()?.focus(QUIET)} />
-			<TalkBox talk={talk} onSend={() => void talk.send()} />
+			{draft && talk.state === "gone" ? (
+				<div className="space-alone">
+					<p role="status">{t("This draft is no longer here.")}</p>
+					{talk.held ? (
+						<LeftWords text={talk.text} letGo={() => talk.clear()} />
+					) : null}
+					<a
+						href={hrefFor("space")}
+						onClick={(event) => {
+							if (
+								event.button === 0 &&
+								!event.altKey &&
+								!event.ctrlKey &&
+								!event.shiftKey &&
+								!event.metaKey
+							) {
+								event.preventDefault();
+								close();
+							}
+						}}
+					>
+						{t("Back to all Spaces")}
+					</a>
+				</div>
+			) : (
+				<>
+					<TalkLog
+						book={book}
+						talk={talk}
+						onWords={() => field()?.focus(QUIET)}
+					/>
+					<TalkBox talk={talk} onSend={() => void talk.send()} />
+				</>
+			)}
 			<p className="visually-hidden" role="status">
 				{said}
 			</p>

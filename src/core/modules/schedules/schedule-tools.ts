@@ -22,6 +22,7 @@ import {
 } from "./recurrence.ts";
 import { planKey } from "./schedule-plan.ts";
 import {
+	changesTurnText,
 	type NewSchedule,
 	PgScheduleStore,
 	type Schedule,
@@ -34,6 +35,7 @@ const LIST_PROMPT_PREVIEW = 200;
 const DAY_MS = 86_400_000;
 
 export interface ScheduleToolContext {
+	helperHandoff?: true;
 	/**
 	 * The schedules; `all` and `createWithin` are needed only where the target counts each person's
 	 * (`perPrincipal`).
@@ -339,6 +341,7 @@ export async function prepareScheduleSave(
 				target: ctx.target.name,
 				title,
 				prompt,
+				...(ctx.helperHandoff && { helperHandoff: true }),
 				recurrence,
 				nextRun: next,
 				createdById: ctx.author.principalId,
@@ -394,6 +397,9 @@ export async function prepareScheduleSave(
 	if (timeLimit !== undefined) change.timeLimitMinutes = timeLimit;
 	if (change.precheck) change.precheckScript = null;
 	if (change.precheckScript) change.precheck = null;
+	if (ctx.helperHandoff && changesTurnText(change)) change.helperHandoff = true;
+	if (change.prompt && ctx.author.tier !== "owner" && schedule.helperHandoff)
+		change.helperHandoff = true;
 	if (Object.keys(change).length === 0)
 		throw new ScheduleError(
 			"give a title, prompt, timing, precheck, precheck_script, paused, or time_limit_minutes to change",

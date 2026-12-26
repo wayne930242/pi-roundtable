@@ -1,6 +1,5 @@
 import type { SQL } from "bun";
 import { type ConsolePresentation, message } from "../../features.ts";
-import type { SpaceAccess } from "../access.ts";
 import type { Cloth } from "../api-types.ts";
 import type { Definitions } from "../definitions.ts";
 import { entryKinds } from "../parts.ts";
@@ -8,6 +7,7 @@ import { readKinds } from "../rules/kinds.ts";
 import { Reader } from "../rules/reader.ts";
 import { sharedView } from "../shared-view.ts";
 import type { Id, SpaceDef } from "../types.ts";
+import { buttonWords } from "./acts.ts";
 import { askModel, type ModelHost } from "./ask-model.ts";
 import { asLive, changesOf } from "./changes.ts";
 import { comparedWith } from "./disclosure.ts";
@@ -16,6 +16,7 @@ import { drawingState } from "./draw-samples.ts";
 import { fitting, runQueries } from "./fitness.ts";
 import { hereOf } from "./here.ts";
 import { instructionsFor } from "./instructions.ts";
+import type { OwnerWay } from "./knight-way.ts";
 import { BUILDER } from "./limits.ts";
 import { bothIn } from "./on-page.ts";
 import { PlanError, type Planned } from "./plan.ts";
@@ -40,7 +41,7 @@ export interface Base {
 }
 export async function baseOf(
 	sql: SQL,
-	access: SpaceAccess,
+	access: OwnerWay,
 	definitions: Definitions,
 	id: string | null,
 ): Promise<Base | undefined> {
@@ -70,12 +71,14 @@ export async function askedOf(
 	id: string,
 	base: Base | undefined,
 	world: World,
+	knight = false,
 ): Promise<Asked> {
 	const me = await wordsBefore(sql, talk, id);
-	const drawn = await drawnIn(sql, talk);
+	const drawn = await drawnIn(sql, talk, knight);
 	return {
 		request: me.text,
-		talk: await saidBefore(sql, talk, me.id),
+		...(knight && { asked_by: "knight" as const }),
+		talk: await saidBefore(sql, talk, me.id, knight),
 		...(base && { space: base }),
 		...(drawn && { drawn }),
 		world,
@@ -186,7 +189,7 @@ function planned(
 		...named
 	}: Plan & Pick<ReturnType<typeof changesOf>, "also">,
 	def: SpaceDef,
-	{ world }: Asked,
+	{ world, asked_by }: Asked,
 	base: Base | undefined,
 	{ presentation }: Thinking,
 ): Planned {
@@ -207,6 +210,25 @@ function planned(
 	const page = sharedView(def).def.pages.find(({ id }) => id === show);
 	const disclosure =
 		base && comparedWith(base.def, world, say, presentation?.locale)(def);
+	const compared = {
+		def,
+		name,
+		cloth,
+		show,
+		...(base && { base }),
+		state,
+		world,
+		say,
+	};
+	const here = hereOf(compared);
+	const buttons: string[] = [];
+	if (asked_by === "knight") {
+		for (const { words, changed } of buttonWords(compared)) {
+			// He reviews every affected button. The knight need not hear an unchanged message.
+			if (!here.includes(words)) here.push(words);
+			if (changed) buttons.push(words);
+		}
+	}
 	return {
 		...(disclosure && { disclosure }),
 		will,
@@ -222,19 +244,8 @@ function planned(
 		mark: crypto.randomUUID(),
 		drops,
 		...(Object.keys(custom).length && { custom }),
-		also: {
-			...also,
-			here: hereOf({
-				def,
-				name,
-				cloth,
-				show,
-				...(base && { base }),
-				state,
-				world,
-				say,
-			}),
-		},
+		...(buttons.length && { buttons }),
+		also: { ...also, here },
 		entry: !!page && entryKinds(page).length > 0,
 		from: base?.from ?? null,
 	};

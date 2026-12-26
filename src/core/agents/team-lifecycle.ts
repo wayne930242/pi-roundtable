@@ -43,12 +43,11 @@ export class TeamLifecycle {
 	}
 
 	/** Ends the background avatar refresh: nothing is rendered, written or logged after it. */
-	stop(): void {
+	stop() {
 		this.#stopped.abort();
 		this.helpers.stop();
+		return this.#ctx.turns.jobs.close();
 	}
-
-	// ── Startup ────────────────────────────────────────────────────────────
 
 	/**
 	 * Inserts the seed agents, gives every active agent a place on each stored provider that makes
@@ -276,8 +275,6 @@ export class TeamLifecycle {
 		await store.catchUp(group, places.logName(group, channel));
 	}
 
-	// ── Archive ────────────────────────────────────────────────────────────
-
 	/** A place deleted on its surface archives the agent or group that owned it. */
 	async placeRemoved(key: ChannelKey): Promise<void> {
 		const { places } = this.#ctx.options;
@@ -462,6 +459,8 @@ export class TeamLifecycle {
 		for (const helper of store.helpersOf(agent.name, "active"))
 			await this.helpers.archiveOne(helper);
 		const left = await store.archiveAgent(agent.name);
+		this.#ctx.turns.taskHelpers.stopJobs(agent.name);
+		await this.#ctx.turns.jobs.end(agent.name);
 		// Each of the agent's places is a conversation of its own.
 		for (const key of places.keysOf(agent.name)) {
 			for (const schedule of await schedules.forChannel(key))

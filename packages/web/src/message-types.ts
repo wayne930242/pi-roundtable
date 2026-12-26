@@ -4,6 +4,9 @@
 export interface RoomIntercom {
 	/** `sent`: the author's request; `answered`: the answer that came back; `failed`: none came. */
 	kind: "sent" | "answered" | "failed";
+	/** The text is a fallback for surfaces without a state indicator. */
+	stateOnly?: true;
+	outcome?: "stopped" | "waiting" | "question";
 	/** The agent the request went to, which also gives the answer. */
 	peer: { name: string; displayName: string };
 }

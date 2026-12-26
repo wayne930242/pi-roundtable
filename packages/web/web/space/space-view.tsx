@@ -20,6 +20,7 @@ import type { OpenSpace } from "./open-space.ts";
 import { OwnerMenu } from "./owner-menu.tsx";
 import { PageBody } from "./page-body.tsx";
 import { AsSeen } from "./shared.tsx";
+import { SpaceShelf } from "./shelf.tsx";
 import { OpenSpaceContext, useFollow } from "./space-context.ts";
 import { installSpaceStyle } from "./style.ts";
 
@@ -27,6 +28,7 @@ import { installSpaceStyle } from "./style.ts";
 export function SpaceView({ id }: { id: string }) {
 	installSpaceStyle();
 	const book = useSpaces();
+	if (id.startsWith("new:")) return <SpaceShelf key={id} draft={id} />;
 	return (
 		<WithHelper key={id} at={id}>
 			<div className="space-room">
@@ -39,6 +41,13 @@ export function SpaceView({ id }: { id: string }) {
 /** His Space, or for a while what someone he shares it with sees. */
 function Room({ book, space }: { book: SpacesBook; space: OpenSpace }) {
 	const [person, setPerson] = useState<string>();
+	// The preview replaces Opened, but not this visit to the owner's Space.
+	useInView(() => {
+		const card = book.cards?.find((one) => one.id === space.id);
+		if (!person && card?.waiting && !card.by && !card.archivedAt)
+			book.talks.show(space.id);
+		return undefined;
+	}, `${space.id} ${!!book.cards}`);
 	if (person === undefined)
 		return <Opened book={book} space={space} onLook={setPerson} />;
 	return (

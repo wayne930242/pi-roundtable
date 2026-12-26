@@ -126,6 +126,49 @@
 	flex: none;
 }
 
+.space-see + .space-see {
+	min-height: 24px;
+	padding: 4px 0 0;
+	overflow-wrap: anywhere;
+}
+
+.space-see.space-wait {
+	color: var(--accent);
+	font-weight: 600;
+}
+
+.space-topic {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.space-paper .space-cloth {
+	background: #e5d9bb;
+	color: #25221b;
+}
+
+.space-paper .space-cloth > span {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 18px 16px 0;
+	font-size: 0.8125rem;
+	font-weight: 600;
+}
+
+.space-paper .space-cloth b {
+	margin-inline: 16px;
+	overflow-wrap: anywhere;
+}
+
+.space-paper .space-cloth > span + b {
+	font-size: 1.0625rem;
+	line-height: 1.6;
+	-webkit-line-clamp: 4;
+	line-clamp: 4;
+}
+
 .space-archived {
 	display: flex;
 	align-items: center;

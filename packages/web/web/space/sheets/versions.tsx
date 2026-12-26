@@ -23,7 +23,11 @@ export function VersionsSheet({
 		book,
 		`spaces/${space.id}/versions`,
 		open,
-		JSON.stringify([space.view?.version, space.view?.people]),
+		JSON.stringify([
+			space.view?.version,
+			space.view?.people,
+			book.talks.stamps.get(space.id),
+		]),
 	);
 	return (
 		<Sheet open={open} title={t("How it looked before")} onClose={onClose}>
@@ -40,6 +44,13 @@ export function VersionsSheet({
 								<span>
 									{say}
 									<small>{when}</small>
+									{one.from ? (
+										<small>
+											{t("{knight} asked the Helper to make this", {
+												knight: one.from.name,
+											})}
+										</small>
+									) : null}
 									{one.disclosure?.map((text) => (
 										<small key={text}>{text}</small>
 									))}
@@ -63,6 +74,7 @@ export function VersionsSheet({
 												n,
 												answer.version,
 												wentBack(one),
+												one.mark,
 											);
 										}}
 									>

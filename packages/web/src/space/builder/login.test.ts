@@ -20,6 +20,12 @@ const hostOf = (id: string, tier: string) =>
 		},
 	}) as unknown as OwnerAppOptions;
 
+test("a missing login cannot reopen a row even with a permissive verifier", async () => {
+	await expect(
+		reopened(hostOf("me", "owner"), { team: "team", owner: "me" }),
+	).rejects.toThrow(HttpError);
+});
+
 test("a login that a row kept opens the Spaces of its own owner, as long as he is one", async () => {
 	const login = { actor: { provider: "test", subject: "someone" } } as never;
 	const open = (id: string, tier: string, team = "team") =>

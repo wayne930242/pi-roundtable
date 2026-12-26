@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { CATALOG } from "pi-roundtable/characters";
 import { message } from "../features.ts";
+import { BUILDER_ABOUT } from "../space/helper-kind.ts";
 import { clientMessages, serverMessages } from "../testing/source-messages.ts";
 import { builtInMessages, isTraditionalChineseTaiwan } from "./index.ts";
 import { ZH_TW } from "./zh-tw.ts";
@@ -56,7 +57,7 @@ describe("the built-in zh-TW catalog", () => {
 	});
 
 	test("covers every string the browser app translates", () => {
-		expect(missing(client.client.keys())).toEqual([]);
+		expect(missing([...client.client.keys(), BUILDER_ABOUT])).toEqual([]);
 	});
 
 	test("covers the fixed wording of the server's refusals and login page", () => {
@@ -98,6 +99,7 @@ describe("the built-in zh-TW catalog", () => {
 				"web/pages/onboarding.tsx: t(step.waiver.label)",
 				"web/pages/onboarding.tsx: t(step.waiver.label)",
 				"web/components/overview-cards.tsx: t(labels[p.container])",
+				"web/pages/presets.tsx: t(about)",
 				"web/pages/profile.tsx: t(TIER_LABELS[profile.tier])",
 				"web/pages/profile.tsx: t(source.label)",
 				"web/pages/schedules.tsx: t(WEEKDAYS[String(day)] ?? String(day))",
@@ -116,6 +118,7 @@ describe("the built-in zh-TW catalog", () => {
 			...client.client.keys(),
 			...server.keys(),
 			"Sign-in account",
+			BUILDER_ABOUT,
 		]);
 		const extra = Object.keys(ZH_TW).filter(
 			(key) => !used.has(key) && !characterKeys().includes(key),

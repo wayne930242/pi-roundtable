@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	AGENTS,
+	type HttpRoute,
 	IDENTITY,
 	type RoundtablePlugin,
 	TASK_LEDGER,
@@ -44,6 +45,9 @@ export const OTHER = "space-other";
 
 interface Options {
 	spaces?: SpaceOptions | null;
+	helpers?: false;
+	locale?: string;
+	routing?: "path" | "hash";
 	legacyNavigation?: boolean;
 	pocket?: boolean;
 	openCoordinator?: boolean;
@@ -65,6 +69,9 @@ interface Options {
 /** A real host of two owners and three members, each with a login of their own. */
 export async function spaceHost({
 	spaces = { sources: [watch] },
+	helpers,
+	locale,
+	routing,
 	legacyNavigation = false,
 	pocket = false,
 	openCoordinator = true,
@@ -85,7 +92,16 @@ export async function spaceHost({
 		mkdirSync(join(assetDir, "check"), { recursive: true });
 		writeFileSync(join(assetDir, "check", "run.mjs"), "");
 		writeFileSync(join(assetDir, "index.html"), "<html>app</html>");
+		if (spaces?.guests) {
+			const guest = join(dataDir, "dist-guest");
+			mkdirSync(join(guest, "assets"), { recursive: true });
+			writeFileSync(join(guest, "index.html"), "<html>shared spaces</html>");
+			writeFileSync(join(guest, "theme-init.js"), "'theme';");
+			writeFileSync(join(guest, "assets", "entry.js"), "'guest page';");
+		}
 	}
+	// testHost has one real listener. Capture the separate guest handler in memory.
+	let guestRoute: HttpRoute | undefined;
 	const state = { gated: false, refused: false };
 	const turns: TurnRequest[] = [];
 	const web = webConsole({
@@ -98,6 +114,8 @@ export async function spaceHost({
 			member: ["profile"],
 		},
 		appearance: { openCoordinator, legacyNavigation, pocket },
+		...(locale && { presentation: { locale } }),
+		...(routing && { routing }),
 		...(spaces && { spaces }),
 		...(oidc
 			? { auth: oidc.auth }
@@ -134,6 +152,7 @@ export async function spaceHost({
 		config: {
 			dataDir,
 			team: { id: team },
+			...(helpers === false && { helpers }),
 			http: { publicUrl: ORIGIN, socketPath: socket },
 			access: {
 				owners: ["owner", "other"].map((name) => ({
@@ -158,8 +177,30 @@ export async function spaceHost({
 			...(ledger ? [taskLedger()] : []),
 			{
 				...web,
-				setup: (context) =>
-					web.setup(Object.create(context, { logger: { value: log.logger } })),
+				async setup(context) {
+					const guest = spaces?.guests;
+					const built = await web.setup(
+						Object.create(context, {
+							logger: { value: log.logger },
+							...(guest && {
+								listener: {
+									value: (id: string) =>
+										id === guest.listener
+											? { socketPath: join(dataDir, "guests.sock") }
+											: context.listener(id),
+								},
+							}),
+						}),
+					);
+					if (!guest || !built.http) return built;
+					guestRoute = built.http.find(
+						(route) => route.listener === guest.listener,
+					);
+					return {
+						...built,
+						http: built.http.filter((route) => route !== guestRoute),
+					};
+				},
 			},
 			{
 				name: "space-probe",
@@ -221,7 +262,9 @@ export async function spaceHost({
 		return JSON.parse(text) as T;
 	}
 	return {
+		testHost: host,
 		team,
+		guestRoute,
 		state,
 		log: log.lines,
 		services,

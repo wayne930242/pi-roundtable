@@ -87,6 +87,7 @@ export interface ManagedCall {
 	conversation: TurnConversation;
 	origin?: string;
 	provenance?: "handoff";
+	helperHandoff?: true;
 	selection: TurnSelection;
 	tool: string;
 	input: Readonly<Record<string, unknown>>;

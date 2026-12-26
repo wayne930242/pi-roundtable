@@ -109,6 +109,8 @@ export interface SessionContext {
 	speaker(): Speaker | undefined;
 	/** A running handoff and work it starts must not use the receiving room's yolo mode. */
 	provenance?(): "handoff" | undefined;
+	/** Whether work started now inherits a room handoff for helper admission. */
+	helperHandoff?(): true | undefined;
 	/** The running turn as a whole, as `TurnRequest.handle` gives it; undefined between turns and for a turn without one. */
 	handle?(): TurnHandle | undefined;
 	/** Direct speech here, not TurnRequest.byMessage's late approval eligibility. False between turns. */
@@ -157,6 +159,18 @@ export interface SessionToolSnapshot {
 	awaitTools?: readonly string[];
 	/** Tools startup refuses to run without. */
 	requiredTools?: readonly string[];
+}
+
+/** Ledger handoffs are task starts, not room inbox deliveries. Read before asynchronous work. */
+export function roomHandoff(session: SessionContext): true | undefined {
+	return (
+		session.helperHandoff?.() ??
+		(session.agent &&
+		!session.agent.task &&
+		session.provenance?.() === "handoff"
+			? true
+			: undefined)
+	);
 }
 
 /** A named Pi extension a plugin adds to every conversation session, at its phase's position. */

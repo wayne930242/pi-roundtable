@@ -84,7 +84,7 @@ aside.space-helper .space-helper-head {
 	display: grid;
 	flex: none;
 	place-items: center;
-	border-radius: 9px;
+	border-radius: 26%;
 	background: var(--accent);
 	color: var(--on-accent);
 }
@@ -134,6 +134,21 @@ button:not(.icon-button) {
 	border-radius: 18px 18px 5px 18px;
 	background: var(--accent-soft);
 	white-space: pre-wrap;
+}
+
+.space-turns li[data-kind="knight"] {
+	align-self: flex-start;
+	max-width: 86%;
+}
+
+.space-turns [data-kind="knight"] .space-me {
+	border-radius: 5px 18px 18px;
+	background: var(--surface);
+}
+
+.space-reason {
+	flex-basis: 100%;
+	font-weight: var(--weight-medium);
 }
 
 .space-turns .space-by {
@@ -479,6 +494,13 @@ button.space-new:hover:not(:disabled) {
 	box-shadow: inset 0 0 0 1.5px var(--border-strong);
 	color: var(--muted);
 	font-weight: 400;
+}
+
+a.space-new .space-cloth {
+	padding: 12px;
+	text-align: center;
+	overflow-wrap: anywhere;
+	color: var(--text);
 }
 
 /* The cover's own rule lays its drawing along the lower edge; this is a sign in the middle. */

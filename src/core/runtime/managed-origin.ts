@@ -254,6 +254,7 @@ export class Stage {
 			...(agent ? { agent } : {}),
 			...(origin ? { origin } : {}),
 			...(provenance ? { provenance } : {}),
+			...(request.helperHandoff && { helperHandoff: true as const }),
 		});
 		const original = port.installations.original;
 		const end = original.begin(source.tools);

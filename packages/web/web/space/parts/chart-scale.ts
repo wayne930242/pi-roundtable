@@ -50,14 +50,21 @@ export function scaleOf(
 	}: Pick<PartProps["Chart"], "form" | "goal" | "limit">,
 	{ rows }: Pick<QueryAnswer, "rows">,
 	kind: Kind | undefined,
+	daily = false,
 ): Scale | undefined {
 	const drawn = rows
 		.flatMap((row) => {
 			const values = numbersOf(form, row, kind);
-			return values ? [{ row, values }] : [];
+			return values || daily ? [{ row, values: values ?? [] }] : [];
 		})
 		// The oldest stands first, whichever way the query tells them.
 		.sort((a, b) => (a.row.at < b.row.at ? -1 : a.row.at > b.row.at ? 1 : 0));
+	if (daily) {
+		// The chart starts with the first value. Keep later gaps at their dates.
+		const first = drawn.findIndex(({ values }) => values.length);
+		if (first < 0) return undefined;
+		drawn.splice(0, first);
+	}
 	if (!drawn.length) return undefined;
 	const all = [
 		...drawn.flatMap(({ values }) => values),
@@ -79,7 +86,8 @@ export function scaleOf(
 			values,
 			x: (index + 0.5) / drawn.length,
 			over: values.map((value, at) => value > (limit[at] ?? Infinity)),
-			...(goal !== undefined && { reached: (values[0] ?? 0) >= goal }),
+			...(goal !== undefined &&
+				values[0] !== undefined && { reached: values[0] >= goal }),
 		})),
 	};
 }

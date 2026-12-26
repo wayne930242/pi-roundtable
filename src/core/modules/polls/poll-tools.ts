@@ -40,6 +40,7 @@ export function pollTools(
 	service: PollService,
 	channel: () => ChannelKey,
 	speaker: () => Speaker | undefined,
+	helperHandoff?: () => true | undefined,
 ): TextToolDef[] {
 	const { rules } = service;
 	const longestDays = Math.floor(rules.maxDurationMs / 86_400_000);
@@ -71,12 +72,17 @@ export function pollTools(
 				if (!answers) throw new PollError("answers is a list of texts.");
 				if (minutes === undefined)
 					throw new PollError("closes_in_minutes is a whole number.");
-				const poll = await service.create(channel(), speakerOf(speaker), {
-					question,
-					answers,
-					multi: input.multi === true,
-					closesInMinutes: minutes,
-				});
+				const poll = await service.create(
+					channel(),
+					speakerOf(speaker),
+					{
+						question,
+						answers,
+						multi: input.multi === true,
+						closesInMinutes: minutes,
+					},
+					helperHandoff?.(),
+				);
 				return `Poll #${poll.id} is open until ${zonedStamp(poll.closesAt)} (${timeZone()}). Its results come back to you in a new turn when it ends; do not wait for them in this turn.`;
 			},
 		},
@@ -113,6 +119,10 @@ export function pollsExtension(
 	service: PollService,
 	channel: () => ChannelKey,
 	speaker: () => Speaker | undefined,
+	helperHandoff?: () => true | undefined,
 ): ExtensionFactory {
-	return textToolsExtension(pollTools(service, channel, speaker), PollError);
+	return textToolsExtension(
+		pollTools(service, channel, speaker, helperHandoff),
+		PollError,
+	);
 }

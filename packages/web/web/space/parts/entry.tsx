@@ -1,4 +1,9 @@
-import type { FormEvent } from "react";
+import {
+	createContext,
+	type FormEvent,
+	type ReactNode,
+	useContext,
+} from "react";
 import { recordText } from "../../../src/space/answers.ts";
 import { Segmented } from "../../components/segmented.tsx";
 import { composingKey } from "../../lib/ime.ts";
@@ -25,7 +30,9 @@ export async function record(
 	space.added(saved, kind === undefined);
 }
 
+export const EntrySignIn = createContext<ReactNode>(null);
 export function EntryPart({ el, title, kinds }: PartView<"Entry">) {
+	const signIn = useContext(EntrySignIn);
 	const space = useSpace();
 	const words = useFollow(space.words(el));
 	const offered = kinds.flatMap((id) => space.kind(id) ?? []);
@@ -39,6 +46,7 @@ export function EntryPart({ el, title, kinds }: PartView<"Entry">) {
 	const doubt = words.doubt !== undefined && !words.sending;
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
+		if (signIn) return;
 		if (space.preview) {
 			const note = t("This is a preview. Nothing is recorded.");
 			const read = kind && readTyped(kind, words.typed(kind.id));
@@ -88,31 +96,32 @@ export function EntryPart({ el, title, kinds }: PartView<"Entry">) {
 							{words.said}
 						</p>
 					) : null}
-					{doubt ? (
-						<Doubt
-							busy={words.busy}
-							signedOut={words.signedOut}
-							again={() => void record(space, words)}
-							letGo={() => words.letGo()}
-						/>
-					) : (
-						<div className="space-go">
-							{space.view?.by ? (
-								<p className="space-small">
-									{t("Once it is recorded, only {name} can change it.", {
-										name: space.view.by,
-									})}
-								</p>
-							) : null}
-							<button
-								type="submit"
-								disabled={words.busy || archived}
-								aria-busy={words.busy || undefined}
-							>
-								{t("Save it")}
-							</button>
-						</div>
-					)}
+					{signIn ??
+						(doubt ? (
+							<Doubt
+								busy={words.busy}
+								signedOut={words.signedOut}
+								again={() => void record(space, words)}
+								letGo={() => words.letGo()}
+							/>
+						) : (
+							<div className="space-go">
+								{space.view?.by ? (
+									<p className="space-small">
+										{t("Once it is recorded, only {name} can change it.", {
+											name: space.view.by,
+										})}
+									</p>
+								) : null}
+								<button
+									type="submit"
+									disabled={words.busy || archived}
+									aria-busy={words.busy || undefined}
+								>
+									{t("Save it")}
+								</button>
+							</div>
+						))}
 				</form>
 			) : (
 				<p className="space-small">{t("Nothing can be recorded here now.")}</p>

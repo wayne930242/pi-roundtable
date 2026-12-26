@@ -1,8 +1,12 @@
+import { ZH_TW_GUEST_PAGE } from "./zh-tw-guest-page.ts";
 import { ZH_TW_HELPER } from "./zh-tw-helper.ts";
+import { ZH_TW_INVITATIONS } from "./zh-tw-invitations.ts";
 
 /** The built-in zh-TW wording of the Spaces: part of `ZH_TW`. */
 export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	...ZH_TW_HELPER,
+	...ZH_TW_GUEST_PAGE,
+	...ZH_TW_INVITATIONS,
 	Space: "空間",
 	Spaces: "空間",
 	"Your Spaces could not be read.": "讀不到你的空間。",
@@ -39,6 +43,7 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"Sees it, and can add an entry": "看得到，也能記一筆",
 	"Can't see it now: the account is disabled": "現在看不到，帳號停用中",
 	"Can't see it now: unable to sign in": "現在看不到，無法登入",
+	Someone: "某位使用者",
 	"Someone else": "再加一個人",
 	"{name} sees every page and can add an entry, but cannot ask a knight, or change a schedule or this Space. Pages you add later are seen too.":
 		"{name}看得到每一頁，也可以記一筆。不能請騎士或改排程，也不能改這個空間。以後新加的頁面也看得到。",
@@ -66,7 +71,10 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"This part does not open.": "這一塊打不開。",
 	"The newest numbers could not be read.": "讀不到最新的數字。",
 	"{name}: as of {when}": "{name}資料更新到 {when}",
+	" · older days are still coming": "，還在補較早的數字",
+	" · some older days are unavailable": "，有些較早的數字暫時拿不到",
 	"Nothing from {name} yet": "還沒有{name}的資料",
+	"No numbers yet": "還沒有資料",
 	"Fetch again": "更新",
 	"How many days": "看多久",
 	"{count} day": "{count} 天",
@@ -124,6 +132,7 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"“{form}” reads: {queries}": "「{form}」會讀{queries}",
 	"“{form}” now reads: {queries}": "「{form}」改讀{queries}",
 	"{names} will also see: {what}": "{names}也會看到：{what}",
+	"{name} ({address})": "{name}（{address}）",
 	"Schedule: {title}": "排程：{title}",
 	"If you undo this: {what}": "如果復原：{what}",
 	"{before} (now {name})": "{before}（改名為{name}）",
@@ -133,10 +142,18 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	minimum: "最小值",
 	maximum: "最大值",
 	"latest record": "最新一筆",
+	"daily sum": "每天的總和",
+	"today only": "只看今天",
+	"daily average": "每天的平均值",
+	"daily count": "每天的筆數",
+	"daily minimum": "每天的最小值",
+	"daily maximum": "每天的最大值",
+	"last value each day": "每天最後一筆的數字",
 	"{record} ({fields})": "{record}（{fields}）",
 	"{now} instead of {before}": "{now}，不再讀{before}",
 	"more records": "更多紀錄",
 	"up to {count} days back": "往前看 {count} 天",
+	"up to {count} records": "最多 {count} 筆",
 	"all dates": "不限日期",
 	"filtered by {fields}": "依{fields}篩選",
 	"previous filter: {fields}": "原本依{fields}篩選",
@@ -182,8 +199,8 @@ export const ZH_TW_SPACE: Readonly<Record<string, string>> = {
 	"It has not run yet.": "還沒跑過。",
 	"Run now": "現在跑一次",
 	// Presses
-	"Asked for in the Space “{name}” ({id}), on its page “{page}”.":
-		"從空間「{name}」（{id}）的「{page}」頁請你做的。",
+	"Asked for in the Space {name} ({id}), on its page {page}.":
+		"從空間 {name}（{id}）的 {page} 頁請你做的。",
 	"Read its numbers with space_read. Its queries: {queries}.":
 		"用 space_read 讀它的數字。查詢：{queries}。",
 	"At work on it": "正在看",

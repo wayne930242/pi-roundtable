@@ -162,6 +162,7 @@ export async function describeSave(
 		turn.speaker,
 		schedules.conversations,
 	);
+	if (turn.helperHandoff) ctx.helperHandoff = true;
 	if (!(ctx.store instanceof PgScheduleStore)) changed();
 	const plan = await prepareScheduleSave(ctx, tool, input);
 	const schedule = plan.schedule;

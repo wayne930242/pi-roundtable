@@ -27,6 +27,7 @@ import {
 	defineTool,
 	type ToolContribution,
 } from "../core/plugin-api/define.ts";
+import type { HelperKind } from "../core/plugin-api/helper-kind.ts";
 import type {
 	MemoryStore,
 	SpeakerMemory,
@@ -191,6 +192,7 @@ export async function isolationHost(
 		tools?: readonly ToolContribution[];
 		/** More raw session tools, and the tiers of the tools they register, which every turn selects. */
 		sessionTools?: readonly SessionTool[];
+		helperKinds?: readonly HelperKind[];
 		tiers?: Record<string, Tier>;
 		/** How long a stopped turn may ignore its abort before its session is disposed of. */
 		graceMs?: number;
@@ -263,6 +265,7 @@ export async function isolationHost(
 					}),
 			},
 			setup: () => ({
+				...(options.helperKinds && { helperKinds: options.helperKinds }),
 				tools: [
 					defineTool({
 						name: "deploy",
@@ -378,6 +381,7 @@ export async function isolationHost(
 				conversation?: TurnConversation;
 				kind?: string;
 				text?: string;
+				privateReport?: boolean;
 				/** The turn approves what is held for the conversation. */
 				confirmed?: boolean;
 				/** The turn takes further messages while it runs. */
@@ -389,6 +393,7 @@ export async function isolationHost(
 				channel,
 				kind: turn.kind ?? "study",
 				text: turn.text ?? "Hello.",
+				privateReport: turn.privateReport,
 				speaker,
 				selection: {
 					id: "study",

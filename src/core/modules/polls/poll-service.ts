@@ -202,6 +202,7 @@ export class PollService {
 		channel: ChannelKey,
 		speaker: Speaker,
 		request: PollRequest,
+		helperHandoff?: true,
 	): Promise<Poll> {
 		const { store } = this.#options;
 		if (this.#stopped)
@@ -223,6 +224,7 @@ export class PollService {
 			{
 				channel,
 				starter,
+				...(helperHandoff && { helperHandoff }),
 				question: asked.question,
 				answers: asked.answers,
 				multi: asked.multi,
@@ -355,6 +357,7 @@ export class PollService {
 			},
 			tier: poll.starter.tier,
 			turnId: `poll-${poll.id}`,
+			...(poll.helperHandoff && { helperHandoff: true }),
 			text: pollTurnText(poll),
 			cause: { kind: "report", name: "Poll" },
 		};

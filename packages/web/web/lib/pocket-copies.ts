@@ -20,6 +20,12 @@ export class DeviceCopies<T> {
 		this.#active = noteLogin(owner, storage);
 	}
 
+	/** Cut off delayed writes before clearing the keys, even on a full device with no login mark. */
+	close(): void {
+		this.#active = () => false;
+		this.#seen.clear();
+	}
+
 	#key(name = ""): string {
 		return keyOf(this.owner, name, this.prefix);
 	}

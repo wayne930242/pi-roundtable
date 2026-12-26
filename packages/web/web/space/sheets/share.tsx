@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { SharePerson, SharesView } from "../../../src/api-types.ts";
 import { initialsOf } from "../../components/host-picture.tsx";
 import { Icon } from "../../components/icons.tsx";
@@ -10,6 +10,8 @@ import type { OpenSpace } from "../open-space.ts";
 import { useRead } from "./read.ts";
 import { Unread } from "./unread.tsx";
 
+const invitations = () => import("./invitations.tsx");
+
 /** Who sees a Space: giving it to someone, stopping that, and how it looks to him. */
 export function ShareSheet({
 	book,
@@ -17,7 +19,9 @@ export function ShareSheet({
 	open,
 	onClose,
 	onLook,
+	loadInvitations = invitations,
 }: {
+	loadInvitations?: typeof invitations;
 	book: SpacesBook;
 	space: OpenSpace;
 	open: boolean;
@@ -30,29 +34,115 @@ export function ShareSheet({
 		`spaces/${space.id}/shares`,
 		open,
 		`${space.view?.rev}`,
+		(previous) => !!previous.guests,
 	);
+	// A rejected lazy import would reach the page's reload boundary and lose drafts.
+	const [sheet, setSheet] = useState<Awaited<
+		ReturnType<typeof invitations>
+	> | null>();
+	const [retried, setRetried] = useState(false);
+	const needed = open && !!answer?.guests && sheet === undefined;
+	useEffect(() => {
+		if (!needed) return;
+		let closed = false;
+		loadInvitations().then(
+			(loaded) => {
+				if (!closed) setSheet(loaded);
+			},
+			() => {
+				if (!closed) setSheet(null);
+			},
+		);
+		return () => {
+			closed = true;
+		};
+	}, [needed, loadInvitations]);
 	const grants = (answer?.people ?? []).filter(
-		({ sees, resting }) => sees || resting,
+		({ guest, sees, resting }) => !guest && (sees || resting),
 	);
 	const others = (answer?.people ?? []).filter(
-		({ sees, resting }) => !sees && !resting,
+		({ guest, sees, resting }) => !guest && !sees && !resting,
 	);
 	const names = answer
-		? grants.flatMap(({ name, sees }) => (sees ? [name] : []))
+		? answer.people.flatMap(({ name, sees }) => (sees ? [name] : []))
 		: (space.view?.people ?? []);
+	const principals = grants.length
+		? grants.map((person) => (
+				<li key={person.id}>
+					<Initial name={person.name} />
+					<span>
+						{person.name}
+						<small>
+							{person.resting === "disabled"
+								? t("Can't see it now: the account is disabled")
+								: person.resting === "login"
+									? t("Can't see it now: unable to sign in")
+									: t("Sees it, and can add an entry")}
+						</small>
+					</span>
+					{person.sees ? (
+						<button
+							type="button"
+							className="icon-button"
+							aria-label={t("As {name} sees it", { name: person.name })}
+							onClick={() => {
+								onClose();
+								onLook(person.name);
+							}}
+						>
+							<Icon name="eye" />
+						</button>
+					) : null}
+					<button
+						type="button"
+						className="secondary"
+						aria-label={t("Stop sharing with {name}", {
+							name: person.name,
+						})}
+						onClick={() => {
+							onClose();
+							void share(book, space.id, person, false);
+						}}
+					>
+						{t("Stop")}
+					</button>
+				</li>
+			))
+		: null;
+	const remaining = others.length ? (
+		<Others
+			title={grants.length > 0}
+			people={others}
+			onGive={(person) => {
+				onClose();
+				void share(book, space.id, person, true);
+			}}
+		/>
+	) : null;
+	const title = names.length
+		? t("You and {names} see it now", { names: listed(names) })
+		: t("Only you see it now");
+	if (answer?.guests && sheet)
+		return (
+			<sheet.Invitations
+				book={book}
+				space={space}
+				open={open}
+				onClose={onClose}
+				onLook={onLook}
+				answer={answer}
+				limit={answer.guests}
+				title={title}
+				principals={principals}
+				others={remaining}
+				again={again}
+			/>
+		);
 	return (
-		<Sheet
-			open={open}
-			title={
-				names.length
-					? t("You and {names} see it now", { names: listed(names) })
-					: t("Only you see it now")
-			}
-			onClose={onClose}
-		>
+		<Sheet open={open} title={title} onClose={onClose}>
 			{answer ? (
 				<div className="space-sharing">
-					{answer.people.length ? (
+					{answer.guests ? null : answer.people.length ? (
 						<p className="space-small">
 							{grants.length
 								? t(
@@ -63,60 +153,35 @@ export function ShareSheet({
 					) : (
 						<p>{t("Nobody else can sign in here yet.")}</p>
 					)}
-					{grants.length ? (
-						<ul>
-							{grants.map((person) => (
-								<li key={person.id}>
-									<Initial name={person.name} />
-									<span>
-										{person.name}
-										<small>
-											{person.resting === "disabled"
-												? t("Can't see it now: the account is disabled")
-												: person.resting === "login"
-													? t("Can't see it now: unable to sign in")
-													: t("Sees it, and can add an entry")}
-										</small>
-									</span>
-									{person.sees ? (
-										<button
-											type="button"
-											className="icon-button"
-											aria-label={t("As {name} sees it", { name: person.name })}
-											onClick={() => {
-												onClose();
-												onLook(person.name);
-											}}
-										>
-											<Icon name="eye" />
-										</button>
-									) : null}
+					{grants.length ? <ul>{principals}</ul> : null}
+					{remaining}
+					{answer.guests ? (
+						<>
+							<h3>{t("People already invited")}</h3>
+							<Unread
+								failed={sheet === null}
+								again={() => {
+									setRetried(true);
+									setSheet(undefined);
+								}}
+							/>
+							{sheet === null && retried ? (
+								<>
+									<p className="space-small">
+										{t(
+											"If the app was updated, reload the page. Copy any unsaved text first.",
+										)}
+									</p>
 									<button
 										type="button"
 										className="secondary"
-										aria-label={t("Stop sharing with {name}", {
-											name: person.name,
-										})}
-										onClick={() => {
-											onClose();
-											void share(book, space.id, person, false);
-										}}
+										onClick={() => location.reload()}
 									>
-										{t("Stop")}
+										{t("Reload")}
 									</button>
-								</li>
-							))}
-						</ul>
-					) : null}
-					{others.length ? (
-						<Others
-							title={grants.length > 0}
-							people={others}
-							onGive={(person) => {
-								onClose();
-								void share(book, space.id, person, true);
-							}}
-						/>
+								</>
+							) : null}
+						</>
 					) : null}
 				</div>
 			) : (

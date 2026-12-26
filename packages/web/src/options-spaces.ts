@@ -1,7 +1,9 @@
 import { checkDirOf } from "./assets.ts";
+import type { SpaceGuestOptions } from "./guests/options.ts";
 import { fail } from "./options-common.ts";
 import type { ResolvedOptions, WebConsoleOptions } from "./options-types.ts";
 import type { PageLook } from "./page-colors.ts";
+import { parseAddress } from "./space/guests/address.ts";
 import { LIMITS } from "./space/limits.ts";
 import type { SeriesInfo, SpaceSource } from "./space/types.ts";
 
@@ -40,6 +42,12 @@ function checkSource(source: SpaceSource, index: number): void {
 		fail(`${at}.series must name at least one series`);
 	for (const [id, series] of Object.entries(source.series))
 		checkSeries(at, id, series);
+	const { days } = source;
+	if (
+		days !== undefined &&
+		(!Number.isInteger(days) || days < 3 || days > LIMITS.days)
+	)
+		fail(`${at}.days must be a whole number from 3 to ${LIMITS.days}`);
 	if (typeof source.read !== "function") fail(`${at}.read must be a function`);
 }
 
@@ -51,7 +59,8 @@ export function checkSpaces(
 	if (spaces === undefined) return undefined;
 	if (typeof spaces !== "object" || spaces === null)
 		fail("spaces must be an object such as { sources: [...] }");
-	const { sources = [], builder, checker } = spaces;
+	const { sources = [], builder, checker, guests } = spaces;
+	if (guests !== undefined) checkGuests(guests);
 	const model = builder?.model;
 	if (
 		builder !== undefined &&
@@ -75,6 +84,7 @@ export function checkSpaces(
 	}
 	return {
 		sources: byId,
+		...(guests && { guests }),
 		...(model !== undefined && { builder: { model } }),
 		...(checker && {
 			check: {
@@ -84,4 +94,49 @@ export function checkSpaces(
 			},
 		}),
 	};
+}
+
+function checkGuests(guest: SpaceGuestOptions) {
+	const text = (v: unknown) =>
+		typeof v === "string" &&
+		v.length > 0 &&
+		v === v.trim() &&
+		v.isWellFormed() &&
+		!/\p{Cc}/u.test(v);
+	if (
+		!guest ||
+		!text(guest.hostname) ||
+		URL.parse(`https://${guest.hostname}`)?.host !== guest.hostname ||
+		!/^[a-z0-9.-]+(?::\d+)?$/.test(guest.hostname) ||
+		guest.hostname
+			.split(":")[0]
+			?.split(".")
+			.some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
+	)
+		fail("spaces.guests.hostname must be a host name, without scheme or path");
+	if (
+		!text(guest.ownerName) ||
+		!text(guest.clientId) ||
+		!text(guest.clientSecret) ||
+		!text(guest.listener)
+	)
+		fail("spaces.guests needs ownerName, clientId, clientSecret and listener");
+	if (
+		!Array.isArray(guest.owners) ||
+		!guest.owners.length ||
+		guest.owners.some((owner) => !parseAddress(owner))
+	)
+		fail("spaces.guests.owners must list the owners' addresses");
+	if (
+		guest.ownerSubs !== undefined &&
+		(!Array.isArray(guest.ownerSubs) ||
+			guest.ownerSubs.some((sub) => !text(sub)))
+	)
+		fail("spaces.guests.ownerSubs must list Google subjects");
+	if (
+		guest.keyFile !== undefined &&
+		(!text(guest.keyFile) ||
+			!/^guest(?:-[a-z0-9-]+)?\.key$/.test(guest.keyFile))
+	)
+		fail("spaces.guests.keyFile must be guest.key or guest-<name>.key");
 }

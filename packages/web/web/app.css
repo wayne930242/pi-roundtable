@@ -446,6 +446,13 @@ li:has(> .read-reveal[data-shown]) {
 	text-align: center;
 }
 
+.message:not([data-mine]) .prose a.space-link {
+	color: var(--accent);
+	font-weight: 600;
+	text-decoration: underline;
+	text-underline-offset: 4px;
+}
+
 .line .prose p {
 	margin: 0;
 }

@@ -25,15 +25,8 @@ export interface Known {
 /** Every query id that was written; undefined for one with a fault, so that naming it is no second fault. */
 export type KnownQueries = ReadonlyMap<Id, Known | undefined>;
 
-const PICKS: readonly QueryPick[] = [
-	"rows",
-	"last",
-	"count",
-	"sum",
-	"avg",
-	"min",
-	"max",
-];
+const MEASURES = ["last", "count", "sum", "avg", "min", "max"] as const;
+const PICKS: readonly QueryPick[] = ["rows", ...MEASURES];
 const SOURCE = /^source:([a-z][a-z0-9_]{0,31})\.([a-z][a-z0-9_]{0,31})$/;
 
 export const isSource = (from: string): from is SourceRef =>
@@ -124,6 +117,7 @@ function readQuery(
 		"onDays",
 		"days",
 		"pick",
+		"daily",
 		"of",
 		"order",
 		"limit",
@@ -169,21 +163,38 @@ function readQuery(
 				);
 	if (!base || !pick) return;
 	const { target } = base;
+	const daily = r.may(raw, path, "daily", (v, at) => {
+		if (!target.kind)
+			return r.add(
+				"wrong_query",
+				at,
+				"a source already has one number per day; omit `daily`",
+			);
+		if (pick !== "rows")
+			return r.add("rows_only", at, '`daily` needs `pick: "rows"`');
+		if (!days)
+			return r.add("missing", step(path, "days"), "`daily` needs `days`");
+		return r.pick(v, at, MEASURES);
+	});
+	const measure = daily ?? pick;
 	const all = conds("all", target, raw, path);
 	const any = conds("any", target, raw, path);
 	const of = r.may(raw, path, "of", (v, path) => {
-		if (pick === "count")
+		if (measure === "count")
 			return r.add("needs_number", path, "`count` counts records, not a field");
 		const field = liveField(r, target, v, path);
 		if (!field) return;
 		if (field.type === "number") return field.id;
 		return r.add("needs_number", path, `\`${field.id}\` is no number field`);
 	});
-	if (["sum", "avg", "min", "max"].includes(pick) && !Object.hasOwn(raw, "of"))
+	if (
+		(["sum", "avg", "min", "max"].includes(measure) || daily === "last") &&
+		!Object.hasOwn(raw, "of")
+	)
 		r.add(
 			"needs_number",
 			step(path, "of"),
-			`\`${pick}\` needs \`of\`: ${
+			`\`${measure}\` needs \`of\`: ${
 				numbersOf(target)
 					.map((field) => field.id)
 					.join(", ") || "but this kind has no number"
@@ -191,7 +202,7 @@ function readQuery(
 		);
 	if (r.faults.length > before) return;
 	return {
-		target,
+		target: daily ? SERIES : target,
 		query: {
 			...(name !== undefined && { name }),
 			from: base.from as Id | SourceRef,
@@ -200,6 +211,7 @@ function readQuery(
 			...(onDays && { onDays }),
 			...(days !== undefined && { days }),
 			pick,
+			...(daily && { daily }),
 			...(of && { of }),
 			...(order && { order }),
 			...(limit !== undefined && { limit }),

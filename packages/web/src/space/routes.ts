@@ -1,4 +1,4 @@
-import type { Completions, TaskLedger } from "pi-roundtable";
+import type { Completions, HelperKind, TaskLedger } from "pi-roundtable";
 import { HttpError } from "../app/api-http.ts";
 import type { OwnerAppOptions } from "../app/app-options.ts";
 import { ownerBook, ownerSpeaker } from "../app/owner-task.ts";
@@ -14,6 +14,8 @@ import { type SpaceAccess, spaceAccess, spacesOf } from "./access.ts";
 import { BuilderApi } from "./builder/routes.ts";
 import { Definitions } from "./definitions.ts";
 import { FrameTrials } from "./frame/trial-server.ts";
+import { guestDesk } from "./guests/desk.ts";
+import { spaceBuilder } from "./helper-kind.ts";
 import {
 	addInput,
 	archivedInput,
@@ -46,6 +48,8 @@ import { wordsOf } from "./words.ts";
 export class SpaceApi {
 	readonly sync: SpaceSync;
 	readonly builder: BuilderApi;
+	readonly helperKind?: HelperKind;
+	readonly #linkOf: (id: string) => string;
 	readonly #definitions: Definitions;
 	readonly #telling: Telling;
 	readonly #trials = new FrameTrials();
@@ -69,6 +73,14 @@ export class SpaceApi {
 			definitions: this.#definitions,
 			sync: this.sync,
 		});
+		const pages = `${host.origin}${host.mount}/${host.extras.routing === "path" ? "" : "#/"}space/`;
+		this.#linkOf = (id) => pages + id;
+		if (host.agents.team.helpersOn())
+			this.helperKind = spaceBuilder(
+				this.builder,
+				this.#linkOf,
+				host.presentation,
+			);
 		this.#telling = {
 			zone: host.timeZone ?? "UTC",
 			words: wordsOf(host.presentation),
@@ -107,6 +119,19 @@ export class SpaceApi {
 		});
 	}
 
+	/** The guest listener receives this, never the general-purpose API. */
+	guestDesk() {
+		return guestDesk(
+			{
+				host: this.host,
+				definitions: this.#definitions,
+				views: this.#views,
+				sync: this.sync,
+			},
+			this.#telling,
+		);
+	}
+
 	/** Whether someone shares a Space with this person. */
 	async seenBy(person: string): Promise<boolean> {
 		const team = teamOf(this.host) ?? "";
@@ -118,14 +143,13 @@ export class SpaceApi {
 
 	/** What knights work in the Spaces with. */
 	tools() {
-		const { host } = this;
-		const pages = `${host.origin}${host.mount}/${host.extras.routing === "path" ? "" : "#/"}space/`;
 		return spaceTools({
-			host,
+			host: this.host,
+			builder: this.helperKind?.name,
 			definitions: this.#definitions,
 			telling: this.#telling,
 			sources: this.options.sources,
-			linkOf: (id) => pages + id,
+			linkOf: this.#linkOf,
 			changed: (owner, space) => this.sync.changed([owner], space),
 		});
 	}
@@ -138,8 +162,11 @@ export class SpaceApi {
 	}
 	async stop(): Promise<void> {
 		clearInterval(this.#sweeper);
-		this.#desk.sources.stop();
-		await Promise.all([this.#sweeping, this.builder.runs.stop()]);
+		await Promise.all([
+			this.#desk.sources.stop(),
+			this.#sweeping,
+			this.builder.runs.stop(),
+		]);
 	}
 	/** Sees to what a request left undone, and to what nobody tells of; one look at a time. */
 	#sweep(): void {

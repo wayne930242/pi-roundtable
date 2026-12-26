@@ -1,14 +1,15 @@
 import { useState } from "react";
+import { NOTHING } from "../../../src/space/answers.ts";
 import type { QueryRow } from "../../../src/space/types.ts";
 import { Segmented } from "../../components/segmented.tsx";
 import { translate as t } from "../../lib/messages.ts";
 import type { OwnRow } from "../correction.ts";
 import type { OpenSpace } from "../open-space.ts";
+import { kit } from "../page-kit.ts";
 import { useSpace } from "../space-context.ts";
 import { PartHead, toldValue, unread, useShownRows } from "./bits.tsx";
 import { NoneLeft, RowCount } from "./extra/narrowed.tsx";
 import { NoteCell } from "./note-cell.tsx";
-import { RecordSheet } from "./record-sheet.tsx";
 import type { PartView } from "./registry.tsx";
 
 const kindOf = (space: OpenSpace, row: QueryRow) =>
@@ -25,6 +26,7 @@ export function TablePart(props: PartView<"Table">) {
 	// The sheet keeps the record it was opened with while it closes, or while a new answer comes.
 	const [opened, open] = useState<{ row: OwnRow; times: number }>();
 	const [shown, show] = useState(false);
+	const RecordSheet = kit.owner?.RecordSheet;
 	const may = space.owner && !space.view?.archivedAt;
 	const press =
 		columns.find((column) => column === "text") ??
@@ -122,7 +124,7 @@ export function TablePart(props: PartView<"Table">) {
 				</p>
 			)}
 			{note}
-			{opened ? (
+			{opened && RecordSheet ? (
 				<RecordSheet
 					key={opened.times}
 					row={opened.row}
@@ -150,7 +152,22 @@ function whole(space: OpenSpace, row: QueryRow, column: string): boolean {
 
 /** The rows of one query as it tells them; of several, the newest first and none twice. */
 function rowsOf(space: OpenSpace, queries: readonly string[]): QueryRow[] {
-	const lists = queries.map((query) => space.answers[query]?.rows ?? []);
+	const lists = queries.map((query) => {
+		const rows = space.answers[query]?.rows ?? [];
+		// Readers of a text column get its text, not the underlying number.
+		if (
+			space.view?.def.queries[query]?.daily &&
+			!rows.some(
+				(row) => row.value !== null || (row.text && row.text !== NOTHING),
+			)
+		)
+			return [];
+		// Record ids are shared across queries. A calendar date identifies a
+		// row only within its series, both in the combined list and in React.
+		return rows.map((row) =>
+			row.kind === null ? { ...row, id: `${query}:${row.id}` } : row,
+		);
+	});
 	if (lists.length === 1) return lists[0] ?? [];
 	const all = new Map(
 		lists.flat().map((row) => [`${row.kind}-${row.id}`, row] as const),

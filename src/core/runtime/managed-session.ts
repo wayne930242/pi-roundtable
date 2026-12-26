@@ -219,6 +219,7 @@ export class ManagedSessions {
 			speaker: () => structuredClone(call.speaker),
 			origin: () => call.origin,
 			provenance: () => call.provenance,
+			helperHandoff: () => call.helperHandoff,
 			byMessage: () => false,
 			messageSource: () => undefined,
 			client: () => undefined,
@@ -278,6 +279,7 @@ export class ManagedSessions {
 			withheld,
 			messageSource: false,
 			provenance: call.provenance,
+			helperHandoff: call.helperHandoff,
 			origin: call.origin,
 		};
 		const before = cs.tools;

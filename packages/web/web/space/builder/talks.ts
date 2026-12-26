@@ -45,6 +45,9 @@ export class Talks implements TalkHost {
 	/** The server has a Builder for this person. */
 	on = false;
 	open: OpenTalk | undefined;
+	/** An overtaken return needs the current sheet, not an automatic retry. */
+	versions: string | undefined;
+	readonly stamps = new Map<string, number>();
 	/** The last change of the open talk, for a screen reader. */
 	news = "";
 	readonly #all = new Map<string, Talk>();
@@ -78,14 +81,16 @@ export class Talks implements TalkHost {
 	}
 	/** What the Space of a talk is called; none while it is not made. */
 	nameOf({ space }: Talk): string | undefined {
-		if (space === null) return undefined;
+		if (space === null || space.startsWith("new:")) return undefined;
 		const card = this.book.cards?.find(({ id }) => id === space);
 		return card?.name ?? this.book.space(space).view?.name ?? "";
 	}
 	/** Opens the talk about a Space in it, or the one about a new Space at the shelf. */
 	show(space: string | null): void {
 		this.news = "";
-		this.open = { talk: this.of(space), at: space };
+		const talk = this.of(space);
+		this.open = { talk, at: space };
+		if (talk.state === "gone") void talk.load();
 		this.#emit();
 	}
 	hide(): void {
@@ -106,7 +111,29 @@ export class Talks implements TalkHost {
 
 	/** These talks changed, by the names a frame gives them. */
 	changed(names: readonly string[]): void {
-		for (const name of names) void this.#all.get(name)?.load();
+		for (const name of names) {
+			this.stamps.set(name, (this.stamps.get(name) ?? 0) + 1);
+			const talk = this.#all.get(name);
+			const read = talk?.load();
+			// A frame names the talk, not the change. A draft or an unopened book can change the shelf.
+			if (name === NEW) continue;
+			if (
+				!talk ||
+				name.startsWith("new:") ||
+				this.book.cards?.find((card) => card.id === name)?.waiting
+			)
+				this.book.changed([]);
+			else
+				void read?.then(() => {
+					if (
+						!this.ended.aborted &&
+						talk.drawn &&
+						talk.turns.some((turn) => turn.kind === "me" && turn.from)
+					)
+						this.book.changed([]);
+				});
+		}
+		this.#emit();
 	}
 	again(): void {
 		for (const talk of this.#all.values()) void talk.load();
@@ -150,8 +177,10 @@ export class Talks implements TalkHost {
 	}
 	made(talk: Talk, { live }: PlanTurn): void {
 		if (!live) return;
+		if (talk.space?.startsWith("new:") && this.book.last === talk.space)
+			this.book.last = live.space;
 		const other = this.#all.get(live.space);
-		this.#all.delete(NEW);
+		this.#all.delete(talk.space ?? NEW);
 		this.#all.set(live.space, talk);
 		talk.moveTo(live.space, other);
 		if (other && this.open?.talk === other) this.open = { ...this.open, talk };
@@ -193,6 +222,10 @@ export class Talks implements TalkHost {
 	#live(talk: Talk, turn: PlanTurn, seen: Seen | undefined): void {
 		const fresh = turn.live?.before === null;
 		// A new Space opens on a page of its own, which would take the box from under his words.
+		if (seen && this.open?.at?.startsWith("new:") && !talk.text) {
+			void this.look(turn, true);
+			return;
+		}
 		if (seen === "beside" && !typing() && !(fresh && talk.text)) {
 			void this.look(turn, true);
 			return;
@@ -217,7 +250,9 @@ export class Talks implements TalkHost {
 			this.open = { ...this.open, at: live.space };
 		const route = currentRoute();
 		if (route.pane !== "space" || route.key !== live.space)
-			navigate("space", live.space);
+			navigate("space", live.space, {
+				replace: route.pane === "space" && !!route.key?.startsWith("new:"),
+			});
 		this.#emit();
 		const space = this.book.space(live.space);
 		await space.load();
@@ -231,14 +266,27 @@ export class Talks implements TalkHost {
 				: withUndo(t("Done. The new look is up."), live.undoDisclosure),
 			before === null
 				? undefined
-				: () => void this.back(live.space, before, version, wentBackOne()),
+				: () =>
+						void this.back(
+							live.space,
+							before,
+							version,
+							wentBackOne(),
+							live.undoMark,
+						),
 			this.ended,
 		);
 	}
 
 	/** Makes an earlier version live again; `from` is the one he saw. The notice of it takes it back. */
-	async back(id: string, n: number, from: number, said: string): Promise<void> {
-		const body = { requestId: newId(), from };
+	async back(
+		id: string,
+		n: number,
+		from: number,
+		said: string,
+		mark?: string,
+	): Promise<void> {
+		const body = { requestId: newId(), from, ...(mark && { mark }) };
 		const ask = async (): Promise<void> => {
 			const outcome = await askOnce<VersionUsed>(
 				this.server,
@@ -261,6 +309,10 @@ export class Talks implements TalkHost {
 			await this.book.space(id).load();
 			if (this.ended.aborted) return;
 			if (outcome.is === "refused") {
+				if (outcome.code === "changed") {
+					this.versions = id;
+					this.changed([id]);
+				}
 				danger(versionRefused(outcome.code));
 				return;
 			}
@@ -274,6 +326,7 @@ export class Talks implements TalkHost {
 						before,
 						version,
 						t("Taken back. It is as before."),
+						outcome.answer.undoMark,
 					),
 				this.ended,
 			);

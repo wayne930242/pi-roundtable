@@ -20,7 +20,8 @@ export function NumbersPart({ el, lead, rest, refresh }: PartView<"Numbers">) {
 	/** The day of a last number that is not of today: it may be the newest there is, or not. */
 	const dayTold = (id: Id) => {
 		const at = space.answers[id]?.at;
-		if (!at || space.view?.def.queries[id]?.pick !== "last") return null;
+		const query = space.view?.def.queries[id];
+		if (!at || (!query?.daily && query?.pick !== "last")) return null;
 		const day = dayOf(at, timeZone);
 		return day === today(timeZone) ? null : whenOf(day, timeZone);
 	};
@@ -75,6 +76,7 @@ export function NumbersPart({ el, lead, rest, refresh }: PartView<"Numbers">) {
 /** How old the numbers of a source are, and the way to fetch them again. */
 function Copy({ el, source }: { el: Id; source: Id }) {
 	const space = useSpace();
+	if (!space.owner) return <CopyLine source={source} />;
 	const state = space.presses.of(el);
 	return (
 		<>

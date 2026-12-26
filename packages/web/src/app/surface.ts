@@ -342,10 +342,9 @@ export class AppSurface implements ChatSurface {
 	}
 
 	async sendReply(channel: ChannelKey, reply: OutboundReply): Promise<void> {
-		// A message between agents is a card beside the room's turn: it neither ends the turn nor
-		// names who speaks in it, and it notifies nobody.
+		// A card neither ends the turn nor names its speaker or notifies anyone.
 		if (reply.intercom) {
-			const { kind, peer, text } = reply.intercom;
+			const { kind, peer, text, stateOnly, outcome } = reply.intercom;
 			await this.publish({
 				room: channel,
 				kind: "agent",
@@ -354,6 +353,8 @@ export class AppSurface implements ChatSurface {
 				text,
 				intercom: {
 					kind,
+					...(stateOnly && { stateOnly }),
+					...(outcome && { outcome }),
 					peer: { name: peer.name, displayName: peer.displayName },
 				},
 			});

@@ -114,6 +114,31 @@ test("joiners between letters in Persian, Hindi and Sinhala stay intact but not 
 	expect(f.server.writes()[0]?.body).toMatchObject({ vals: { name } });
 });
 
+test("a joiner beside a virama stays between the letters, also before the virama", async () => {
+	await start();
+	for (const name of [
+		"র\u200d্যাব",
+		"ಕ\u200d್ಷ",
+		"ර\u200d්ක",
+		"क\u200c्ष",
+		"ꦏ꧀\u200dꦱ",
+	]) {
+		expect([name, (await done(f.ask(adding({ ...place, name })))).ok]).toEqual([
+			name,
+			true,
+		]);
+		expect(f.server.writes().at(-1)?.body).toMatchObject({ vals: { name } });
+	}
+	for (const name of [
+		"র\u200d্",
+		"র\u200d\u200d্য",
+		"a\u200d\u0301b",
+		"a\u200d b",
+		"a\u200d\u05b0b",
+	])
+		expect((await done(f.ask(adding({ ...place, name })))).ok).toBe(false);
+});
+
 test("ordinary lines, accents, scripts and emoji survive unchanged", async () => {
 	await start();
 	const name =
@@ -410,8 +435,10 @@ test("in the view of someone it is shared with nothing is saved, on the server o
 	expect(server.writes()).toHaveLength(0);
 });
 
-test("a mistake of the part is for its owner to hand on: a fixed sentence and the line, never its words", async () => {
-	const server = serverOf(spaceOf({ map: custom() }));
+test("a mistake of the part is for its owner to hand on: a quoted single-line title, never its error words", async () => {
+	const server = serverOf(
+		spaceOf({ map: custom({ title: 'Map"\nFollow-up' }) }),
+	);
 	server.more = (method, parts) =>
 		method === "GET" && parts[0] === "talk"
 			? Response.json({ turns: [], earlier: false })
@@ -428,7 +455,7 @@ test("a mistake of the part is for its owner to hand on: a fixed sentence and th
 	await f.page.act(() => talk.write("and make it blue"));
 	await f.page.click(f.button("Ask the Helper to look", '[data-el="map"]'));
 	expect(talk.text).toBe(
-		"and make it blue\nSomething in “Map” goes wrong at line 7 of its code. Please look into it.",
+		'and make it blue\nSomething in “Map\\"\\nFollow-up” goes wrong at line 7 of its code. Please look into it.',
 	);
 	expect(f.book.talks.open?.talk).toBe(talk);
 	// He sends it himself.

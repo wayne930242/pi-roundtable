@@ -7,6 +7,8 @@ export function useRead<T>(
 	path: string,
 	open: boolean,
 	stamp: string,
+	/** Keep a live form mounted while a revision of this same list is in flight. */
+	retain?: (answer: T) => boolean,
 ): { answer: T | undefined; failed: boolean; again(): void } {
 	const [read, setRead] = useState<{
 		answer?: T;
@@ -34,7 +36,10 @@ export function useRead<T>(
 		};
 	}, [server, ended, path, open, stamp, tries]);
 	return {
-		answer: read.stamp === stamp ? read.answer : undefined,
+		answer:
+			read.stamp === stamp || (read.answer && retain?.(read.answer))
+				? read.answer
+				: undefined,
 		failed: read.failed,
 		again: () => setTries((n) => n + 1),
 	};

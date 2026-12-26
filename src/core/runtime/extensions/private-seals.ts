@@ -4,23 +4,56 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import {
 	callSeal,
+	type HelperPrivacy,
 	isMarkedPrivate,
+	isPrivateHelper,
 	joinedSeal,
 	type PrivateSeal,
 	readSeal,
 } from "../../domain/private-tools.ts";
+import { SYSTEM_PRINCIPAL } from "../../identity/principal-store.ts";
 import type { MemoryDraws } from "./memory-draws.ts";
+import type { GuardView } from "./private-memory.ts";
 
 type Message = ContextWithSystemEvent["messages"][number];
 
 /** The running turn as the calls of private tools see it. */
 export interface PrivateTurn {
+	privateReport?: boolean;
+	helperKinds?: HelperPrivacy;
 	/** The principal whose private results the turn reads; undefined for no one's. */
 	own: string | undefined;
 	/** Whether the turn is the host's own, which reads the results marked for it. */
 	host: boolean;
 	/** What a call records that ended before its tool could: it holds only what the turn wrote. */
 	seal: PrivateSeal;
+}
+
+/** Whether the view may show what a private tool's seal closes. */
+export function opens(seal: PrivateSeal, view: GuardView): boolean {
+	const lent =
+		seal.soleOwner === undefined || seal.soleOwner === view.soleOwner;
+	if (seal.host && view.host && lent) return true;
+	// A replayed history counts the host's turn as the primary owner, who may be one of several now.
+	if (view.host && view.shared && !lent) return false;
+	const whose =
+		seal.privateTo === SYSTEM_PRINCIPAL
+			? (view.hostOwner ?? seal.privateTo)
+			: seal.privateTo;
+	return whose !== undefined && whose === (view.own ?? view.reader);
+}
+
+type User = Extract<Message, { role: "user" }>;
+interface SealedReport {
+	id: string;
+	seal: PrivateSeal;
+	content: User["content"];
+}
+/** The user-role entry keeps a neutral marker. Only a projected request opens its report. */
+export function reportOf(message: Message) {
+	return message.role === "user"
+		? (message as User & { helperReport?: SealedReport }).helperReport
+		: undefined;
 }
 
 /** The turn of a session that names only its reader. */
@@ -78,16 +111,18 @@ function sealedDetails(details: unknown, seals: readonly PrivateSeal[]) {
 function sealedMessage(
 	message: Message,
 	seal: PrivateSeal,
+	helperCalls: Set<string>,
+	kinds?: HelperPrivacy,
 ): Message | undefined {
 	if (message.role === "assistant") {
+		helperCalls.clear();
 		let changed = false;
 		const content = message.content.map((part) => {
-			if (
-				part.type !== "toolCall" ||
-				!isMarkedPrivate(part.name) ||
-				callSeal(part)
-			)
-				return part;
+			if (part.type !== "toolCall") return part;
+			if (isPrivateHelper(part.name, part.arguments, kinds))
+				helperCalls.add(part.id);
+			else if (!isMarkedPrivate(part.name)) return part;
+			if (callSeal(part)) return part;
 			changed = true;
 			return { ...part, seal };
 		});
@@ -100,7 +135,8 @@ function sealedMessage(
 		message.toolName,
 		...(message.nestedCalls?.calls ?? []).map((call) => call.name),
 	];
-	if (!names.some(isMarkedPrivate)) return undefined;
+	if (!names.some(isMarkedPrivate) && !helperCalls.has(message.toolCallId))
+		return undefined;
 	return { ...message, details: sealedDetails(message.details, [seal]) };
 }
 
@@ -154,8 +190,29 @@ export function sealPrivateCalls(
 			(isMarkedPrivate(event.toolName) ? turn().seal : undefined);
 		if (seal) draws.sealed(seal, event.parentToolCallId);
 	});
+	// A schema failure has a result but no tool execution or result details.
+	const helperCalls = new Set<string>();
 	pi.on("message_end", (event) => {
-		const message = sealedMessage(event.message, turn().seal);
+		const { seal, privateReport, helperKinds } = turn();
+		if (privateReport && event.message.role === "user") {
+			const helperReport: SealedReport = {
+				id: crypto.randomUUID(),
+				seal,
+				content: event.message.content,
+			};
+			const message = {
+				...event.message,
+				content: "(Private helper report.)",
+				helperReport,
+			};
+			return { message };
+		}
+		const message = sealedMessage(
+			event.message,
+			seal,
+			helperCalls,
+			helperKinds,
+		);
 		return message ? { message } : undefined;
 	});
 }

@@ -20,9 +20,7 @@ function holdFor(root: Element) {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let until = 0;
 	let frozen = false;
-	const all = rollingHold();
 	const heights = rollingHold();
-	let lastLayout = -Infinity;
 	const early = new Set<number>();
 	const stop = (event: Event) => {
 		event.preventDefault();
@@ -70,24 +68,15 @@ function holdFor(root: Element) {
 	const move = (cause: Move) => {
 		// Integer milliseconds keep five disjoint 500 ms holds exactly at the cap.
 		const now = Math.ceil(performance.now());
-		if (cause === "layout") {
-			// Many animation frames of one window resize are a single move.
-			const continuing = now - lastLayout < AIM_MS;
-			lastLayout = now;
-			if (continuing || now < until) return true;
+		// Only a height request can be refused. Reserve one hold for the final
+		// movement; an error, an end or a layout change has already moved the page.
+		if (cause === "height") {
+			if (frozen || heights.cost(now) > FREEZE_MS - AIM_MS) {
+				frozen = true;
+				return false;
+			}
+			heights.add(now);
 		}
-		if (
-			cause === "height" &&
-			(frozen || heights.cost(now) > FREEZE_MS - AIM_MS)
-		) {
-			frozen = true;
-			return false;
-		}
-		// A layout hold can defer, but never permanently freeze, a requested height.
-		if (all.cost(now) > FREEZE_MS - (cause === "end" ? 0 : AIM_MS))
-			return false;
-		if (cause === "height") heights.add(now);
-		all.add(now);
 		until = now + AIM_MS;
 		root.setAttribute("data-aim", "");
 		clearTimeout(timer);

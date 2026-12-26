@@ -13,6 +13,12 @@ import {
 	isHelper,
 } from "./agent-rules.ts";
 import {
+	helperKinds,
+	helperTurn,
+	kindLine,
+	kindNamed,
+} from "./helper-kinds.ts";
+import {
 	checkSharing,
 	findPreset,
 	presetLine,
@@ -36,6 +42,7 @@ export type PresetAction =
 /** What a temp knight is made with; a preset fills in what the call leaves out. */
 export interface HelperFields {
 	preset?: string;
+	on?: string;
 	displayName?: string;
 	prompt?: string;
 	character?: CharacterInput;
@@ -144,6 +151,10 @@ export async function presetAction(
 		return `${done === "created" ? "Created" : "Replaced"} the preset "${preset.name}"; recruit its temp knight with helper_create and preset "${preset.name}".`;
 	}
 	if (action.kind === "delete") {
+		if (kindNamed(ctx, action.name))
+			throw new AgentError(
+				`${action.name} is built in. To delete your own preset, use ${parent.name}/${action.name}.`,
+			);
 		const owner = action.name.split("/")[0] ?? "";
 		if (action.name.includes("/") && owner !== parent.name)
 			throw new AgentError(
@@ -154,12 +165,29 @@ export async function presetAction(
 			throw new AgentError(`You have no preset "${action.name}".`);
 		return `Deleted the preset "${name}".`;
 	}
-	if (action.name)
-		return presetText(await findPreset(ctx, parent.name, action.name));
-	const all = await usablePresets(ctx, parent.name);
-	if (all.length === 0)
-		return "You have no presets; save one with helper_preset_set.";
-	return all.map((preset) => presetLine(parent.name, preset)).join("\n");
+	const turn = helperTurn(ctx, caller, speaker);
+	if (action.name) {
+		const kind = kindNamed(ctx, action.name);
+		if (!kind)
+			return presetText(
+				ctx,
+				parent.name,
+				await findPreset(ctx, parent.name, action.name),
+			);
+		if (caller.group || !kind.admits(turn))
+			throw new AgentError("That helper is unavailable in this turn.");
+		return kind.guide;
+	}
+	const lines = caller.group
+		? []
+		: helperKinds(ctx.options)
+				.filter((kind) => kind.admits(turn))
+				.map(kindLine);
+	for (const preset of await usablePresets(ctx, parent.name))
+		lines.push(presetLine(ctx, parent.name, preset));
+	return (
+		lines.join("\n") || "You have no presets; save one with helper_preset_set."
+	);
 }
 
 /**
@@ -177,6 +205,10 @@ export function validatePreset(
 	if (!PRESET_NAME.test(preset.name))
 		throw new AgentError(
 			`"${preset.name}" is not a preset name: use 1 to 32 lowercase letters, digits, and dashes.`,
+		);
+	if (kindNamed(ctx, preset.name))
+		throw new AgentError(
+			`${preset.name} is built in: choose another preset name.`,
 		);
 	checkDisplayName(preset.displayName);
 	checkPrompt(preset.prompt);

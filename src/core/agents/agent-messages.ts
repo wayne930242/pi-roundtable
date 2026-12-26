@@ -23,6 +23,7 @@ import {
 } from "./agent-prompt.ts";
 import { answersTo, isTaskScope } from "./agent-rules.ts";
 import type { Agent } from "./agent-store.ts";
+import type { HelperJobs } from "./helper-jobs.ts";
 import { conversationLabel, messageTarget } from "./message-target.ts";
 import {
 	type Chain,
@@ -32,8 +33,24 @@ import {
 } from "./team-turn-types.ts";
 
 /** The same chain fields travel with a kept request and its reply, in both directions. */
-function savedChain({ messages, speaker, provenance, cause }: Chain): Chain {
-	return { messages, speaker, provenance, cause };
+export function savedChain({
+	messages,
+	helperMessages,
+	chainId,
+	speaker,
+	provenance,
+	helperHandoff,
+	cause,
+}: Chain): Chain {
+	return {
+		messages,
+		helperMessages,
+		chainId,
+		speaker,
+		provenance,
+		helperHandoff,
+		cause,
+	};
 }
 
 /** Messages between agents: each runs the target's turn, then wakes the sender with the answer. */
@@ -110,7 +127,7 @@ export class AgentMessages {
 		// A temp knight is working from the moment a message is handed to it until it has answered.
 		this.#host.helpers.begin(target.name);
 		// The request shows in the sender's turn channel as a small card under the sender's name.
-		this.#card(parent, sender, {
+		this.card(parent, sender, {
 			kind: "sent",
 			peer: this.#peer(target),
 			text,
@@ -174,18 +191,19 @@ export class AgentMessages {
 	 * Posts a card of the exchange in the channel under `as`'s name: the card where the channel's
 	 * surface shows cards, and its heading and text where it shows none. Never rejects.
 	 */
-	#card(channel: ChannelKey, as: Agent, card: IntercomCard): Promise<void> {
+	card(channel: ChannelKey, as: Agent, card: IntercomCard): Promise<boolean> {
 		return this.#host
 			.post(channel, this.#host.current(as), {
 				chunks: this.#host.chunks(channel, intercomPlain(card)),
 				intercom: card,
 			})
-			.catch((error: unknown) =>
+			.catch((error: unknown) => {
 				this.#host.options.logger.warn(
 					{ channel, kind: card.kind, err: error },
 					"agent message card not posted",
-				),
-			);
+				);
+				return false;
+			});
 	}
 
 	/** Runs the target's turn, then shows its answer in the sender's channel and wakes the sender. */
@@ -230,7 +248,7 @@ export class AgentMessages {
 		const current = this.#host.options.store.agent(sender.name);
 		if (current?.status !== "active") return;
 		// The answer, or why none came, shows in the sender's channel as a small card.
-		await this.#card(senderChannel, target, {
+		await this.card(senderChannel, target, {
 			kind: result.ok ? "answered" : "failed",
 			peer: this.#peer(target),
 			text: result.ok ? result.text : result.error.message,
@@ -249,7 +267,7 @@ export class AgentMessages {
 		// The answer is a report back to the sender, so its turn may ask the owner on cards.
 		void queue
 			.run(senderChannel, () =>
-				this.#followUp(current, senderChannel, followUp, chain),
+				this.followUp(current, senderChannel, followUp, chain),
 			)
 			.catch((error: unknown) => {
 				if (error instanceof HostStoppingError) {
@@ -269,14 +287,20 @@ export class AgentMessages {
 	}
 
 	/** The sender's turn that carries the target's answer; it may ask the owner on cards, as a report back does. */
-	#followUp(sender: Agent, channel: ChannelKey, text: string, chain: Chain) {
+	followUp(
+		sender: Agent,
+		channel: ChannelKey,
+		text: string,
+		chain: Chain,
+		privateReport?: boolean,
+	) {
 		return this.#host.turn(
 			sender,
 			this.#host.options.places.scopeOf(sender, channel),
 			channel,
 			text,
 			chain,
-			{ interactive: true },
+			{ interactive: true, privateReport },
 		);
 	}
 
@@ -341,18 +365,32 @@ export class AgentMessages {
 	 * once even with a second replay or another host reading the same table; one the queue refuses
 	 * stays for the next start.
 	 */
-	async replay(): Promise<void> {
+	async replay(jobs: HelperJobs, jobsOnly = false): Promise<void> {
 		const { store, queue, logger } = this.#host.options;
 		// A failed read leaves the entries kept for the next start and does not fail this one.
-		const entries = await store.outbox.pending().catch((error: unknown) => {
-			logger.error({ err: error }, "kept agent messages not read");
-			return [];
-		});
+		const entries = await store.outbox
+			.pending(jobsOnly, true)
+			.catch((error: unknown) => {
+				logger.error({ err: error }, "kept agent messages not read");
+				return [];
+			});
 		if (entries.length === 0) return;
 		logger.info({ count: entries.length }, "replaying agent messages");
-		for (const entry of entries)
+		const chains = new Map<string, Chain>();
+		for (const entry of entries) {
+			const chain =
+				(entry.chainId && chains.get(entry.chainId)) || savedChain(entry);
+			if (entry.chainId) chains.set(entry.chainId, chain);
+			if (entry.kind === "job") {
+				void jobs
+					.replay(entry, chain)
+					.catch((err: unknown) =>
+						logger.error({ id: entry.id, err }, "helper job not replayed"),
+					);
+				continue;
+			}
 			void queue
-				.run(entry.channel, () => this.#replayOne(entry))
+				.run(entry.channel, () => this.#replayOne(entry, chain))
 				.catch((error: unknown) => {
 					if (error instanceof HostStoppingError)
 						logger.info(
@@ -365,10 +403,11 @@ export class AgentMessages {
 							"agent message not replayed",
 						);
 				});
+		}
 	}
 
 	/** The kept speaker as they stand now, like a background turn's author; undefined when gone or disabled. */
-	async #stillRunsAs(kept: Speaker): Promise<Speaker | undefined> {
+	async stillRunsAs(kept: Speaker): Promise<Speaker | undefined> {
 		const principals = this.#host.options.principals?.();
 		if (!principals || kept.principalId === SYSTEM_PRINCIPAL) return kept;
 		try {
@@ -380,7 +419,7 @@ export class AgentMessages {
 		}
 	}
 
-	async #replayOne(entry: StoredOutboxEntry): Promise<void> {
+	async #replayOne(entry: StoredOutboxEntry, chain: Chain): Promise<void> {
 		const { store, logger, places } = this.#host.options;
 		if (!(await store.outbox.claim(entry.id))) return;
 		const sender = store.agent(entry.sender);
@@ -408,7 +447,7 @@ export class AgentMessages {
 			{ id: entry.id, kind: entry.kind, from: entry.sender, to: entry.target },
 			"replaying a kept agent message",
 		);
-		const speaker = await this.#stillRunsAs(entry.speaker);
+		const speaker = await this.stillRunsAs(entry.speaker);
 		if (!speaker) {
 			logger.warn(
 				{ id: entry.id, from: entry.sender },
@@ -416,9 +455,9 @@ export class AgentMessages {
 			);
 			return;
 		}
-		const chain: Chain = { ...savedChain(entry), speaker };
+		chain.speaker = speaker;
 		if (entry.kind === "reply") {
-			await this.#followUp(sender, entry.channel, entry.text, chain);
+			await this.followUp(sender, entry.channel, entry.text, chain);
 			return;
 		}
 		// Its request card was posted when it was sent; the answer's card follows as it would have.

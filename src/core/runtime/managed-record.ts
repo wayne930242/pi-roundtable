@@ -90,6 +90,7 @@ const schema = Type.Object(
 				]),
 				origin: Type.Optional(name),
 				provenance: Type.Optional(Type.Literal("handoff")),
+				helperHandoff: Type.Optional(Type.Literal(true)),
 				selection: Type.Object(
 					{ id: name, groups: Type.Array(name), tools: Type.Array(name) },
 					closed,

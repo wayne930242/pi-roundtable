@@ -184,6 +184,40 @@ test("a new reading names its kind even when the query alias names another one",
 	expect(lines.join(" ")).toContain("Diary");
 });
 
+test("a filter the owner alone can set is named for the part, not disclosed to readers", () => {
+	const { def, page } = arranged();
+	page.els.pick = {
+		type: "NumberField",
+		props: { at: "/ui/min", label: "Minimum" },
+		visible: { $state: "/me/owner", eq: true },
+	};
+	const table = {
+		type: "Table" as const,
+		props: {
+			queries: ["waters"],
+			columns: ["when"],
+			where: [{ f: "litres", op: "gte", at: "/ui/min" }],
+		},
+	};
+	page.els = { pick: page.els.pick, table };
+	page.main = ["pick", "table"];
+	page.side = [];
+	expect(sharedView(def).def.pages[0]?.els.table?.props.where).toBeUndefined();
+	const previous = structuredClone(def);
+	const old = previous.pages[0]!.els.table!;
+	delete old.props.where;
+	const said = readTexts(
+		"Log",
+		{ el: table, def },
+		{ el: old, def: previous },
+		{},
+		(s) => s,
+	);
+	const field = def.kinds[0]?.fields.find(({ id }) => id === "litres");
+	if (!field) throw new Error("no litres");
+	expect(said.join()).toContain(field.name);
+});
+
 test("when only the filter changes, name the fields involved", () => {
 	const now = arranged(),
 		was = arranged();

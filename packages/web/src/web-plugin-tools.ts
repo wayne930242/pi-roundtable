@@ -1,4 +1,4 @@
-import type { ToolContribution } from "pi-roundtable";
+import type { Contribution } from "pi-roundtable";
 import type { OwnerApp } from "./app/app.ts";
 import { type WebhooksSlot, webhookTools } from "./webhooks/tools.ts";
 
@@ -13,8 +13,11 @@ export const toolSlots = (): ToolSlots => ({ webhooks: {} });
 export const webTools = (
 	{ webhooks }: ToolSlots,
 	app: Pick<OwnerApp, "pocket" | "spaces"> | undefined,
-): ToolContribution[] => [
-	...webhookTools(webhooks),
-	...(app?.pocket?.tools() ?? []),
-	...(app?.spaces?.tools() ?? []),
-];
+): Pick<Contribution, "tools" | "helperKinds"> => ({
+	tools: [
+		...webhookTools(webhooks),
+		...(app?.pocket?.tools() ?? []),
+		...(app?.spaces?.tools() ?? []),
+	],
+	...(app?.spaces?.helperKind && { helperKinds: [app.spaces.helperKind] }),
+});

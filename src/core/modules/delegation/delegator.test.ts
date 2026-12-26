@@ -65,6 +65,13 @@ const request = (channel: ChannelKey = "discord:1") => ({
 });
 
 describe("DefaultDelegator", () => {
+	test("a delegated report keeps the helper-only handoff", async () => {
+		const { delegator } = setup(async () => "Done.");
+		expect(
+			delegator.start({ ...request(), helperHandoff: true }).helperHandoff,
+		).toBe(true);
+		await delegator.idle();
+	});
 	test("starts nothing while the host drains, and again once it does not", async () => {
 		let draining = true;
 		let ran = 0;

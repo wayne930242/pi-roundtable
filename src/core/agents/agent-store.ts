@@ -124,10 +124,14 @@ export class PgAgentStore extends AgentGroupStore implements AgentDirectory {
 		return store;
 	}
 
-	async #reload(): Promise<void> {
+	async #readAgents(name?: string): Promise<AgentRow[]> {
 		// Without an order an edited row can move behind the others, and lists change with a restart.
-		const agents: AgentRow[] = await this
-			.sql`SELECT * FROM agents WHERE guild_id = ${this.teamId} ORDER BY created_at, name`;
+		return this.sql`SELECT * FROM agents WHERE guild_id = ${this.teamId}
+			AND (${name ?? null}::text IS NULL OR name = ${name ?? null}) ORDER BY created_at, name`;
+	}
+
+	async #reload(): Promise<void> {
+		const agents = await this.#readAgents();
 		const groups: GroupRow[] = await this
 			.sql`SELECT * FROM agent_groups WHERE guild_id = ${this.teamId} ORDER BY created_at, name`;
 		this.agentMap.clear();
@@ -135,6 +139,16 @@ export class PgAgentStore extends AgentGroupStore implements AgentDirectory {
 		this.dressed.clear();
 		for (const row of agents) this.keepAgentRow(row);
 		for (const row of groups) this.groupMap.set(row.name, toGroup(row));
+	}
+
+	/** A peer can create a knight and its room after this host loaded its directory. */
+	async refreshSender(name: string) {
+		await this.serial(async () => {
+			const rows = await this.#readAgents(name);
+			if (rows[0]) this.keepAgentRow(rows[0]);
+			else this.agentMap.delete(name);
+			await this.places.reload();
+		});
 	}
 
 	/** A plugin may attach its projection during setup, before the team starts. */

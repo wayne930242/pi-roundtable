@@ -31,6 +31,8 @@ export const LIMITS = {
 	records: 20_000,
 	/** Entries of one person it is shared with, in a day of the host's zone; removed ones count. */
 	sharedDay: 200,
+	/** Not ended, including unused and lapsed invitations. */
+	guests: 20,
 	recordBytes: 8 * 1024,
 	custom: {
 		parts: 3,

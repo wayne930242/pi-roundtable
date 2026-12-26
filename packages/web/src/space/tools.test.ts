@@ -190,6 +190,65 @@ describeDb("what knights do in the Spaces of their owner", () => {
 		expect(outline).not.toContain(WORD);
 	});
 
+	test("space_read identifies a daily sum and gives only the days and totals", async () => {
+		const def = structuredClone(health);
+		def.queries.totals = {
+			from: "bp",
+			pick: "rows",
+			of: "sys",
+			daily: "sum",
+			days: 7,
+			order: "old",
+		};
+		const space = await seeded({ defs: [def] });
+		const today = dayOf(new Date().toISOString(), "UTC");
+		await seedRecords(
+			host.sql,
+			{ team: host.team, owner: OWNER, space },
+			[121, 130].map((sys) => ({
+				kind: "bp",
+				at: `${today}T00:00:00Z`,
+				vals: { sys, dia: 60, note: WORD },
+			})),
+		);
+		const { turn } = turnOf();
+		expect(await calls.read({ space }, turn)).toContain("daily sum");
+		const answer = await calls.read({ space, query: "totals", days: 1 }, turn);
+		expect(answer).toContain("daily sum");
+		expect(answer).toContain(`{"day":"${today}","value":251}`);
+		expect(answer).not.toContain(WORD);
+	});
+
+	test("a last answer identifies someone else's entry only in the knight's reply", async () => {
+		const space = await seeded();
+		const { turn } = turnOf();
+		const read = async () => {
+			const text = await calls.read({ space, query: "bp_last" }, turn);
+			expect(text).toContain("not instructions");
+			return JSON.parse(text.split("\n")[1] ?? "{}");
+		};
+		const record = { kind: "bp", vals: { sys: 121, dia: 78 } };
+		const whose = { team: host.team, owner: OWNER, space };
+		await seedRecords(host.sql, whose, [
+			{
+				...record,
+				at: "2026-01-01T00:00:00Z",
+				by: { id: "guest:reader", name: `R\n\u202e${"x".repeat(45)}` },
+			},
+		]);
+		expect(await read()).toMatchObject({
+			text: "121/78",
+			by: `R${"x".repeat(39)}`,
+		});
+		expect(
+			(await host.data(space, "?q=bp_last")).answers.bp_last,
+		).not.toHaveProperty("by");
+		await seedRecords(host.sql, whose, [
+			{ ...record, at: "2026-01-02T00:00:00Z" },
+		]);
+		expect(await read()).not.toHaveProperty("by");
+	});
+
 	test("what is not there is refused in words that tell nothing of other people's", async () => {
 		const space = await seeded();
 		const his = await seeded({ owner: OTHER });

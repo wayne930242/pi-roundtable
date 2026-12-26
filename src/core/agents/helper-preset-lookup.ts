@@ -1,5 +1,6 @@
 import { AgentError } from "../domain/errors.ts";
 import { isHelper } from "./agent-rules.ts";
+import { kindNamed } from "./helper-kinds.ts";
 import type {
 	OwnedPreset,
 	PresetSharing,
@@ -13,8 +14,14 @@ export interface FoundPreset {
 	ref: string;
 }
 
-const refOf = (agent: string, preset: UsablePreset): string =>
-	preset.agent === agent ? preset.name : `${preset.agent}/${preset.name}`;
+const refOf = (
+	ctx: TeamContext,
+	agent: string,
+	preset: UsablePreset,
+): string =>
+	preset.agent === agent && !kindNamed(ctx, preset.name)
+		? preset.name
+		: `${preset.agent}/${preset.name}`;
 
 /** The presets others share with the knight, of agents still active. */
 export async function sharedPresets(
@@ -62,13 +69,15 @@ export async function findPreset(
 	const [only] = matches;
 	if (only && matches.length === 1) {
 		const { agent: _agent, ...preset } = only;
-		return { preset, ref: refOf(agent, only) };
+		return { preset, ref: refOf(ctx, agent, only) };
 	}
 	if (matches.length > 1)
 		throw new AgentError(
-			`Several knights share a preset "${name}"; name one of ${matches.map((p) => refOf(agent, p)).join(", ")}.`,
+			`Several knights share a preset "${name}"; name one of ${matches.map((p) => refOf(ctx, agent, p)).join(", ")}.`,
 		);
-	const names = (await usablePresets(ctx, agent)).map((p) => refOf(agent, p));
+	const names = (await usablePresets(ctx, agent)).map((p) =>
+		refOf(ctx, agent, p),
+	);
 	throw new AgentError(
 		names.length > 0
 			? `You have no preset "${ref}". Your presets: ${names.join(", ")}.`
@@ -101,7 +110,11 @@ export function checkSharing(
 }
 
 /** One line of `helper_preset_list`: a shared preset by its qualified name and its agent. */
-export function presetLine(agent: string, preset: UsablePreset): string {
+export function presetLine(
+	ctx: TeamContext,
+	agent: string,
+	preset: UsablePreset,
+): string {
 	const prompt = preset.prompt.replace(/\s+/g, " ").trim();
 	const head = prompt.length > 80 ? `${prompt.slice(0, 80)}…` : prompt;
 	const extras = [
@@ -109,15 +122,20 @@ export function presetLine(agent: string, preset: UsablePreset): string {
 		preset.model ? `model: ${preset.model}` : "",
 	].filter(Boolean);
 	const by = preset.agent === agent ? "" : ` [shared by ${preset.agent}]`;
-	return `${refOf(agent, preset)}${by}: "${preset.displayName}"${extras.length > 0 ? ` (${extras.join("; ")})` : ""}: ${head}`;
+	return `${refOf(ctx, agent, preset)}${by}: "${preset.displayName}"${extras.length > 0 ? ` (${extras.join("; ")})` : ""}: ${head}`;
 }
 
 /** A preset in full, as `helper_preset_list` with a name shows it. */
-export function presetText(found: FoundPreset): string {
+export function presetText(
+	ctx: TeamContext,
+	agent: string,
+	found: FoundPreset,
+): string {
 	const { preset, ref } = found;
 	const slash = ref.indexOf("/");
+	const shown = slash < 0 && kindNamed(ctx, ref) ? `${agent}/${ref}` : ref;
 	return [
-		`Preset "${ref}"${slash < 0 ? "" : ` (shared by ${ref.slice(0, slash)})`}`,
+		`Preset "${shown}"${slash < 0 ? "" : ` (shared by ${ref.slice(0, slash)})`}`,
 		`Display name: ${preset.displayName}`,
 		`Skills: ${preset.skills.length > 0 ? preset.skills.join(", ") : "none"}`,
 		...(preset.character?.class ? [`Class: ${preset.character.class}`] : []),

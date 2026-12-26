@@ -22,6 +22,7 @@ Then only a person whose principal holds the owner role gets in.
 - [Requirements](#requirements) and [Install](#install)
 - [The owner app](#the-owner-app): rooms, cards, [modes](#modes-yolo-and-long-running), [dispatch threads](#dispatch-threads), [incoming webhooks](#incoming-webhooks), [pins and folders](#pins-and-folders), [the chat home](#the-chat-home), [uploads](#uploads), [characters](#characters-in-the-page), [the Camelot look](#the-camelot-look), [the round table](#the-round-table), [the files pane](#the-files-pane)
 - [The task board](#the-task-board) and [reading archived conversations](#reading-archived-conversations)
+- Spaces: [knights and the Space Builder](#knights-and-the-space-builder), [daily totals](#daily-totals) and [guests](#guests-in-shared-spaces)
 - [Members and the gate](#members-and-the-gate): [who is let in](#who-is-let-in), what each tier sees, and the steps owed before the app opens
 - [Install on a device](#install-on-a-device) and [Notifications](#notifications)
 - [Authentication](#authentication) and the [threat model](#threat-model)
@@ -31,7 +32,7 @@ Then only a person whose principal holds the owner role gets in.
 
 ## Requirements
 
-- Bun 1.4.4 or later, and pi-roundtable `>=0.65.0 <0.66.0` as a peer dependency.
+- Bun 1.4.4 or later, and pi-roundtable `>=0.67.0 <0.68.0` as a peer dependency.
 - The host must run on the machine that holds its data directory: the console reads `<dataDir>/sessions` from disk, and the app keeps its files and keys under `<dataDir>/web/`.
 - An agent team: `agents` in the configuration, with or without `discord`. Without Discord the host also needs a surface that hosts rooms, and this plugin is one; the start fails otherwise, naming the fix.
 - A way to authenticate the owners (see [Authentication](#authentication)): a password, Cloudflare Access or a verifier of your own in front of the listener, or `none` on a listener only the owner reaches.
@@ -494,6 +495,136 @@ Timed standing tasks also need the host's scheduler to pick up `TASK_LEDGER`.
 Each scheduled run that dispatches opens its own campaign from the owner's confirmed handoff and keeps the standing task's to-do board.
 The owner can pause or remove the schedule and continue manually.
 
+## Knights and the Space Builder
+
+With [`spaces`](#options) set and helpers on, knights have a built-in [helper](../../docs/plugins.md#helperkinds-built-in-helpers-for-a-job), `space-builder`.
+A knight asks it with `helper_create`, with `preset: "space-builder"`, a `task` of at most 2,000 characters and `on`:
+
+| `on` | Means |
+|---|---|
+| `new` | A new Space, in a draft of its own |
+| A Space's id from `space_list` | A change to that Space |
+| `new:<draft>` | Go on with a draft, as when the Builder asked a question |
+
+Only an owner's own turn can ask: a task, or a room turn that nobody handed over.
+One report comes back: the link to the live version, a question, a drawing that waits, or why nothing changed.
+The knight answers a question with another call on the returned `on`.
+In a shared room the cards show only the state: `At work.`, `Done.` or `Not done.`
+When the owner who asked is the only reader, the request card shows the task and the result card can distinguish a question, a drawing awaiting review or a job the owner stopped.
+Each card records what was true when posted: approving or discarding a drawing does not update an earlier card.
+
+The Builder's drawing goes live by itself unless it has to wait for the owner's press:
+
+- A new or changed button that asks a knight or starts a task speaks in the owner's name, so it waits. A button that starts a task also waits when the Space's name, its page's name or what it reads changes.
+- A change to a Space that someone else can read waits when they could see a difference: its name, its cover, what the page shows or reads, or what the sharing sheet would disclose.
+
+A knight cannot press the build button, restore a version, archive or share.
+The owner can stop a knight's run on the page while it thinks or builds.
+
+Knights have their own count of 10 requests an hour for each owner, all knights together and answers included, apart from the owner's 20.
+Knights make a new Space only while the owner has fewer than 25.
+A call is refused while the Builder works on that Space or draft, when the Space is archived, or when the owner's own unpublished drawing there is under an hour old.
+
+A draft stands on the shelf, before a Space comes of it, while the Builder works, asks, waits or fails.
+Opening it shows its conversation, where the owner can answer and review the drawing.
+The owner can choose **Discard draft** there while the Builder is idle, or stop the work first.
+This removes the draft from the shelf and closes its conversation on every page.
+If the drawing has changed, the page shows the new drawing for review before the owner can discard it.
+A draft left on the shelf expires 7 days after its last answer or drawing.
+
+### Upgrading and rolling back beside 0.66.1
+
+Stop all 0.66.1 hosts before upgrading.
+Before rolling back to 0.66.1:
+
+- Finish or stop every helper kind's job started from a room. An older host can send a pending job to an agent with the kind's name.
+- Finish or dismiss pending approvals. An older host cannot list approvals while one carries the new handoff mark.
+
+Hosts that do not recognize the `discarded` flag show discarded drafts again on rollback.
+On 0.66.1, knights' drafts appear without attribution in the owner's new-Space conversation and move into the next Space created there.
+
+## Daily numbers in Spaces
+
+Each `SpaceSource` in `spaces.sources` can set `days` to a whole number from 3 to 366 to limit how many days `read` gets in one call.
+Without it, the host can ask for up to 366 days at once.
+With it, a refresh asks for today and the previous two days first, then fills gaps from newest to oldest, pausing 30 seconds between calls.
+Each call gets one inclusive range, `from` through `to`, and has 20 seconds to answer.
+The host looks back 14 days or as far as the longest query that uses the source in the owner's live Spaces, whichever is longer.
+That includes `onDays` conditions and a longer range the owner selects on a chart.
+Without a range or a filter, `last` needs 14 days and a limit of `n` rows needs at least `n` days, up to 366, in either display order.
+Other queries without a range need 366 days.
+
+The page shows each batch as it arrives and tells the owner when older days are still missing.
+The timestamp is for the newest three days, not the last batch.
+A press during a batch refreshes the newest days as soon as that call ends.
+Numbers from the three days still open to corrections are checked again once those days fall outside that window.
+The host asks again about empty days daily, or weekly for batched days more than seven days old.
+
+If a batch fails, the host keeps the earlier batches and tries half the failed range at the next refresh.
+If a day fails twice on its own, each time after a successful refresh of the newest days, the page marks it unavailable.
+The host continues with older days and retries that day a week later.
+After a restart, opening the Space resumes the work.
+
+### Daily totals
+
+A kind with `days` can have several records a day.
+A query with `pick: "rows"` and `daily` gives one read-only row for each day instead.
+`daily` is `sum`, `avg`, `count`, `last`, `min` or `max`:
+
+```json
+{ "from": "drink", "pick": "rows", "daily": "sum", "of": "ml", "days": 7 }
+```
+
+The query needs `days`, and `of` names a number field except with `count`; `limit` counts days.
+Filters apply to records before they are grouped.
+A day is a calendar day in the host's time zone (`env.timeZone`), or UTC without one.
+The answer's `value` and `text` are today's, and numbers are written in the host's language.
+With `sum` and `count`, a day without a matching record is 0 from the first matching record on.
+Before it, and with the other measures, the value is `null` and the text is `—`.
+A source already has one number a day, so it takes no `daily`.
+
+## Guests in shared Spaces
+
+An owner can invite someone to a Space without giving them a console account.
+In the Space’s sharing sheet, enter the guest’s Google address and choose **Invite**.
+Copy the invitation and send it yourself: the app does not send email.
+The link is the same for everyone and grants no access by itself.
+The guest can read the shared pages and add entries where the page offers a form.
+The owner's knights can read those entries and the writer's name.
+
+To enable invitations, set `spaces.guests` alongside the other [Space options](#options).
+Use a separate HTTPS hostname, a dedicated Unix socket listener and a separate Google web client with `https://shared.example.test/auth/callback` as its redirect URI, substituting your hostname.
+Route only that hostname to the guest socket, preserve the `Host` header and have your proxy set `CF-Connecting-IP` from a trusted source for the sign-in rate limit.
+Have the proxy overwrite `X-Forwarded-Proto` with the visitor’s original scheme (`http` or `https`).
+With `http`, the guest listener redirects allowed GET requests to HTTPS on the configured hostname before setting a sign-in cookie and refuses other methods.
+Without that header, the proxy must enforce HTTPS itself.
+Keep the console on its own listener.
+
+```ts
+const guests = {
+	hostname: "shared.example.test",
+	listener: "guests",
+	ownerName: "Sam", // visible even before sign-in
+	owners: ["sam@example.test"],
+	clientId,
+	clientSecret,
+};
+```
+
+List all owners' addresses in `owners` and any additional Google subject IDs to refuse in `ownerSubs`.
+The guest entry also refuses Google accounts linked to an owner.
+The host creates `web/guest.key` under its data directory unless `keyFile` names another `guest-<name>.key` there.
+The guest page comes from `dist-guest` beside the console's asset directory.
+Omit `spaces.guests` to leave the guest listener and invitation routes off.
+
+The guest has 14 days to sign in with a verified Gmail or Google Workspace address.
+Each session lasts 30 days from sign-in, and signing out ends only that session.
+The guest page checks for changes every 30 seconds while visible and when the guest returns to it.
+If the session expires, the guest can sign in with the same account on the same browser to resume a draft.
+Signing out asks before discarding drafts for that account on this device.
+Stopping a share removes one Space; ending the invitation removes all its shares and signs the guest out on every device.
+The team can have 20 guests, including expired invitations the owner has not ended or renewed.
+
 ## Members and the gate
 
 By default the app lets in only owners, as it always has. With `admission: "access"` it lets in everyone the host's `IDENTITY` admits on the app's surface: owners, admins and members. The app never makes a rule of its own about who that is; it asks `IDENTITY`, whose `access` configuration decides.
@@ -896,7 +1027,7 @@ Every option is checked when the plugin is created, so a bad setting stops the h
 | `appearance.pocket` | `false` | Enable private Markdown notes for each owner in the [task workspace](#the-task-board) with legacy navigation off. Every knight can read and change the notes of the owner it works for, and an owner can invite one to write along in an open note. Titles can use up to 512 UTF-8 bytes and bodies up to 64 KiB. |
 | `appearance.legacyNavigation` | `false` | On a host with the [task workspace](#the-task-board), show the configured room or chat list at the app root instead of opening the coordinator's chat. The list links to the task board. |
 | `appearance` | `{ look: "modern", home: "rooms", openCoordinator: false }` | `appearance.look` sets the default look and manifest splash colors (`modern`, `camelot` or `vellum`); the owner can switch looks in the app. `appearance.home` chooses the `rooms` or `chats` list. With `appearance.openCoordinator` on, the app root opens the coordinator’s chat if listed, otherwise the chosen list (see [The chat home](#the-chat-home)). |
-| `spaces`, `spaces.sources`, `spaces.builder`, `spaces.checker` | off | Keep Spaces for each owner: small tools made of parts, such as a log of readings with a chart, whose records the host stores. Needs the [task workspace](#the-task-board), `appearance.openCoordinator` and legacy navigation off. The task workspace then shows a shelf of an owner's Spaces and the pages of each, where records can be added, changed, removed and put back, and "Adjust" and the end of the shelf open the helper that changes and makes Spaces; the routes are `GET spaces` and below under `<mount>/api/`. A button can start a task with a knight or ask the coordinator, and a schedule of the owner's own can be paused, resumed and run once now; only the owner presses them. Spaces are made and changed by a built-in helper, the Builder: an owner says one sentence, the host asks a model once or a few times outside every conversation, checks the answer, draws the page it would make, and puts it live when the owner agrees; every version is kept and can be used again. In a shared Space, the plan, the list of versions and the undo notice tell the owner who would see additional records, calculations or schedules. The model reads the definition of that Space, the last lines said to the Builder, and the names of sources, active agents and the owner's own schedules, but no record, number, note, conversation or name of another person. It is `builder.model`, a `<provider>/<id>`, or else the coordinator's. Knights get the tools `space_list`, `space_read` and `space_add`: in a turn for an owner each reads all of that owner's Spaces and can add entries, and none changes or removes one. `sources` lists the daily numbers a Space may show, each `{ id, name, series, read }`. The host calls `read({ ownerId, series, from, to, signal })` for the owner alone, with a limit of 20 seconds, when they open a Space whose copy is over an hour old or press "Fetch again", and keeps `{ day, value }` by series; a failure leaves the last good copy. A page can hold a custom part, a small program in a frame that reaches nothing outside of it; it is shown only in a browser that has just proved that it holds such a frame, which is Chromium 152 or later, and anywhere else its place says so. `checker` is a sealed browser, such as `sealedBrowser()` of `pi-roundtable-browser`. With one, the Builder may write a custom part for what no ready part shows; after the owner agrees, the model writes its code from what the part is to do, the names of what it reads and invented records, and the page is tried in that browser before it goes live, with up to three repairs. A build takes at most 18 model calls and ten minutes of work, or 30 minutes including the wait for checks. A checker that queues jobs by `owner` calls `onQueue(true)` when a job starts waiting and `onQueue(false)` when it starts running. Without those calls the whole wait counts as work. Without a checker no custom part is added or changed. |
+| `spaces`, `spaces.sources`, `spaces.builder`, `spaces.checker` | off | Keep Spaces for each owner: small tools made of parts, such as a log of readings with a chart, whose records the host stores. Needs the [task workspace](#the-task-board), `appearance.openCoordinator` and legacy navigation off. The task workspace then shows a shelf of an owner's Spaces and the pages of each, where records can be added, changed, removed and put back, and "Adjust" and the end of the shelf open the helper that changes and makes Spaces; the routes are `GET spaces` and below under `<mount>/api/`. A button can start a task with a knight or ask the coordinator, and a schedule of the owner's own can be paused, resumed and run once now; only the owner presses them. Spaces are made and changed by a built-in helper, the Builder: an owner says one sentence, the host asks a model once or a few times outside every conversation, checks the answer, draws the page it would make, and puts it live when the owner agrees; every version is kept and can be used again. In a shared Space, the plan, the list of versions and the undo notice tell the owner who would see additional records, calculations or schedules. The model reads the definition of that Space, the last lines said to the Builder, and the names of sources, active agents and the owner's own schedules, but no record, number, note, conversation or name of another person. It is `builder.model`, a `<provider>/<id>`, or else the coordinator's. Knights get the tools `space_list`, `space_read` and `space_add`: in a turn for an owner each reads all of that owner's Spaces and can add entries, and none changes or removes one. `sources` lists the daily numbers a Space may show, each `{ id, name, series, read }` with an optional [day limit per call](#daily-numbers-in-spaces). The host calls `read({ ownerId, series, from, to, signal })` for the owner alone, with a limit of 20 seconds, when they open a Space whose copy is over an hour old or press "Fetch again", and keeps `{ day, value }` by series; a failure leaves the last good copy. A page can hold a custom part, a small program in a frame that reaches nothing outside of it; it is shown only in a browser that has just proved that it holds such a frame, which is Chromium 152 or later, and anywhere else its place says so. `checker` is a sealed browser, such as `sealedBrowser()` of `pi-roundtable-browser`. With one, the Builder may write a custom part for what no ready part shows; after the owner agrees, the model writes its code from what the part is to do, the names of what it reads and invented records, and the page is tried in that browser before it goes live, with up to three repairs. If the provider refuses a picture of a failed check, the Builder retries once with the text alone, within the same deadline. Both attempts count. A build takes at most 18 model calls and ten minutes of work, or 30 minutes including the wait for checks. A checker that queues jobs by `owner` calls `onQueue(true)` when a job starts waiting and `onQueue(false)` when it starts running. Without those calls the whole wait counts as work. Without a checker no custom part is added or changed. |
 | `title` | `Roundtable` | The page's heading, `<title>` (set in the served HTML, so a tab and a search result have it before the script runs), `og:title` and the installed app's name. |
 | `description` | a line derived from `title` | The page's `<meta name="description">` and `og:description`, for search results and link previews. |
 | `presentation` | English | `{ locale, messages }`: locale controls dates and document language, and `zh-TW` also selects the [built-in Traditional Chinese wording](#presentation-and-built-in-zh-tw); English source strings are dictionary keys for labels, descriptions, confirmations, and API errors. |

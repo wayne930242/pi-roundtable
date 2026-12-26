@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { useSpaces } from "../lib/space-live.ts";
+import { kit } from "./page-kit.ts";
 import { toldValue, unread } from "./parts/bits.tsx";
 import type { PartView } from "./parts/registry.tsx";
 import { useSpace } from "./space-context.ts";
@@ -31,7 +31,7 @@ export function CustomPlace(view: PartView<"Custom">) {
 				{...view}
 				space={space}
 				wording={WORDING}
-				talks={useSpaces()?.talks}
+				talks={kit.useTalks()}
 				note={unread(space, view.reads).note}
 			/>
 		</Suspense>

@@ -380,6 +380,8 @@ describeDb("the owner app over a real host", () => {
 	test("yolo approvals are shown in the room", async () => {
 		const tab = await Client.open(app, { "x-actor": "owner" });
 		if (!tab) throw new Error("the owner was refused");
+		// The upgrade alone does not admit the socket to live owner broadcasts.
+		await tab.take(ofType("ready"));
 		const modes = app.host.context.services.get(MODES);
 		modes.autoApproved({
 			channel: SCOUT,
@@ -400,6 +402,11 @@ describeDb("the owner app over a real host", () => {
 			tool: "shell",
 			action: "write notes.txt",
 		});
+		// A tab that was still connecting gets the same line from room history.
+		const page = (await (
+			await rest(app, `rooms/${encodeURIComponent(SCOUT)}/messages`)
+		).json()) as MessagesView;
+		expect(page.messages).toContainEqual(line.message);
 		tab.close();
 	});
 

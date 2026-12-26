@@ -25,7 +25,8 @@ export function drawingState(
 	for (const { props } of partsOf(def, "Chart")) {
 		const query = def.queries[props.query];
 		const kind = def.kinds.find((k) => k.id === query?.from);
-		if (!kind || !query) continue;
+		if (!kind || !query || query.daily === "count" || query.daily === "sum")
+			continue;
 		const fields =
 			props.form === "pair"
 				? kind.fields.filter((f) => !f.retired && f.type === "number")

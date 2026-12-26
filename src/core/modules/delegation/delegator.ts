@@ -20,6 +20,7 @@ export const RESEARCH_HANDOFF = Symbol("research handoff");
 
 export interface DelegationJob {
 	id: number;
+	helperHandoff?: true;
 	/** Where the report comes back as a turn. */
 	channel: ChannelKey;
 	/** The channel of the owner's turn that started it, which hosts its thread; absent where no thread opens. */
