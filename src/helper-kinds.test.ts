@@ -64,6 +64,15 @@ describeDb("built-in helpers", () => {
 		expect(list).toStartWith(
 			'desk [built in]: "Desk": Check a document.\ncoordinator/desk: "Old"',
 		);
+		const detail = await asCoordinator((scope) =>
+			fx.team.helperPreset(scope, { kind: "list", name: "coordinator/desk" }),
+		);
+		expect(detail).toStartWith('Preset "coordinator/desk"\n');
+		await expect(
+			asCoordinator((scope) =>
+				fx.team.helperPreset(scope, { kind: "list", name: "missing" }),
+			),
+		).rejects.toThrow("Your presets: coordinator/desk.");
 		await expect(fx.team.savePreset("coordinator", preset)).rejects.toThrow(
 			/built in/,
 		);
