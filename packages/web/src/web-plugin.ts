@@ -455,7 +455,7 @@ async function build(
 	);
 	if (guest) http.push(guest.route);
 	return {
-		...(rooms ? { tools: webTools(slots, app) } : {}),
+		...(rooms ? webTools(slots, app) : {}),
 		services: [
 			{
 				name: "web-console",

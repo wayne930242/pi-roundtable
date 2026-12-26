@@ -10,6 +10,7 @@ import {
 	type TurnRequest,
 } from "pi-roundtable";
 import { describeDb, partial, type TestHost } from "pi-roundtable/testing";
+import { builtInMessages } from "../i18n/index.ts";
 import { until } from "../testing/app-fixture.ts";
 import {
 	answerFor,
@@ -59,7 +60,10 @@ const sheet = (text = "Today", button = false): SpaceDef => ({
 
 type Factory = NonNullable<ReturnType<SessionToolSnapshot["factory"]>>;
 type Api = Parameters<Factory>[0];
-type Tool = Parameters<Api["registerTool"]>[0];
+type Tool = Pick<
+	Parameters<Api["registerTool"]>[0],
+	"name" | "description" | "parameters" | "execute"
+>;
 
 /** Register the real extensions for the current knight, including the task-specific ones. */
 async function registered(host: TestHost, agent: AgentTurnScope) {
@@ -179,7 +183,9 @@ describeDb("the Space Builder as a built-in helper", () => {
 	test("an owner sees the localized name, the English guide and the two Space tool directions", async () => {
 		await boot({ locale: "zh-TW" });
 		const list = await room(({ call }) => call("helper_preset_list"));
-		expect(list).toStartWith('space-builder [built in]: "空間小幫手": ');
+		const name = builtInMessages("zh-TW")?.["Space Builder"];
+		expect(name).toBeDefined();
+		expect(list).toStartWith(`space-builder [built in]: "${name}": `);
 		const guide = await room(({ call }) =>
 			call("helper_preset_list", { name: preset }),
 		);
@@ -344,9 +350,9 @@ describeDb("the Space Builder as a built-in helper", () => {
 			session: channel,
 		});
 		expect(tools.has("space_list")).toBe(false);
-		expect(
-			tools.get("helper_create")?.parameters.properties,
-		).not.toHaveProperty("on");
+		expect(tools.get("helper_create")?.parameters).not.toHaveProperty(
+			"properties.on",
+		);
 		const snapshot: {
 			"a agent session": { tools: { name: string; description: string }[] };
 		} = await Bun.file(

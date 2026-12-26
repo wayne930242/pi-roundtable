@@ -41,6 +41,8 @@ export interface SpaceDesk {
 	definitions: Definitions;
 	telling: Telling;
 	sources: Readonly<Record<Id, SourceInfo>>;
+	/** The built-in helper's name, only where knights can dispatch it. */
+	builder?: string;
 	/** The address the person opens a Space at. */
 	linkOf(space: string): string;
 	/** A knight added something to a Space. */
@@ -292,10 +294,13 @@ const space = Type.String({ description: "The Space's id, from space_list" });
 /** The tools a knight works in its owner's Spaces with: it reads all of them, and adds. */
 export function spaceTools(desk: SpaceDesk): ToolContribution[] {
 	const calls = spaceCalls(desk);
+	const build = desk.builder
+		? ` To make or change a Space, ask the helper ${desk.builder}.`
+		: "";
 	return [
 		defineTool({
 			name: "space_list",
-			description: `Lists the person's Spaces: the kinds of records each holds, with their fields, and its queries. ${RULE}`,
+			description: `Lists the person's Spaces: the kinds of records each holds, with their fields, and its queries. ${RULE}${build}`,
 			parameters: Type.Object({}),
 			minTier: "owner",
 			private: true,
@@ -303,7 +308,7 @@ export function spaceTools(desk: SpaceDesk): ToolContribution[] {
 		}),
 		defineTool({
 			name: "space_read",
-			description: `Reads a Space: the records of a kind, or the answer of one of its queries, such as daily numbers from a watch; the newest ${ROWS} at most. With the Space alone it tells what kinds and queries there are. Do not copy records into a room others read unless asked. ${RULE}`,
+			description: `Reads a Space: the records of a kind, or the answer of one of its queries, such as daily numbers from a watch; the newest ${ROWS} at most. With the Space alone it tells what kinds and queries there are. Do not copy records into a room others read unless asked. ${RULE}${build}`,
 			parameters: Type.Object({
 				space,
 				kind: Type.Optional(

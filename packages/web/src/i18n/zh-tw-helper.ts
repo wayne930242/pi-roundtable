@@ -1,6 +1,7 @@
 /** The built-in zh-TW wording of the Helper that makes and changes Spaces: part of `ZH_TW`. */
 export const ZH_TW_HELPER: Readonly<Record<string, string>> = {
 	Helper: "小幫手",
+	"Space Builder": "空間小幫手",
 	Adjust: "調整",
 	"Adjust {name}": "調整「{name}」",
 	"At work": "正在做",
