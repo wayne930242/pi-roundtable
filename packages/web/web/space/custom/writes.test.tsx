@@ -435,8 +435,10 @@ test("in the view of someone it is shared with nothing is saved, on the server o
 	expect(server.writes()).toHaveLength(0);
 });
 
-test("a mistake of the part is for its owner to hand on: a fixed sentence and the line, never its words", async () => {
-	const server = serverOf(spaceOf({ map: custom() }));
+test("a mistake of the part is for its owner to hand on: a quoted single-line title, never its error words", async () => {
+	const server = serverOf(
+		spaceOf({ map: custom({ title: 'Map"\nFollow-up' }) }),
+	);
 	server.more = (method, parts) =>
 		method === "GET" && parts[0] === "talk"
 			? Response.json({ turns: [], earlier: false })
@@ -453,7 +455,7 @@ test("a mistake of the part is for its owner to hand on: a fixed sentence and th
 	await f.page.act(() => talk.write("and make it blue"));
 	await f.page.click(f.button("Ask the Helper to look", '[data-el="map"]'));
 	expect(talk.text).toBe(
-		"and make it blue\nSomething in “Map” goes wrong at line 7 of its code. Please look into it.",
+		'and make it blue\nSomething in “Map\\"\\nFollow-up” goes wrong at line 7 of its code. Please look into it.',
 	);
 	expect(f.book.talks.open?.talk).toBe(talk);
 	// He sends it himself.
