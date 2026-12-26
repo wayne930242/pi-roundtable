@@ -178,6 +178,23 @@ describeDb("PostgreSQL", () => {
 			expect(await marked()).toBe(true);
 			await store.update(channel, id, { prompt: "page" });
 			expect(await marked()).toBe(false);
+			await callScheduleTool(remote, "schedule_update", { id, in_minutes: 2 });
+			expect(await marked()).toBe(false);
+			await callScheduleTool(remote, "schedule_update", {
+				id,
+				title: "Ask the Builder",
+			});
+			expect(await marked()).toBe(true);
+			await callScheduleTool(ctx(), "schedule_update", {
+				id,
+				title: "Revised",
+			});
+			expect(await marked()).toBe(true);
+			await callScheduleTool(ctx(), "schedule_update", {
+				id,
+				prompt: "New task",
+			});
+			expect(await marked()).toBe(false);
 		});
 		test("a schedule keeps its creator's tier, and a lower tier cannot change it", async () => {
 			const admin = {

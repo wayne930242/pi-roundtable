@@ -223,6 +223,7 @@ export function useTeamFixture(
 		/** The temp knights' limits the team is built with; left out, the defaults. */
 		helpers?: AgentTeamOptions["helpers"];
 		helperKinds?: AgentTeamOptions["helperKinds"];
+		privateReader?: AgentTeamOptions["privateReader"];
 	} = {},
 ): void {
 	const { local = false } = options;
@@ -357,6 +358,7 @@ export function useTeamFixture(
 				promptSections: () => script.prompt,
 				pluginTools: () => script.tools,
 				helperKinds: options.helperKinds,
+				privateReader: options.privateReader,
 				pluginWithheldFromHelpers: () => script.withheld,
 				models: {
 					defaults: {
@@ -431,7 +433,7 @@ export function deleteChannel(channelId: string): void {
 export const identity: { current?: Pick<IdentityService, "speakerFor"> } = {};
 
 export async function restart(during?: FakeRuntime["during"]): Promise<void> {
-	team.stop();
+	await team.stop();
 	queue = channelQueue();
 	runtime = new FakeRuntime();
 	runtime.during = during;

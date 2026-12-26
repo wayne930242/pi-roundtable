@@ -421,6 +421,7 @@ export class SessionFactory {
 						() => ({
 							...readers.turn(),
 							privateReport: !worker && current()?.privateReport,
+							helperKinds: this.link().helperKinds,
 						}),
 						this.#options.soleOwner,
 					),

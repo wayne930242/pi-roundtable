@@ -22,6 +22,7 @@ import {
 	uuid,
 } from "../testing/builder-host.ts";
 import { ORIGIN } from "../testing/e-host.ts";
+import { peerHost, startPeer } from "../testing/helper-peer.ts";
 import { personOf, shareWith } from "../testing/shared-space.ts";
 import { OTHER, OWNER } from "../testing/space-host.ts";
 import { seedSpace } from "../testing/space-seed.ts";
@@ -120,6 +121,14 @@ type Act<T> = (
 ) => Promise<T>;
 
 describeDb("the Space Builder as a built-in helper", () => {
+	const role = process.env.ROUNDTABLE_HELPER_PEER;
+	if (role) {
+		test("a peer watching helper jobs", async () => {
+			const { team, bare } = JSON.parse(role);
+			await peerHost(team, bare);
+		}, 60000);
+		return;
+	}
 	let host: BuilderHost;
 	let act: Act<void> | undefined;
 	const boot = async (options: Parameters<typeof builderHost>[0] = {}) => {
@@ -143,6 +152,7 @@ describeDb("the Space Builder as a built-in helper", () => {
 		run: Act<T>,
 		who = OWNER,
 		provenance?: "handoff",
+		destination: `app:${string}` = channel,
 	): Promise<T> {
 		let reply: T | undefined;
 		act = async (tools, turn) => {
@@ -154,7 +164,7 @@ describeDb("the Space Builder as a built-in helper", () => {
 						.get(BACKGROUND_TURNS)
 						.runErrorReport(channel, "Check")
 				: await host.testHost.conversations.background({
-						channel,
+						channel: destination,
 						turnId: uuid(),
 						target: PERSONAL_TARGET.name,
 						text: "Check",
@@ -413,6 +423,51 @@ describeDb("the Space Builder as a built-in helper", () => {
 		expect(lastPlan(talk)).toMatchObject({ state: "open", waiting: "button" });
 	}, 15000);
 
+	for (const scenario of ["unknown knight", "no kind", "busy room"]) {
+		test(`a second host leaves a live helper with its holder: ${scenario}`, async () => {
+			const team = uuid();
+			await boot({ team });
+			const bare = scenario === "no kind";
+			if (bare) await dispatch();
+			const peer = await startPeer(import.meta.path, team, bare);
+			try {
+				if (scenario === "unknown knight") {
+					await room(({ call }) =>
+						call("agent_create", {
+							name: "newbie",
+							display_name: "Newbie",
+							prompt: "You help.",
+							task: "Say hello.",
+						}),
+					);
+					expect(
+						await room(
+							({ call }) => call("helper_create", request()),
+							OWNER,
+							undefined,
+							"app:agent.newbie",
+						),
+					).toContain("Working on it");
+				} else if (!bare) await dispatch();
+				const next = await host.model.next();
+				await peer.sweep();
+				if (scenario === "busy room") {
+					await room(async () => {
+						next.answer(JSON.stringify(answerFor(sheet())));
+						// Beyond the Builder's 5 s poll on the other host. A's channel queue still belongs to this turn.
+						await Bun.sleep(6000);
+						expect(await peer.reports()).toBe(0);
+						return "done";
+					});
+				} else next.answer(JSON.stringify(answerFor(sheet())));
+				await until(async () => reports()[0]);
+				expect(reports()).toHaveLength(1);
+				expect(await peer.reports()).toBe(0);
+			} finally {
+				await peer.stop();
+			}
+		}, 30000);
+	}
 	test("a restart during thinking resumes the same job and delivers exactly one report", async () => {
 		const team = uuid();
 		await boot({ team });

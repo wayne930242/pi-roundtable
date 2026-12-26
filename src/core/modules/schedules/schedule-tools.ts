@@ -22,6 +22,7 @@ import {
 } from "./recurrence.ts";
 import { planKey } from "./schedule-plan.ts";
 import {
+	changesTurnText,
 	type NewSchedule,
 	PgScheduleStore,
 	type Schedule,
@@ -364,10 +365,8 @@ export async function prepareScheduleSave(
 	}
 	if (input.title !== undefined)
 		change.title = text(input, "title", TITLE_CHARS);
-	if (input.prompt !== undefined) {
+	if (input.prompt !== undefined)
 		change.prompt = text(input, "prompt", limits.promptChars);
-		if (ctx.helperHandoff) change.helperHandoff = true;
-	}
 	if (hasTiming(input)) {
 		const [recurrence, next] = timing(ctx, input);
 		change.recurrence = recurrence;
@@ -398,6 +397,9 @@ export async function prepareScheduleSave(
 	if (timeLimit !== undefined) change.timeLimitMinutes = timeLimit;
 	if (change.precheck) change.precheckScript = null;
 	if (change.precheckScript) change.precheck = null;
+	if (ctx.helperHandoff && changesTurnText(change)) change.helperHandoff = true;
+	if (change.prompt && ctx.author.tier !== "owner" && schedule.helperHandoff)
+		change.helperHandoff = true;
 	if (Object.keys(change).length === 0)
 		throw new ScheduleError(
 			"give a title, prompt, timing, precheck, precheck_script, paused, or time_limit_minutes to change",

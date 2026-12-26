@@ -207,11 +207,13 @@ function Draft({
 					</>
 				)}
 			</span>
-			<span className="space-see">
-				<span className="space-topic">
-					{open ? t("Just a drawing so far") : topic}
+			{busy || open || question ? (
+				<span className="space-see">
+					<span className="space-topic">
+						{open ? t("Just a drawing so far") : topic}
+					</span>
 				</span>
-			</span>
+			) : null}
 			{open ? (
 				<Waiting />
 			) : busy ? null : (

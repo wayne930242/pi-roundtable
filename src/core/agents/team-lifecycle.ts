@@ -43,10 +43,10 @@ export class TeamLifecycle {
 	}
 
 	/** Ends the background avatar refresh: nothing is rendered, written or logged after it. */
-	stop(): void {
+	stop() {
 		this.#stopped.abort();
 		this.helpers.stop();
-		this.#ctx.turns.jobs.close();
+		return this.#ctx.turns.jobs.close();
 	}
 
 	/**

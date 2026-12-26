@@ -82,6 +82,8 @@ test("a shelf with only drafts shows all states in server order before the new b
 	expect(books()[2]?.textContent).toContain("Water log");
 	expect(books()[2]?.textContent).toContain("A drawing is waiting for you");
 	expect(books()[3]?.textContent).toContain("Not done");
+	expect(books()[3]?.textContent?.match(/Water every day/g)).toHaveLength(1);
+	expect(books()[3]?.textContent).toContain("Requested by Scout");
 	drafts.shift();
 	await f.page.act(() => f.book.talks.changed([key]));
 	await f.until(() => books().length === 4, "updated shelf");
@@ -152,6 +154,19 @@ test("a draft that has ended leads back to the shelf, never to another new Space
 	expect(f.find(`a[href="${hrefFor("space")}"]`)).not.toBeNull();
 	expect(f.box()).toBeNull();
 	expect(f.book.talks.on).toBe(true);
+});
+
+test("a failed draft says why and takes another request there", async () => {
+	const b = builderServer();
+	dispatch(b);
+	b.fail("no_idea", {}, key);
+	await f.start({ over: b, at: key });
+	expect(f.said()).toContain("I cannot think of a way to do that.");
+	await f.press("Another way");
+	expect(document.activeElement).toBe(f.box());
+	await f.tell("Just a cup count");
+	expect(b.asks()[0]).toMatchObject({ draft, text: "Just a cup count" });
+	expect(f.said()).toContain("Thinking of a way");
 });
 
 test("the versions say who asked the Helper", async () => {

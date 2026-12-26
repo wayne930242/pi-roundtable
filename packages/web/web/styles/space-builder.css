@@ -84,7 +84,7 @@ aside.space-helper .space-helper-head {
 	display: grid;
 	flex: none;
 	place-items: center;
-	border-radius: 9px;
+	border-radius: 26%;
 	background: var(--accent);
 	color: var(--on-accent);
 }

@@ -2,7 +2,11 @@ import type {
 	AgentSession,
 	AgentSessionEvent,
 } from "@earendil-works/pi-coding-agent";
-import { isPrivateTool } from "../domain/private-tools.ts";
+import {
+	type HelperPrivacy,
+	isPrivateHelper,
+	isPrivateTool,
+} from "../domain/private-tools.ts";
 import type { HoldRefusal, TurnProgress } from "../domain/progress.ts";
 import type { interimPoster } from "./interim-text.ts";
 import type { PromptSlot } from "./prompt-slot.ts";
@@ -15,6 +19,7 @@ export function observeTurn(
 	session: AgentSession,
 	options: {
 		progress?: (event: TurnProgress) => void;
+		helperKinds?: HelperPrivacy;
 		slot: PromptSlot;
 		limits: TurnLimits;
 		interim: ReturnType<typeof interimPoster>;
@@ -27,6 +32,7 @@ export function observeTurn(
 	const progress = options.progress
 		? progressReporter(options.progress, {
 				refusalOf: (id) => slot.refusalOf(id),
+				helperKinds: options.helperKinds,
 			})
 		: undefined;
 	const unsubscribe = session.subscribe((event) => {
@@ -69,6 +75,7 @@ export interface ProgressReporter {
 }
 
 export interface ProgressReporterOptions {
+	helperKinds?: HelperPrivacy;
 	intervalMs?: number;
 	/**
 	 * Why a hold refused a tool's call, asked when a failed tool ends and read once; the gate that
@@ -149,7 +156,10 @@ export function progressReporter(
 		toolStart(id, tool, args) {
 			if (closed) return;
 			flush();
-			const preview = isPrivateTool(tool) ? undefined : toolPreview(args);
+			const preview =
+				isPrivateTool(tool) || isPrivateHelper(tool, args, options.helperKinds)
+					? undefined
+					: toolPreview(args);
 			send({
 				type: "tool_start",
 				id,

@@ -41,6 +41,10 @@ const sharingOf = (preset: PresetView, owner: string): string =>
  * with and who recruited from it. A row opens the same preset sheet as the knight's own sheet.
  */
 const PRESETS_CSS = `
+.steady-pane [data-presets-page] > .card-head { justify-content: flex-end; }
+.steady-pane [data-presets-page] > .actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(40%, 11rem)); }
+.steady-pane [data-presets-page] .search-field { min-width: 0; border-radius: 12px; padding-inline: 12px; background: var(--surface); }
+.steady-pane [data-presets-page] .search-field input { min-width: 0; width: 100%; padding-inline: 0; border: 0; background: transparent; }
 .preset-built-in { display: flex; align-items: flex-start; gap: 14px; overflow-wrap: anywhere; }
 .preset-built-in > svg { flex: none; padding: 8px; border-radius: 10px; background: var(--accent); color: var(--on-accent); box-sizing: content-box; }
 .preset-built-in small { display: block; margin-top: 3px; color: var(--muted); }
@@ -121,14 +125,7 @@ export default function PresetsPage() {
 							<Icon name="tool" size={20} />
 							<div>
 								<strong>{displayName}</strong>
-								<small>
-									{about ===
-									"Makes a new Space or changes an existing one for its owner."
-										? t(
-												"Makes a new Space or changes an existing one for its owner.",
-											)
-										: about}
-								</small>
+								<small>{t(about)}</small>
 								<small>{t("All knights can ask this helper.")}</small>
 							</div>
 						</div>

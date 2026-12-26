@@ -138,7 +138,6 @@ export class PiAgentRuntime implements AgentRuntime {
 				error: new AgentRunError(new HostStoppingError().message),
 			};
 		const key = request.agent?.session ?? request.channel;
-		// Resolve current scope; refuse a foreign private speaker before touching its session.
 		const conversation = await this.#sessions.conversation(key, request);
 		const refused = refusedSpeaker(conversation, request.speaker);
 		if (refused) return { ok: false, error: new AgentRunError(refused) };
@@ -216,6 +215,7 @@ export class PiAgentRuntime implements AgentRuntime {
 		);
 		const { turnMessages, toolCalls, close } = observeTurn(session, {
 			progress: request.progress,
+			helperKinds: this.#factory.link().helperKinds,
 			slot,
 			limits,
 			interim,

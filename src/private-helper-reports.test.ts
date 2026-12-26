@@ -4,13 +4,17 @@ import {
 	fauxAssistantMessage,
 	fauxText,
 	fauxThinking,
+	fauxToolCall,
 	type TranscriptContext,
 } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
+import type { TurnProgress } from "./core/domain/progress.ts";
 import {
 	guardHidesPrivateExchange,
 	memoryProjection,
 	summaryProjection,
 } from "./core/runtime/extensions/private-memory.ts";
+import { textToolsExtension } from "./core/runtime/text-tools.ts";
 import {
 	ANN,
 	BO,
@@ -25,6 +29,93 @@ const question = "Beside the private notes?";
 const on = "new:hidden-talk-id";
 const report = `${question} Answer on ${on}.`;
 const room = "fake:room";
+for (const task of ["accepted", "throws", "without on", undefined]) {
+	test(`private helper arguments are hidden even when the call ${task ?? "fails validation"}`, async () => {
+		const seen: TranscriptContext[] = [];
+		const starts: TurnProgress[] = [];
+		const args = {
+			preset: "desk",
+			...(task !== "without on" && { on }),
+			...(task && { task }),
+		};
+		const h = await isolationHost(
+			STORE(),
+			[
+				fauxAssistantMessage(fauxToolCall("helper_create", args), {
+					stopReason: "toolUse",
+				}),
+				() => fauxAssistantMessage([fauxThinking("secret"), fauxText("OK.")]),
+				...looking(seen, 1),
+			],
+			{
+				helperKinds: [
+					{
+						name: "desk",
+						private: true,
+						displayName: "Desk",
+						about: "Read.",
+						guide: "Ask.",
+						admits: () => true,
+						async start() {
+							throw new Error("unused");
+						},
+					},
+				],
+				sessionTools: [
+					{
+						name: "agent-tools",
+						phase: "tools",
+						snapshot: () => ({
+							revision: 0,
+							factory: () =>
+								textToolsExtension(
+									[
+										{
+											name: "helper_create",
+											label: "Helper",
+											description: "Ask a helper.",
+											parameters: Type.Object({
+												task: Type.String(),
+												preset: Type.String(),
+												on: Type.Optional(Type.String()),
+											}),
+											seal: () => ({
+												sealed: true,
+												privateTo: ANN.principalId,
+											}),
+											async run() {
+												if (task === "throws") throw new Error("offline");
+												return "Sent.";
+											},
+										},
+									],
+									TypeError,
+								),
+						}),
+					},
+				],
+				tiers: { helper_create: "member" },
+			},
+		);
+		try {
+			const result = await h.run(ANN, room, {
+				progress: (e) => {
+					if (e.type === "tool_start") starts.push(e);
+				},
+			});
+			await h.run(BO, room);
+			expect(JSON.stringify(seen)).not.toContain(
+				task === "without on" ? task : on,
+			);
+			expect(result).not.toHaveProperty("thinking");
+			expect(starts).toHaveLength(1);
+			expect(starts[0]).toMatchObject({ tool: "helper_create" });
+			expect(starts[0]).not.toHaveProperty("preview");
+		} finally {
+			await h.stop();
+		}
+	});
+}
 test("compaction and bridge checks keep a sealed report only for the same reader", () => {
 	const saved = [
 		{

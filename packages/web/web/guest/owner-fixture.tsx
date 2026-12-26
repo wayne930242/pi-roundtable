@@ -10,16 +10,16 @@ import type {
 } from "../../src/api-types.ts";
 import { ZH_TW } from "../../src/i18n/zh-tw.ts";
 import type { GuestInvited, SharesView } from "../../src/space/share-types.ts";
-import { RoomLog } from "../components/room-log.tsx";
+import { App } from "../app.tsx";
 import { api } from "../lib/api.ts";
 import { store } from "../lib/app-store.ts";
 import { ConfigContext } from "../lib/config.ts";
 import { loadKit } from "../lib/kit.ts";
 import { installSteadyStyle } from "../lib/steady-style.ts";
 import { teamApi } from "../lib/team-api.ts";
-import PresetsPage from "../pages/presets.tsx";
+
 import { builderServer } from "../space/builder/builder-fixture.ts";
-import { FixtureStage } from "../space/dispatch-fixture.tsx";
+import { FixtureStage, prepareApp } from "../space/dispatch-fixture.tsx";
 import { SpaceShelf } from "../space/shelf.tsx";
 import { SpaceView } from "../space/space-view.tsx";
 import "../lib/layout-icons.ts";
@@ -252,14 +252,14 @@ async function dispatch(root: HTMLElement, state: number) {
 
 	const chat = [73, 74, 80].includes(state);
 	function conversation() {
-		let id = 0;
+		const messages: RoomMessage[] = [];
 		function line(
 			text: string,
 			kind: RoomMessage["kind"] = "agent",
 			job?: NonNullable<RoomMessage["intercom"]>["kind"],
 		) {
 			const message: RoomMessage = {
-				id: ++id,
+				id: messages.length + 1,
 				room,
 				kind,
 				text,
@@ -274,7 +274,7 @@ async function dispatch(root: HTMLElement, state: number) {
 					},
 				}),
 			};
-			store.dispatch({ type: "message", room, message });
+			messages.push(message);
 		}
 		line("今天有什麼要我決定的？", "owner");
 		line("沒有。讀書會大綱下午會好。");
@@ -288,22 +288,13 @@ async function dispatch(root: HTMLElement, state: number) {
 		if (state !== 73) line("", "agent", state === 80 ? "failed" : "answered");
 		if (state === 74)
 			line(
-				"「水電瓦斯」做好了，已經可以用，現在只有你看得到。\n每種帳單記一筆，每個月的合計排成一張圖，哪個月特別高，一眼就看出來。\n\n[打開「水電瓦斯」](#/space/1)",
+				`「水電瓦斯」做好了，已經可以用，現在只有你看得到。\n每種帳單記一筆，每個月的合計排成一張圖，哪個月特別高，一眼就看出來。\n\n[打開「水電瓦斯」](${location.origin}/#/space/${uuid(1)})`,
 			);
-		return (
-			<section className="room">
-				<header className="room-head">
-					<h1>Robin</h1>
-				</header>
-				<div className="steady-body">
-					<RoomLog roomKey={room} quotable={false} enterAfter={undefined} />
-				</div>
-			</section>
-		);
+		return messages;
 	}
 
 	const b = builderServer([
-		{ name: "健康紀錄" },
+		{ name: chat ? "水電瓦斯" : "健康紀錄" },
 		{ name: "想看的展", more: { cloth: "wine" } },
 		{ name: "台南三天", more: { cloth: "bark", people: ["林雅婷"] } },
 	]);
@@ -353,19 +344,17 @@ async function dispatch(root: HTMLElement, state: number) {
 							question: "喝一杯記一次，還是睡前記？",
 						},
 					]
-				: state === 81
-					? [{ id: draft, from, state: "failed", topic: "記每天喝多少水" }]
-					: button
-						? [
-								{
-									id: draft,
-									from,
-									state: "open",
-									topic: "週末走走",
-									title: "週末走走",
-								},
-							]
-						: [];
+				: button
+					? [
+							{
+								id: draft,
+								from,
+								state: "open",
+								topic: "週末走走",
+								title: "週末走走",
+							},
+						]
+					: [];
 		book.server.ask = async <T,>(path: string): Promise<T> => {
 			const url = new URL(`/api/${path}`, location.href);
 			const response = await b.server.answer(
@@ -407,7 +396,7 @@ async function dispatch(root: HTMLElement, state: number) {
 		};
 		await book.load();
 		await book.talks.of(null).load();
-		if (state === 76 || state === 81) return <SpaceShelf />;
+		if (state === 76) return <SpaceShelf />;
 		b.ask(
 			button
 				? "做一個週末走走的空間，記想去的地方，再放一顆問去哪的按鈕。"
@@ -447,22 +436,35 @@ async function dispatch(root: HTMLElement, state: number) {
 		book.talks.show(at);
 		return <SpaceView id={at} />;
 	}
-	const content = chat ? (
-		conversation()
-	) : state === 79 ? (
-		<div className="steady-body">
-			<header className="steady-head">
-				<h1>小幫手範本</h1>
-			</header>
-			<PresetsPage />
-		</div>
-	) : (
-		await spaces()
-	);
+	if (chat || state === 79 || state === 81) {
+		const failed: SpaceDraft = {
+			id: draft,
+			from,
+			state: "failed",
+			topic: "記每天喝多少水",
+		};
+		if (state === 81) {
+			const key = `new:${draft}`;
+			b.ask(failed.topic, key);
+			Object.assign(b.rows(key)[0] ?? {}, { from });
+			b.fail("no_idea", {}, key);
+		}
+		prepareApp({
+			rooms,
+			messages: conversation(),
+			server: b.server,
+			page: chat ? "" : state === 79 ? "presets" : "space",
+			drafts: state === 81 ? [failed] : [],
+			titles: ["讀書會投影片大綱", "本週收據整理", "每日傍晚檢查"],
+		});
+		createRoot(root).render(<App />);
+		return;
+	}
+	const content = await spaces();
 	createRoot(root).render(
 		<FixtureStage
 			book={book}
-			current={chat ? 0 : state === 79 ? 4 : 3}
+			current={3}
 			labels={["Robin", "任務", "筆記", "空間", "更多"]}
 		>
 			{content}

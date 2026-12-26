@@ -235,8 +235,8 @@ export class AgentServerTeam implements AgentOps, AgentTeam {
 	}
 
 	/** Ends the background work the team started. */
-	stop(): void {
-		this.#lifecycle.stop();
+	stop() {
+		return this.#lifecycle.stop();
 	}
 
 	/** Starts an agent's or every group member's conversation over; call inside the channel's queue. */
