@@ -169,7 +169,11 @@ export async function presetAction(
 	if (action.name) {
 		const kind = kindNamed(ctx, action.name);
 		if (!kind)
-			return presetText(await findPreset(ctx, parent.name, action.name));
+			return presetText(
+				ctx,
+				parent.name,
+				await findPreset(ctx, parent.name, action.name),
+			);
 		if (caller.group || !kind.admits(turn))
 			throw new AgentError("That helper is unavailable in this turn.");
 		return kind.guide;
@@ -179,15 +183,8 @@ export async function presetAction(
 		: helperKinds(ctx.options)
 				.filter((kind) => kind.admits(turn))
 				.map(kindLine);
-	for (const preset of await usablePresets(ctx, parent.name)) {
-		const own = preset.agent === parent.name && kindNamed(ctx, preset.name);
-		lines.push(
-			presetLine(
-				parent.name,
-				own ? { ...preset, name: `${parent.name}/${preset.name}` } : preset,
-			),
-		);
-	}
+	for (const preset of await usablePresets(ctx, parent.name))
+		lines.push(presetLine(ctx, parent.name, preset));
 	return (
 		lines.join("\n") || "You have no presets; save one with helper_preset_set."
 	);

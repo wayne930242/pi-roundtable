@@ -428,12 +428,13 @@ export function deleteChannel(channelId: string): void {
 /** The identity service the team's replay asks; none until a test sets one. */
 export const identity: { current?: Pick<IdentityService, "speakerFor"> } = {};
 
-export async function restart(): Promise<void> {
+export async function restart(during?: FakeRuntime["during"]): Promise<void> {
 	queue = channelQueue();
 	runtime = new FakeRuntime();
+	runtime.during = during;
 	team = build();
-	await team.start();
 	Object.assign(fx, { queue, runtime, team });
+	await team.start();
 	await settle();
 }
 

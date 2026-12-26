@@ -19,7 +19,7 @@ import {
 	type AvatarMode,
 	agentToolsExtension,
 } from "./agent-tools.ts";
-import { builtInHelpers, helperKinds } from "./helper-kinds.ts";
+import { builtInHelpers } from "./helper-kinds.ts";
 import type { HelperTeam } from "./helper-ops.ts";
 import { ownerPresets, presetAction } from "./helper-preset-ops.ts";
 import { allPresets, transferPreset } from "./helper-preset-overview.ts";
@@ -65,7 +65,7 @@ export class AgentServerTeam implements AgentOps, AgentTeam {
 				selection: (scope) => this.selection(scope),
 				changed: () => this.#changed(),
 			},
-			() => helperKinds(this.#options),
+			() => this.#context,
 		);
 		this.taskConversation.withSubmission = this.#turns.taskInvocations.submit;
 		bindTaskApprovals(

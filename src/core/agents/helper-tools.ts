@@ -9,7 +9,6 @@ import {
 import { MAX_PROMPT_CHARS } from "./agent-rules.ts";
 import { CLASS, COLOR, lookOf } from "./agent-tool-schema.ts";
 import type { AgentOps, HELPER_TOOLS } from "./agent-tools.ts";
-import { checkKindInput } from "./helper-kinds.ts";
 import {
 	helperPresetToolDefs,
 	MODEL,
@@ -103,13 +102,19 @@ export function helperToolDefs(
 					: {}),
 			}),
 			run: (i, signal) => {
+				const preset = optionalString(i, "preset");
+				// Preserve every extra key for dispatch, which checks admission before naming a kind.
+				if (preset && builtIns.includes(preset))
+					return ops.helperCreate(
+						scope,
+						{ ...i, preset, task: requiredString(i, "task") },
+						signal,
+					);
 				const name = optionalString(i, "name");
 				const model = optionalString(i, "model");
 				const thinking = optionalString(i, "thinking");
 				const skills = stringList(i, "skills");
 				const look = lookOf(i);
-				const preset = optionalString(i, "preset");
-				if (preset && builtIns.includes(preset)) checkKindInput(preset, i);
 				const on = optionalString(i, "on");
 				const displayName = optionalString(i, "display_name");
 				const prompt = optionalString(i, "prompt");

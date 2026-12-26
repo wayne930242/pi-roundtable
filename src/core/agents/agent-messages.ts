@@ -39,9 +39,18 @@ export function savedChain({
 	chainId,
 	speaker,
 	provenance,
+	helperHandoff,
 	cause,
 }: Chain): Chain {
-	return { messages, helperMessages, chainId, speaker, provenance, cause };
+	return {
+		messages,
+		helperMessages,
+		chainId,
+		speaker,
+		provenance,
+		helperHandoff,
+		cause,
+	};
 }
 
 /** Messages between agents: each runs the target's turn, then wakes the sender with the answer. */
@@ -364,7 +373,7 @@ export class AgentMessages {
 				(entry.chainId && chains.get(entry.chainId)) || savedChain(entry);
 			if (entry.chainId) chains.set(entry.chainId, chain);
 			if (entry.kind === "job") {
-				await jobs
+				void jobs
 					.replay(entry, chain)
 					.catch((err: unknown) =>
 						logger.error({ id: entry.id, err }, "helper job not replayed"),

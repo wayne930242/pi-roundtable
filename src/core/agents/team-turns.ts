@@ -9,7 +9,6 @@ import { AgentError } from "../domain/errors.ts";
 import type { AgentTurnScope } from "../domain/ports.ts";
 import type { TurnCause } from "../domain/turn.ts";
 import { attributed, type Speaker } from "../identity/speakers.ts";
-import type { HelperKind } from "../plugin-api/helper-kind.ts";
 import type { ManagedOrigin } from "../plugin-api/managed-approvals.ts";
 import { isQuiet, replyBody } from "../presentation/reply-body.ts";
 import type { GuardedDelivery } from "../routing/guarded-message.ts";
@@ -38,6 +37,7 @@ import {
 	settleApproval,
 	uncertainReply,
 } from "./team-approvals.ts";
+import type { TeamContext } from "./team-options.ts";
 import { TeamPosts } from "./team-posts.ts";
 import {
 	type Chain,
@@ -78,10 +78,7 @@ export class TeamTurns {
 	readonly #messages: AgentMessages;
 	readonly #groups: GroupTurns;
 
-	constructor(
-		options: TeamTurnsOptions,
-		kinds: () => readonly HelperKind[] = () => [],
-	) {
+	constructor(options: TeamTurnsOptions, context?: () => TeamContext) {
 		this.#options = options;
 		this.routes = routesOf(options);
 		this.#posts = new TeamPosts(options);
@@ -108,7 +105,7 @@ export class TeamTurns {
 			chunks: (channel, text) => this.#posts.chunks(channel, text),
 		};
 		this.#messages = new AgentMessages(host);
-		this.jobs = new HelperJobs(host, this.#messages, kinds);
+		this.jobs = new HelperJobs(host, this.#messages, context);
 		this.#groups = new GroupTurns(host);
 	}
 
@@ -125,8 +122,9 @@ export class TeamTurns {
 		return this.#chains.get(scope.session)?.speaker;
 	}
 
-	provenanceOf(scope: AgentTurnScope): Chain["provenance"] {
-		return this.#chains.get(scope.session)?.provenance;
+	helperProvenance(scope: AgentTurnScope): Chain["provenance"] {
+		const chain = this.#chains.get(scope.session);
+		return chain?.helperHandoff ? "handoff" : chain?.provenance;
 	}
 
 	/** What started that run, when no person's message did. */
@@ -258,6 +256,7 @@ export class TeamTurns {
 		provenance?: Chain["provenance"],
 		approval?: ScheduledApproval,
 		cause?: TurnCause,
+		helperHandoff?: true,
 	): Promise<TurnResult> {
 		const agent = this.#agentOf(channel);
 		return this.#turn(
@@ -265,7 +264,7 @@ export class TeamTurns {
 			this.#options.places.scopeOf(agent, channel),
 			channel,
 			text,
-			{ messages: 0, speaker, provenance, cause },
+			{ messages: 0, speaker, provenance, helperHandoff, cause },
 			{
 				approval: approval && { kind: "schedule", ...approval },
 				...(interactive ? { interactive: true } : { unattended: true }),
