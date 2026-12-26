@@ -221,8 +221,14 @@ function planned(
 		say,
 	};
 	const here = hereOf(compared);
-	const buttons = asked_by === "knight" ? buttonWords(compared) : [];
-	for (const words of buttons) if (!here.includes(words)) here.push(words);
+	const buttons: string[] = [];
+	if (asked_by === "knight") {
+		for (const { words, changed } of buttonWords(compared)) {
+			// He reviews every affected button. The knight need not hear an unchanged message.
+			if (!here.includes(words)) here.push(words);
+			if (changed) buttons.push(words);
+		}
+	}
 	return {
 		...(disclosure && { disclosure }),
 		will,

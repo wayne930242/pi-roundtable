@@ -68,16 +68,21 @@ function reportOf(
 				? "It has a button that speaks or starts work in his name"
 				: "It would change what others see";
 			const details =
-				button && plan?.buttons?.length ? ` ${plan.buttons.join("\n")}` : "";
+				button && plan?.buttons?.length
+					? ` The page says:\n${plan.buttons.map((line) => JSON.stringify(line)).join("\n")}\n`
+					: " ";
 			return {
 				ok: true,
 				outcome: "waiting",
-				text: `Not live. ${reason}, so it waits for his press on the page.${details} ${linkOf(on)} Tell him it waits for him.`,
+				text: `Not live. ${reason}, so it waits for his press on the page.${details}${linkOf(on)} Tell him it waits for him.`,
 			};
 		}
 		case "stopped":
 			if (!outcome?.byOwner)
-				return { ok: false, text: "The job was stopped. Nothing changed." };
+				return {
+					ok: false,
+					text: "The job was stopped. Nothing changed. Do not start it again unless he asks.",
+				};
 			return {
 				ok: false,
 				outcome: "stopped",

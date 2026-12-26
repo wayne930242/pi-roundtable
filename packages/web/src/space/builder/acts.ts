@@ -57,20 +57,24 @@ export function actsOf({
 
 /** Use the approval check, not a search through the drawing's prose. A changed
  * label or task input can require a press even when the message is unchanged. */
-export function buttonWords(
+export function* buttonWords(
 	plan: Pick<Compared, "name" | "def" | "base" | "show" | "world" | "say">,
 ) {
 	const { base, show, say } = plan;
-	const words: string[] = [];
-	for (const { page, id, press } of speakingButtons(plan, base, base?.def)) {
+	for (const { page, id, press, before } of speakingButtons(
+		plan,
+		base,
+		base?.def,
+	)) {
 		const said = pressText(press, namesOf(page).get(id) ?? "", plan);
-		words.push(
-			page.id === show
-				? said
-				: fill(say("On “{page}”: {said}"), { page: page.name, said }),
-		);
+		yield {
+			words:
+				page.id === show
+					? said
+					: fill(say("On “{page}”: {said}"), { page: page.name, said }),
+			changed: !same(press, before?.on?.press),
+		};
 	}
-	return words;
 }
 
 /** The buttons of a page by their words; of two with the same words, by what stands beside them too. */
