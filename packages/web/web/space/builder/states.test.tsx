@@ -266,6 +266,7 @@ const FAULTS: Record<PlanFault, string> = {
 	moved: "Say it again and I draw it anew",
 	archived: "cannot be changed",
 	signed_out: "Try again now",
+	knight_off: "Ask another knight",
 	knight_gone: "Tell me who takes over",
 	schedule_gone: "Tell me which one to show instead",
 	source_gone: "Tell me what to show instead",

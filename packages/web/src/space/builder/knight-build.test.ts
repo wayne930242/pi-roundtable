@@ -1,0 +1,419 @@
+import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
+import {
+	AGENTS,
+	type Speaker,
+	SYSTEM_PRINCIPAL,
+	ToolRefusal,
+} from "pi-roundtable";
+import { describeDb } from "pi-roundtable/testing";
+import {
+	answerFor,
+	type BuilderHost,
+	builderHost,
+	uuid,
+} from "../../testing/builder-host.ts";
+import { personOf, shareWith } from "../../testing/shared-space.ts";
+import { OTHER, OWNER } from "../../testing/space-host.ts";
+import { seedSpace } from "../../testing/space-seed.ts";
+import type { TalkView } from "../api-types.ts";
+import { SpaceApi } from "../routes.ts";
+import type { Press, SpaceDef } from "../types.ts";
+import { BUILDER } from "./limits.ts";
+import type { BuilderApi } from "./routes.ts";
+import { HeldTurn } from "./turns.ts";
+
+const knight = { name: "health", displayName: "Nurse" };
+const from = { agent: knight.name, name: knight.displayName };
+const speaker: Speaker = {
+	id: OWNER,
+	name: "Ada",
+	principalId: OWNER,
+	tier: "owner",
+};
+const link = (id: string) => `/space/${id}`;
+function sheet(
+	text = "Hello",
+	privateText = "Private",
+	press?: Press,
+): SpaceDef {
+	return {
+		v: 1,
+		kinds: [],
+		queries: {},
+		pages: [
+			{
+				id: "day",
+				name: "Today",
+				main: ["line", "note"],
+				side: press ? ["go"] : [],
+				els: {
+					line: { type: "Text", props: { text } },
+					note: {
+						type: "Text",
+						props: { text: privateText },
+						visible: { $state: "/me/owner", eq: true },
+					},
+					...(press && {
+						go: {
+							type: "Button",
+							props: { about: "Plan", label: "Ask" },
+							on: { press },
+						},
+					}),
+				},
+			},
+		],
+	};
+}
+const answer = (def = sheet(), more: object = {}) =>
+	JSON.stringify(answerFor(def, { cloth: "pine", ...more }));
+const job = (on = "new") => ({
+	id: uuid(),
+	on,
+	knight,
+	speaker,
+	task: "Make a page",
+	via: "room" as const,
+});
+
+describeDb("a knight asks the Builder", () => {
+	const team = uuid();
+	let host: BuilderHost;
+	let api: BuilderApi;
+	const ask = (request: Parameters<BuilderApi["ask"]>[0]) =>
+		api.ask(request, link);
+	const seed = (def = sheet(), owner = OWNER) =>
+		seedSpace(host.sql, { team, owner, defs: [def] });
+	const row = async (id: string) => {
+		const [found] =
+			await host.sql`SELECT id::text, draft::text, space_id::text AS space, state, why, body FROM web_space_turns WHERE team_id=${team} AND body->'asked'->>'job'=${id} AND kind <> 'me'`;
+		return found;
+	};
+	const run = async (on: string, result: string) => {
+		const request = job(on);
+		const work = await ask(request);
+		(await host.model.next()).answer(result);
+		const report = await work.report;
+		return { report, plan: await row(request.id) };
+	};
+	const boot = async () => {
+		const start = SpaceApi.prototype.start;
+		const capture = spyOn(SpaceApi.prototype, "start").mockImplementation(
+			function (this: SpaceApi) {
+				api = this.builder;
+				start.call(this);
+			},
+		);
+		try {
+			host = await builderHost({ team });
+		} finally {
+			capture.mockRestore();
+		}
+	};
+	beforeAll(boot, 30_000);
+	afterEach(async () => {
+		await host.sql`UPDATE web_space_turns SET at=at-interval '2 hours' WHERE team_id=${team}`;
+	});
+	afterAll(async () => {
+		await host?.stop();
+	});
+
+	test("an unknown draft is not the owner's new talk", async () => {
+		const draft = uuid();
+		expect((await host.request(`/talk?draft=${draft}`)).status).toBe(404);
+		expect(
+			(
+				await host.request("/talk", "POST", {
+					requestId: uuid(),
+					text: "Hi",
+					draft,
+				})
+			).status,
+		).toBe(404);
+		expect(
+			(await host.request(`/talk?draft=${draft}&space=${uuid()}`)).status,
+		).toBe(400);
+	});
+	test("the knight's question and answer move together, leaving the owner's drawing alone", async () => {
+		const mine = await host.drawn("My own", JSON.parse(answer(sheet("Mine"))));
+		const request = job();
+		const work = await ask(request);
+		const first = await host.model.next();
+		expect(JSON.parse(first.text)).toMatchObject({
+			asked_by: "knight",
+			talk: [],
+			space: null,
+		});
+		expect(first.text).not.toContain("Mine");
+		const { draft, body } = await row(request.id);
+		expect(body.grant).toBeDefined();
+		expect(body.login).toBeUndefined();
+		expect((await host.shelf()).drafts).toContainEqual({
+			id: draft,
+			from,
+			state: "thinking",
+		});
+		expect(
+			(await host.request(`/talk?draft=${draft}`, "GET", undefined, "other"))
+				.status,
+		).toBe(404);
+		const on = `new:${draft}`;
+		await expect(ask(job(on))).rejects.toThrow(/at work/);
+		first.answer(JSON.stringify({ say: "Which day?" }));
+		const question = await work.report;
+		expect(question.ok).toBe(true);
+		expect(question.text).toContain(on);
+		expect((await row(request.id)).body.grant).toBeUndefined();
+		const next = { ...job(on), task: "Today" };
+		const [a, b] = await Promise.all([ask(next), ask(next)]);
+		const second = await host.model.next();
+		expect(JSON.parse(second.text).talk).toEqual([
+			{ who: "knight", said: request.task },
+			{ who: "you", said: "Which day?" },
+		]);
+		second.answer(answer());
+		const report = await a.report;
+		expect(await b.report).toEqual(report);
+		expect(await (await ask(next)).report).toEqual(report);
+		const live = await row(next.id);
+		expect(live.state).toBe("live");
+		expect(report.text).toContain(link(live.space));
+		expect(live.body.grant).toBeUndefined();
+		expect(live.body.login).toBeUndefined();
+		expect((await host.talk(live.space)).turns[0]).toMatchObject({
+			kind: "me",
+			from,
+		});
+		expect((await host.versions(live.space)).versions).toMatchObject([
+			{ from },
+		]);
+		expect((await host.shelf()).spaces[0]).toMatchObject({ from });
+		expect((await host.talk()).turns.at(-1)).toMatchObject({
+			id: mine.id,
+			state: "open",
+		});
+		expect((await host.request(`/talk?draft=${draft}`)).status).toBe(404);
+		await expect(ask(job(on))).rejects.toThrow(/no such Space/);
+	});
+	test("only a speaking owner outside an inbox handoff can start; unknown and others' Spaces sound alike", async () => {
+		for (const bad of [
+			{ ...speaker, principalId: SYSTEM_PRINCIPAL },
+			{ ...speaker, tier: "member" as const },
+			{ ...speaker, principalId: "guest:1" },
+		])
+			await expect(ask({ ...job(), speaker: bad })).rejects.toThrow(
+				ToolRefusal,
+			);
+		await expect(ask({ ...job(), provenance: "handoff" })).rejects.toThrow(
+			ToolRefusal,
+		);
+		await expect(ask({ ...job(), on: "" })).rejects.toThrow(/Say which/);
+		await expect(ask({ ...job(), task: "x".repeat(2001) })).rejects.toThrow(
+			/2,000/,
+		);
+		for (const on of [uuid(), await seed(sheet(), OTHER)])
+			await expect(ask(job(on))).rejects.toThrow(/no such Space/);
+		const request = {
+			...job(),
+			via: "task" as const,
+			provenance: "handoff" as const,
+		};
+		const task = await ask(request);
+		await host.model.next();
+		await task.stop();
+		expect((await row(request.id)).state).toBe("stopped");
+	});
+	test("a reader, a disabled holder, and a guest keep their old page until a real press", async () => {
+		const reader = await personOf(host, "member");
+		const disabled = await personOf(host, "former");
+		const guest = `guest:${uuid()}`;
+		await host.sql`INSERT INTO web_space_guests (team_id,id,address,canonical,invited_by,sub,bound_at) VALUES (${team},${guest},'secret@example.org','secret@example.org',${OWNER},'x',now())`;
+		await host.sql`UPDATE principals SET disabled_at=now() WHERE id=${disabled}`;
+		try {
+			for (const person of [reader, disabled, guest]) {
+				const space = await seed();
+				await shareWith(host.sql, { team, space, person });
+				for (const result of [
+					answer(sheet("Secret")),
+					answer(sheet("Hello", "Changed"), { name: "Secret" }),
+					answer(sheet("Hello", "Changed"), { cloth: "ink" }),
+				]) {
+					const { report, plan } = await run(space, result);
+					expect(plan.state).toBe("open");
+					expect(report.text).toContain("Not live");
+					expect(report.text).not.toMatch(/Secret|secret@example|member/);
+					expect(await host.view(space)).toMatchObject({
+						version: 1,
+						name: "Health",
+						cloth: "pine",
+					});
+				}
+				expect(
+					(await host.shelf()).spaces.find((s) => s.id === space),
+				).toMatchObject({ waiting: true });
+			}
+		} finally {
+			await host.sql`UPDATE principals SET disabled_at=NULL WHERE id=${disabled}`;
+		}
+	}, 15000);
+	test("a hidden edit can build with a reader; new messages and tasks wait, even without one", async () => {
+		const space = await seed();
+		await shareWith(host.sql, { team, space, person: OTHER });
+		expect((await run(space, answer(sheet("Hello", "New")))).plan.state).toBe(
+			"live",
+		);
+		for (const press of [
+			{ do: "ask", text: "Do it" },
+			{ do: "task", agent: "health", title: "Check", text: "Do it", reads: [] },
+		] as const) {
+			const def = sheet("Hello", "Private", {
+				...press,
+				...(press.do === "task" && { reads: [] }),
+			} as Press);
+			const { plan, report } = await run("new", answer(def));
+			expect(plan.state).toBe("open");
+			expect(report.text).toContain("button");
+			expect(await host.turn(plan.id)).toMatchObject({
+				may: "build",
+				waiting: "button",
+			});
+			await host.press("build", plan.id);
+			const live = await host.settled(plan.id, "live");
+			const edited = structuredClone(def);
+			edited.pages[0]!.els.line!.props.text = "Another";
+			expect((await run(live.live!.space, answer(edited))).plan.state).toBe(
+				"live",
+			);
+			edited.pages[0]!.els.go!.props.label = "Other";
+			expect((await run(live.live!.space, answer(edited))).plan.state).toBe(
+				"open",
+			);
+		}
+	});
+	test("a share just before swap pauses the checked version; the owner's press finishes it", async () => {
+		const space = await seed();
+		const step = HeldTurn.prototype.step;
+		const gate = spyOn(HeldTurn.prototype, "step").mockImplementation(
+			async function (this: HeldTurn, sql, name) {
+				await step.call(this, sql, name);
+				if (name === "swap")
+					await shareWith(host.sql, { team, space, person: OTHER });
+			},
+		);
+		try {
+			const { plan } = await run(space, answer(sheet("Secret")));
+			expect(plan).toMatchObject({ state: "open", why: "changed" });
+			expect(plan.body.ready).toBeDefined();
+			expect((await host.view(space)).version).toBe(1);
+			await host.press("build", plan.id);
+			expect((await host.settled(plan.id, "live")).steps).toEqual(["swap"]);
+		} finally {
+			gate.mockRestore();
+		}
+	});
+	test("never borrows the owner's unpressed work, even after an hour", async () => {
+		const space = await seed();
+		const mine = await host.drawn(
+			"My secret",
+			JSON.parse(answer(sheet("My secret"), { will: "My secret" })),
+			space,
+		);
+		await expect(ask(job(space))).rejects.toThrow(link(space));
+		await host.sql`UPDATE web_space_turns SET at=at-interval '61 minutes' WHERE space_id=${space}`;
+		const work = await ask(job(space));
+		const model = await host.model.next();
+		expect(JSON.parse(model.text).drawn).toBeUndefined();
+		expect(model.text).not.toContain("My secret");
+		model.answer(
+			answer(sheet("Hello", "Private", { do: "ask", text: "Check" })),
+		);
+		await work.report;
+		expect(await host.turn(mine.id)).toMatchObject({ state: "open" });
+		expect((await run(space, answer(sheet("Different")))).plan.state).toBe(
+			"live",
+		);
+		expect(await host.turn(mine.id)).toMatchObject({ state: "replaced" });
+	});
+	test("revoking the role, disabling the principal or archiving the knight ends a run without a swap", async () => {
+		const { sql } = host;
+		const agents = host.services.get(AGENTS).team;
+		for (const reason of ["role", "disabled", "archived"]) {
+			const request = job(await seed());
+			const work = await ask(request);
+			const model = await host.model.next();
+			if (reason === "role")
+				await sql`DELETE FROM principal_roles WHERE principal_id=${OWNER} AND role='owner'`;
+			else if (reason === "disabled")
+				await sql`UPDATE principals SET disabled_at=now() WHERE id=${OWNER}`;
+			else await agents.archive(undefined, "health");
+			try {
+				model.answer(answer(sheet("Secret")));
+				expect((await work.report).ok).toBe(false);
+				expect(await row(request.id)).toMatchObject({
+					state: "failed",
+					why: reason === "archived" ? "knight_off" : "signed_out",
+				});
+			} finally {
+				if (reason === "role")
+					await sql`INSERT INTO principal_roles(principal_id,role) VALUES (${OWNER},'owner')`;
+				else if (reason === "disabled")
+					await sql`UPDATE principals SET disabled_at=NULL WHERE id=${OWNER}`;
+				else await agents.restore("health");
+			}
+			expect((await host.view(request.on)).version).toBe(1);
+		}
+	});
+	test("the page can stop a knight thinking and answer on that draft", async () => {
+		const request = job();
+		const work = await ask(request);
+		await host.model.next();
+		const { id, draft } = await row(request.id);
+		expect(await host.turn(id)).toMatchObject({ may: "stop" });
+		await host.press("stop", id);
+		expect((await work.report).text).toContain("He stopped it");
+		const view = await host.ok<TalkView>(host.request(`/talk?draft=${draft}`));
+		await host.post("/talk", {
+			requestId: uuid(),
+			text: "My turn",
+			draft,
+			saw: view.last,
+		});
+		const model = await host.model.next();
+		expect(JSON.parse(model.text).asked_by).toBeUndefined();
+		model.answer(JSON.stringify({ say: "What day?" }));
+		await host.sql`UPDATE web_space_turns SET at=at-interval '8 days' WHERE draft=${draft}`;
+		expect(
+			(await host.shelf()).drafts?.some((one) => one.id === draft),
+		).not.toBe(true);
+	});
+	test("the hourly allowance is separate, and the last five shelf spaces belong to the owner", async () => {
+		const before = BUILDER.knightHourly;
+		try {
+			BUILDER.knightHourly = 1;
+			await run("new", JSON.stringify({ say: "Which day?" }));
+			await expect(ask(job())).rejects.toThrow(/hour/);
+			const space = await seed();
+			await host.drawn("Owner", JSON.parse(answer(sheet("Okay"))), space);
+		} finally {
+			BUILDER.knightHourly = before;
+		}
+		const n = (await host.shelf()).spaces.length;
+		for (let i = n; i < 25; i++) await seed();
+		await expect(ask(job())).rejects.toThrow(/25/);
+	});
+	test("room work reattaches once after a restart, task work stops", async () => {
+		const room = job(await seed());
+		const task = { ...job(await seed()), via: "task" as const };
+		await ask(room);
+		await ask(task);
+		await host.model.next();
+		await host.model.next();
+		await host.stop();
+		await boot();
+		const again = await ask(room);
+		(await host.model.next()).answer(answer(sheet("Different")));
+		expect((await again.report).ok).toBe(true);
+		expect((await row(task.id)).state).toBe("stopped");
+		expect(host.model.calls).toHaveLength(1);
+	}, 30000);
+});
