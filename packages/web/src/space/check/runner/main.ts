@@ -11,7 +11,7 @@ import { checkLooks, checkTab, pressControls } from "./looks.ts";
 import { Part } from "./part.ts";
 import { serve } from "./server.ts";
 import { runSteps } from "./steps.ts";
-import { Chromium, sleep, Tab, until, type View } from "./tab.ts";
+import { Chromium, sleep, Tab, trace, until, type View } from "./tab.ts";
 
 /**
  * Runs in the sealed container and nowhere else: opens the page of the check in every size and look,
@@ -143,4 +143,6 @@ async function answer(): Promise<CheckAnswer> {
 		return { broken: error instanceof Error ? error.message : `${error}` };
 	}
 }
-process.stdout.write(JSON.stringify(await answer()), () => process.exit(0));
+process.stdout.write(JSON.stringify({ ...(await answer()), trace }), () =>
+	process.exit(0),
+);
