@@ -77,11 +77,11 @@ export const outboxMigration = (): Migration => ({
  */
 export class AgentOutbox {
 	readonly #sql: SQL;
-	readonly #guild: string;
+	readonly #team: string;
 
 	constructor(sql: SQL, teamId: string) {
 		this.#sql = sql;
-		this.#guild = teamId;
+		this.#team = teamId;
 	}
 
 	/** Keeps the entry, returning its id. */
@@ -92,10 +92,10 @@ export class AgentOutbox {
 				UPDATE agent_outbox SET payload = payload || jsonb_build_object(
 					'helperMessages', GREATEST((payload->>'helperMessages')::int, ${entry.helperMessages ?? 0}::int),
 					'messages', GREATEST((payload->>'messages')::int, ${entry.messages}::int))
-				WHERE guild_id = ${this.#guild} AND payload->>'chainId' = ${entry.chainId ?? null}::text
+				WHERE guild_id = ${this.#team} AND payload->>'chainId' = ${entry.chainId ?? null}::text
 			)
 			INSERT INTO agent_outbox (guild_id, channel, payload)
-			VALUES (${this.#guild}, ${entry.channel}, ${JSON.stringify(entry)}::text::jsonb)
+			VALUES (${this.#team}, ${entry.channel}, ${JSON.stringify(entry)}::text::jsonb)
 			RETURNING id`;
 		return Number(rows[0]?.id);
 	}
@@ -105,7 +105,7 @@ export class AgentOutbox {
 		const rows: { timeouts: number }[] = await this.#sql`
 			UPDATE agent_outbox SET payload = jsonb_set(payload, '{timeouts}',
 				to_jsonb(COALESCE((payload->>'timeouts')::int, 0) + 1))
-			WHERE guild_id = ${this.#guild} AND id = ${id}
+			WHERE guild_id = ${this.#team} AND id = ${id}
 			RETURNING (payload->>'timeouts')::int AS timeouts`;
 		return rows[0]?.timeouts;
 	}
@@ -113,7 +113,7 @@ export class AgentOutbox {
 	/** Every kept entry, oldest first. */
 	async pending(): Promise<StoredOutboxEntry[]> {
 		const rows: OutboxRow[] = await this.#sql`
-			SELECT id, payload FROM agent_outbox WHERE guild_id = ${this.#guild} ORDER BY id`;
+			SELECT id, payload FROM agent_outbox WHERE guild_id = ${this.#team} ORDER BY id`;
 		return rows.map((row) => ({
 			...(typeof row.payload === "string"
 				? (JSON.parse(row.payload) as OutboxEntry)
@@ -125,7 +125,7 @@ export class AgentOutbox {
 	/** Takes the entry out; false when another host or an earlier call already did. */
 	async claim(id: number): Promise<boolean> {
 		const rows: { id: string | number }[] = await this.#sql`
-			DELETE FROM agent_outbox WHERE guild_id = ${this.#guild} AND id = ${id} RETURNING id`;
+			DELETE FROM agent_outbox WHERE guild_id = ${this.#team} AND id = ${id} RETURNING id`;
 		return rows.length > 0;
 	}
 }
