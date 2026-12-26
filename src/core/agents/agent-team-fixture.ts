@@ -222,6 +222,7 @@ export function useTeamFixture(
 		studio?: () => AgentTeamOptions["studio"];
 		/** The temp knights' limits the team is built with; left out, the defaults. */
 		helpers?: AgentTeamOptions["helpers"];
+		helperKinds?: AgentTeamOptions["helperKinds"];
 	} = {},
 ): void {
 	const { local = false } = options;
@@ -353,6 +354,7 @@ export function useTeamFixture(
 				},
 				promptSections: () => script.prompt,
 				pluginTools: () => script.tools,
+				helperKinds: options.helperKinds,
 				pluginWithheldFromHelpers: () => script.withheld,
 				models: {
 					defaults: {

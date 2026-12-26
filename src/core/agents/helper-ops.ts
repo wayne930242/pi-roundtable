@@ -17,6 +17,8 @@ export interface HelpersEnded {
 
 /** What the agent team offers for temp knights: the helpers a knight made for a task. */
 export interface HelperTeam {
+	/** The host's built-in helpers, without their dispatch functions or guides. */
+	builtInHelpers(): { name: string; displayName: string; about: string }[];
 	/** The active temp knights a knight made, in the order they were made. */
 	helpersOf(parent: string): Agent[];
 	/**

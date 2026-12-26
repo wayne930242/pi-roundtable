@@ -9,6 +9,7 @@ import {
 import { MAX_PROMPT_CHARS } from "./agent-rules.ts";
 import { CLASS, COLOR, lookOf } from "./agent-tool-schema.ts";
 import type { AgentOps, HELPER_TOOLS } from "./agent-tools.ts";
+import { checkKindInput } from "./helper-kinds.ts";
 import {
 	helperPresetToolDefs,
 	MODEL,
@@ -26,6 +27,7 @@ export function helperToolDefs(
 	},
 	scope: AgentTurnScope,
 	skillsOn: boolean,
+	builtIns: readonly string[] = [],
 ): TextToolDef<(typeof HELPER_TOOLS)[number]>[] {
 	return [
 		{
@@ -41,6 +43,17 @@ export function helperToolDefs(
 							"The preset to recruit it from, from helper_preset_list: your own by its name, or a shared one as <agent>/<name>; it gives what you leave out here.",
 					}),
 				),
+				...(builtIns.length
+					? {
+							on: Type.Optional(
+								Type.String({
+									maxLength: 200,
+									description:
+										"Only for a built-in helper whose guide asks for it",
+								}),
+							),
+						}
+					: {}),
 				display_name: Type.Optional(
 					Type.String({
 						minLength: 1,
@@ -96,12 +109,15 @@ export function helperToolDefs(
 				const skills = stringList(i, "skills");
 				const look = lookOf(i);
 				const preset = optionalString(i, "preset");
+				if (preset && builtIns.includes(preset)) checkKindInput(preset, i);
+				const on = optionalString(i, "on");
 				const displayName = optionalString(i, "display_name");
 				const prompt = optionalString(i, "prompt");
 				return ops.helperCreate(
 					scope,
 					{
 						...(preset ? { preset } : {}),
+						...(on !== undefined ? { on } : {}),
 						...(displayName ? { displayName } : {}),
 						...(prompt ? { prompt } : {}),
 						task: requiredString(i, "task"),

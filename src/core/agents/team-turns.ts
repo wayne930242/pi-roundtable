@@ -27,6 +27,7 @@ import { type Routes, routesOf } from "./routes.ts";
 import { TaskHelpers } from "./task-helpers.ts";
 import { TaskInvocations } from "./task-invocations.ts";
 import { forTaskToolTurn } from "./task-tool-scope.ts";
+import { announce } from "./team-announce.ts";
 import { mayApprove } from "./team-approval.ts";
 import {
 	beginApproval,
@@ -35,7 +36,6 @@ import {
 	settleApproval,
 	uncertainReply,
 } from "./team-approvals.ts";
-import { coordinatorOf, entryChannelOf } from "./team-keys.ts";
 import { TeamPosts } from "./team-posts.ts";
 import {
 	type Chain,
@@ -116,6 +116,10 @@ export class TeamTurns {
 	/** Whoever started the run the agent's session is in; undefined outside a turn. */
 	speakerOf(scope: AgentTurnScope): Speaker | undefined {
 		return this.#chains.get(scope.session)?.speaker;
+	}
+
+	provenanceOf(scope: AgentTurnScope): Chain["provenance"] {
+		return this.#chains.get(scope.session)?.provenance;
 	}
 
 	/** What started that run, when no person's message did. */
@@ -455,25 +459,8 @@ export class TeamTurns {
 	 * The assistant's own notice, such as a new release, posted in the coordinator's channel under
 	 * its name: the entry channel, or, without one, its place on the first surface that has one.
 	 */
-	async announce(text: string): Promise<void> {
-		const { store, places } = this.#options;
-		const entryChannel = entryChannelOf(places, this.#options);
-		const coordinator = coordinatorOf(store, places, this.#options);
-		if (!coordinator)
-			throw new AgentError(
-				entryChannel === undefined
-					? "no active coordinator"
-					: "no active agent in the entry channel",
-			);
-		const home =
-			entryChannel !== undefined
-				? entryChannel
-				: this.routes.primary(coordinator.name);
-		if (!home)
-			throw new AgentError(`${coordinator.name} has no room to post in`);
-		await this.#posts.post(home, coordinator, {
-			chunks: this.#posts.chunks(home, text),
-		});
+	announce(text: string): Promise<void> {
+		return announce(this.#options, this.routes, this.#posts, text);
 	}
 
 	message(...args: Parameters<AgentMessages["message"]>): string {

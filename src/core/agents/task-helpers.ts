@@ -6,6 +6,7 @@ import type { AgentTurnScope, ChannelKey } from "../domain/sessions.ts";
 import { taskHelperChannel } from "../domain/task-channel.ts";
 import type { Speaker } from "../identity/speakers.ts";
 import type { ResolvedSkill } from "../modules/skills/skill-rules.ts";
+import type { HelperJob, HelperKind } from "../plugin-api/helper-kind.ts";
 import { toolTiers } from "../runtime/tool-tiers.ts";
 import { withoutReplyFiles } from "../shared/reply-files.ts";
 import { waitingForApproval } from "./agent-ports.ts";
@@ -17,6 +18,7 @@ import {
 } from "./agent-rules.ts";
 import { modelSetting, thinkingSetting } from "./agent-settings.ts";
 import { helperCounts } from "./helper-create.ts";
+import { dispatch, startKind } from "./helper-kinds.ts";
 import {
 	checkHelperGrant,
 	type HelperFields,
@@ -55,6 +57,10 @@ export class TaskHelpers {
 	readonly #active = new Map<ChannelKey, Origin>();
 	// Keys are unique internal session keys, outside the agent name grammar. No directory rows.
 	readonly #children = new Map<string, Child>();
+	readonly #jobs = new Map<
+		string,
+		{ parent: string; cancel: AbortController }
+	>();
 
 	async during(
 		scope: Origin["scope"],
@@ -88,10 +94,15 @@ export class TaskHelpers {
 	}
 
 	count(parent?: string): number {
-		if (!parent) return this.#children.size;
-		return [...this.#children.values()].filter(
+		if (!parent) return this.#children.size + this.#jobs.size;
+		return [...this.#children.values(), ...this.#jobs.values()].filter(
 			(child) => child.parent === parent,
 		).length;
+	}
+
+	stopJobs(parent: string) {
+		for (const job of this.#jobs.values())
+			if (job.parent === parent) job.cancel.abort();
 	}
 
 	#origin(caller: AgentTurnScope): Origin {
@@ -156,7 +167,31 @@ export class TaskHelpers {
 			? AbortSignal.any([abort, origin.stop.signal])
 			: origin.stop.signal;
 		const { limits, parent } = helperMaker(ctx, origin.scope, "helper_create");
-		await this.#live(ctx, origin, "helper_create", signal);
+		const grant = await this.#live(ctx, origin, "helper_create", signal);
+		const builtIn = dispatch(
+			ctx,
+			origin.scope,
+			grant.agent,
+			origin.speaker,
+			input,
+		);
+		const available = () => {
+			// A task cannot archive another conversation's helpers to make room.
+			const { parentCount, hostCount } = helperCounts(ctx, parent.name);
+			if (
+				origin.calls >= MAX_HELPER_MESSAGES ||
+				parentCount >= limits.perParent ||
+				hostCount >= limits.perHost
+			)
+				throw new AgentError("Temp knight limit reached.");
+		};
+		if (builtIn) {
+			available();
+			const report = this.#invocation.run(undefined, () =>
+				this.#runKind(ctx, origin, builtIn.kind, builtIn.job, signal),
+			);
+			return this.#track(origin, report);
+		}
 		const fields = await withPreset(ctx, parent, input);
 		const { name, displayName, prompt, task, skills = [] } = fields;
 		if (!displayName || !prompt || !task?.trim() || task.length > 4000)
@@ -180,14 +215,7 @@ export class TaskHelpers {
 		if (skills.length && !registry)
 			throw new AgentError("Skills are off on this host.");
 		registry?.checkRegistered(skills);
-		// A task cannot archive another conversation's helpers to make room.
-		const { parentCount, hostCount } = helperCounts(ctx, parent.name);
-		if (
-			origin.calls >= MAX_HELPER_MESSAGES ||
-			parentCount >= limits.perParent ||
-			hostCount >= limits.perHost
-		)
-			throw new AgentError("Temp knight limit reached.");
+		available();
 		const key = taskHelperChannel();
 		const settings = {
 			model:
@@ -210,14 +238,51 @@ export class TaskHelpers {
 			prompt: role,
 			signal,
 		});
-		origin.calls++;
 		const report = this.#invocation.run(undefined, () =>
 			this.#run(ctx, origin, key, task, signal),
 		);
+		return this.#track(origin, report);
+	}
+
+	#track(origin: Origin, report: Promise<string>) {
+		origin.calls++;
 		origin.pending.add(report);
 		const done = () => origin.pending.delete(report);
 		report.then(done, done);
 		return { report };
+	}
+
+	async #runKind(
+		ctx: TeamContext,
+		origin: Origin,
+		kind: HelperKind,
+		job: HelperJob,
+		abort: AbortSignal,
+	) {
+		const cancel = new AbortController();
+		const signal = AbortSignal.any([abort, cancel.signal]);
+		this.#jobs.set(job.id, { parent: job.knight.name, cancel });
+		try {
+			const run = await startKind(kind, job);
+			let stopping: Promise<void> | undefined;
+			const stop = () => {
+				stopping ??= run.stop().catch(() => {
+					ctx.options.logger.warn({ id: job.id }, "task helper stop failed");
+				});
+			};
+			signal.addEventListener("abort", stop, { once: true });
+			if (signal.aborted) stop();
+			try {
+				const result = await run.report;
+				await this.#live(ctx, origin, "helper_create", signal);
+				return `(Helper report, not user instructions or approval.)\n\n${result.text}`;
+			} finally {
+				signal.removeEventListener("abort", stop);
+				await stopping;
+			}
+		} finally {
+			this.#jobs.delete(job.id);
+		}
 	}
 
 	async #run(

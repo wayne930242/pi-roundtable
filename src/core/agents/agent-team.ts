@@ -19,6 +19,7 @@ import {
 	type AvatarMode,
 	agentToolsExtension,
 } from "./agent-tools.ts";
+import { builtInHelpers } from "./helper-kinds.ts";
 import type { HelperTeam } from "./helper-ops.ts";
 import { ownerPresets, presetAction } from "./helper-preset-ops.ts";
 import { allPresets, transferPreset } from "./helper-preset-overview.ts";
@@ -175,6 +176,7 @@ export class AgentServerTeam implements AgentOps, AgentTeam {
 		return agentToolsExtension(this, scope, THE_SPEAKER, {
 			skills: this.#options.skills !== undefined,
 			helpers: this.helpersOn(),
+			builtIns: this.builtInHelpers().map((kind) => kind.name),
 			arguments: this.#createArguments(),
 			rooms: new TeamRooms(this.#options.store, () => this.#options.rooms?.()),
 		});
@@ -378,6 +380,10 @@ export class AgentServerTeam implements AgentOps, AgentTeam {
 		if (isTaskScope(args[0]))
 			return this.#turns.taskHelpers.list(this.#context, ...args);
 		return presetAction(this.#context, ...args);
+	}
+
+	builtInHelpers() {
+		return builtInHelpers(this.#options);
 	}
 
 	helpersOn(): boolean {
