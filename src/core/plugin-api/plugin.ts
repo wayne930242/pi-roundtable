@@ -41,7 +41,13 @@ import type { ActionEvent, MemberJoinedEvent } from "./event-types.ts";
 import type { HelperKind } from "./helper-kind.ts";
 import type { HoldCheck, HoldRule } from "./holds.ts";
 
-export type { ActionEvent, MemberJoinedEvent };
+export type { HelperJob, HelperKind, HelperRun } from "./helper-kind.ts";
+export type {
+	ActionEvent,
+	DirectChannelProvider,
+	DirectChannels,
+	MemberJoinedEvent,
+};
 
 /** A long-lived part of a plugin. Services start in registration order and stop in reverse, so one registered earlier outlives those after it. */
 export interface Service {

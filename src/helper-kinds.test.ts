@@ -1,11 +1,19 @@
 import { afterEach, expect, test } from "bun:test";
-import type { HelperJob, HelperKind } from "../../index.ts";
-import { testPlugin } from "../../testing.ts";
-import { describeDb } from "../testing/database.ts";
-import { OWNER_SPEAKER } from "../testing/owner.ts";
-import { registeredTools, toolNamed } from "../testing/run-tool.ts";
-import { fx, identity, useTeamFixture } from "./agent-team-fixture.ts";
-import { asCoordinator, inTurn, scopeOf } from "./helper-test-kit.ts";
+import {
+	fx,
+	identity,
+	useTeamFixture,
+} from "./core/agents/agent-team-fixture.ts";
+import {
+	asCoordinator,
+	inTurn,
+	scopeOf,
+} from "./core/agents/helper-test-kit.ts";
+import { describeDb } from "./core/testing/database.ts";
+import { OWNER_SPEAKER } from "./core/testing/owner.ts";
+import { registeredTools, toolNamed } from "./core/testing/run-tool.ts";
+import type { HelperJob, HelperKind } from "./index.ts";
+import { testPlugin } from "./testing.ts";
 
 const jobs: HelperJob[] = [];
 const desk: HelperKind = {
@@ -253,7 +261,7 @@ describeDb("without built-in helpers", () => {
 		);
 		const snapshot: { "a agent session": { tools: { name: string }[] } } =
 			await Bun.file(
-				new URL("../../prompt-text.snapshot.json", import.meta.url),
+				new URL("./prompt-text.snapshot.json", import.meta.url),
 			).json();
 		const expected = snapshot["a agent session"].tools.filter((t) =>
 			t.name.startsWith("helper_"),

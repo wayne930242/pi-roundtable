@@ -1,5 +1,9 @@
 import { beforeEach, expect, test } from "bun:test";
-import type { HelperJob, HelperKind, HelperRun } from "../../index.ts";
+import type {
+	HelperJob,
+	HelperKind,
+	HelperRun,
+} from "../plugin-api/helper-kind.ts";
 import { ToolRefusal } from "../plugin-api/tool-turn.ts";
 import { TurnRecord, underRecord } from "../routing/turn-records.ts";
 import { describeDb } from "../testing/database.ts";

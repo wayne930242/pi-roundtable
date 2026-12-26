@@ -374,13 +374,17 @@ export {
 	type TaskTurnLease,
 	type Weekday,
 } from "./core/modules/index.ts";
-export type * from "./core/plugin-api/helper-kind.ts";
 export type {
 	ActionEvent,
 	AgentTools,
 	Contribution,
+	DirectChannelProvider,
+	DirectChannels,
 	EventHandlers,
 	EventSink,
+	HelperJob,
+	HelperKind,
+	HelperRun,
 	HostEnv,
 	LinkedSessions,
 	MemberJoinedEvent,
@@ -472,11 +476,7 @@ export {
 	type ToolSpec,
 	type ToolTurn,
 } from "./core/plugin-api/tool-entry.ts";
-export type {
-	DirectChannelProvider,
-	DirectChannels,
-	DirectReach,
-} from "./core/presence/direct-channels.ts";
+export type { DirectReach } from "./core/presence/direct-channels.ts";
 export type {
 	ConversationTurnInput,
 	ConversationTurns,

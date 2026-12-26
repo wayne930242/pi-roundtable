@@ -5558,7 +5558,10 @@ Import from the entries listed below; source area files are internal.
 | `GroupStatus` | `pi-roundtable` | type |
 | `HeldActionStore` | `pi-roundtable` | type |
 | `HeldCall` | `pi-roundtable` | type |
+| `HelperJob` | `pi-roundtable` | type |
+| `HelperKind` | `pi-roundtable` | type |
 | `HelperPreset` | `pi-roundtable` | type |
+| `HelperRun` | `pi-roundtable` | type |
 | `OwnedPreset` | `pi-roundtable` | type |
 | `PresetOverview` | `pi-roundtable` | type |
 | `PresetRecruits` | `pi-roundtable` | type |
