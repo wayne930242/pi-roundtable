@@ -1,4 +1,4 @@
-import { beforeEach } from "bun:test";
+import { afterEach, beforeEach } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -226,6 +226,8 @@ export function useTeamFixture(
 	} = {},
 ): void {
 	const { local = false } = options;
+	// A host with kinds owns a minute timer. Never let it read a later suite's outbox.
+	if (options.helperKinds) afterEach(() => team?.stop());
 	beforeEach(async () => {
 		// The expected texts are the neutral English catalog's.
 		useTestLocale();
@@ -429,6 +431,7 @@ export function deleteChannel(channelId: string): void {
 export const identity: { current?: Pick<IdentityService, "speakerFor"> } = {};
 
 export async function restart(during?: FakeRuntime["during"]): Promise<void> {
+	team.stop();
 	queue = channelQueue();
 	runtime = new FakeRuntime();
 	runtime.during = during;

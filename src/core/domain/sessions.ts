@@ -161,6 +161,18 @@ export interface SessionToolSnapshot {
 	requiredTools?: readonly string[];
 }
 
+/** Ledger handoffs are task starts, not room inbox deliveries. Read before asynchronous work. */
+export function roomHandoff(session: SessionContext): true | undefined {
+	return (
+		session.helperHandoff?.() ??
+		(session.agent &&
+		!session.agent.task &&
+		session.provenance?.() === "handoff"
+			? true
+			: undefined)
+	);
+}
+
 /** A named Pi extension a plugin adds to every conversation session, at its phase's position. */
 export interface SessionTool {
 	/** The extension's name, unique across sessions. */

@@ -11,7 +11,7 @@ import {
 	ScheduleError,
 } from "../domain/errors.ts";
 import type { ModelRef, ThinkingLevel } from "../domain/models.ts";
-import type { SessionContext } from "../domain/sessions.ts";
+import { roomHandoff, type SessionContext } from "../domain/sessions.ts";
 import { type TaskWorkUse, taskPlaces } from "../domain/task-background.ts";
 import { isTaskChannel } from "../domain/task-channel.ts";
 import { messages } from "../i18n/index.ts";
@@ -296,7 +296,7 @@ export function modulesPlugin(options: ModulesOptions): RoundtablePlugin {
 				offered(session, () => {
 					const options = scope(session);
 					return schedulesExtension(
-						{ ...options, helperHandoff: session.helperHandoff },
+						{ ...options, helperHandoff: () => roomHandoff(session) },
 						session.homeChannel,
 						session.agent ? agentChannelOf : undefined,
 						session.speaker,
@@ -386,7 +386,7 @@ export function modulesPlugin(options: ModulesOptions): RoundtablePlugin {
 								{
 									delegator,
 									channelFor: delegateChannelFor,
-									helperHandoff: session.helperHandoff,
+									helperHandoff: () => roomHandoff(session),
 									handoff: () =>
 										options.delegationHandoff === true &&
 										!session.agent &&
