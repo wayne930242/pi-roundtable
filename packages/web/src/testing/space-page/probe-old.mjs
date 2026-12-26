@@ -57,7 +57,7 @@ const browser = await launch({
 const { product } = await browser.send("Browser.getVersion");
 
 /** A Space as this person has it open, in the page itself. */
-async function open(actor, space) {
+async function open(actor, space, slow = 1) {
 	contexts = [];
 	await browser.send("Storage.setCookies", {
 		cookies: [{ name: "actor", value: actor, domain: "127.0.0.1", path: "/" }],
@@ -103,7 +103,7 @@ async function open(actor, space) {
 			await sleep(100);
 		}
 		throw new Error(
-			`${what} never came: TOASTS ${await inPage("JSON.stringify(globalThis.toasts)")} ${await inPage("document.body.innerText.slice(0, 1500)")} / ${await inPart("document.body.innerText")} / ${told.join("; ")}`,
+			`${what} never came: ${await inPage("document.body.innerText.slice(0, 1500)")} / ${await inPart("document.body.innerText")} / ${told.join("; ")}`,
 		);
 	}
 	const middle = (selector) =>
@@ -116,6 +116,7 @@ async function open(actor, space) {
 				page.sessionId,
 			);
 	}
+	if (slow > 1) await browser.send("Emulation.setCPUThrottlingRate", { rate: slow }, page.sessionId);
 	return {
 		page: inPage,
 		part: inPart,
@@ -177,24 +178,29 @@ async function open(actor, space) {
 }
 
 const out = [];
-{
-	const one = await open("guest", spaces.eager);
-	await one.until("the part", () => one.part('document.querySelector("#try")'));
-	await one.page(`globalThis.toasts = []; new MutationObserver(() => { for (const one of document.querySelectorAll(".toast")) if (!one.seen) { one.seen = 1; toasts.push(one.innerText); } }).observe(document.body, { childList: true, subtree: true })`);
-	const began = performance.now();
-	for (let n = 0; performance.now() - began < 62_000; n++) {
-		await one.part('document.querySelector("#said").textContent = ""');
-		await sleep(1500);
-		const before = (await one.rows()).length;
-		await one.page("toasts.length = 0");
-		const wait = lag + n * 16;
-		await one.part('document.querySelector("#said").textContent = "false: This part may not record that."');
-		const at = performance.now();
-		await sleep(wait);
+const began = performance.now();
+for (let n = 0; performance.now() - began < 66_000; n++) {
+	const slow = [1, 4, 8][(n + lag) % 3];
+	try {
+		const one = await open("guest", spaces.eager, slow);
+		await one.until("the part", () => one.part('document.querySelector("#try")'));
+		const before = await one.rows();
+		await one.page(`globalThis.log = []; (() => { const t0 = performance.now(); const say = (what) => log.push(Math.round(performance.now() - t0) + " " + what);
+			new MutationObserver(() => { for (const one of document.querySelectorAll(".toast")) if (!one.seen) { one.seen = 1; say("toast " + one.innerText); } }).observe(document.body, { childList: true, subtree: true });
+			let was = ""; const look = () => { const f = document.querySelector(".space-custom iframe"); const b = f?.getBoundingClientRect(); const now = f ? Math.round(b.top) + "/" + Math.round(b.height) + (f.closest("[data-aim]") ? " aim" : "") + " " + document.activeElement?.tagName : "none"; if (now !== was) { was = now; say(now); } requestAnimationFrame(look); }; look();
+			for (const type of ["pointerdown", "click"]) document.addEventListener(type, (e) => say(type + " on page " + e.target.tagName), true); })()`);
+		await one.part(`globalThis.log = []; for (const type of ["pointerdown", "pointerup", "click"]) document.addEventListener(type, (e) => log.push(type + ":" + e.target.id), true)`);
+		await one.press("#try");
+		await one.until("the answer", () => one.part('document.querySelector("#said").textContent'));
+		await one.asked();
+		await one.rows();
 		await one.press("#add");
-		const took = Math.round(performance.now() - at);
-		await sleep(500);
-		out.push([wait, took, (await one.rows()).length - before, await one.page("toasts.join(' | ')")]);
+		await sleep(700 + slow * 50);
+		const added = (await one.rows()).length - before.length;
+		out.push(added === 1 ? [slow, 1] : [slow, added, await one.part("document.body.dataset.added ?? 'no answer'"), await one.part("log.join(' ')"), await one.page("log.join(' ; ')")]);
+		await one.close();
+	} catch (error) {
+		out.push([slow, "error", String(error).slice(0, 300)]);
 	}
 }
 await browser.close();

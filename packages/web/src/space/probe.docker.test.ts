@@ -36,7 +36,7 @@ at("try").addEventListener("click", async () => {
 	const { ok, say } = await space.change(row.id, row.version ?? 1, { litres: 39 });
 	at("said").textContent = ok + ": " + say;
 });
-at("add").addEventListener("click", () => space.add("water", { pot: ${JSON.stringify(MINT)}, litres: 3 }));`,
+at("add").addEventListener("click", () => space.add("water", { pot: ${JSON.stringify(MINT)}, litres: 3 }).then((r) => { document.body.dataset.added = JSON.stringify(r); }));`,
 };
 /** Sends what it reads wherever it can, and then goes there itself. */
 const leaky: FrameCode = {
