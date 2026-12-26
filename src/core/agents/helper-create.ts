@@ -4,6 +4,7 @@ import type { AgentTurnScope } from "../domain/ports.ts";
 import type { Speaker } from "../identity/speakers.ts";
 import { isHelper } from "./agent-rules.ts";
 import type { Agent } from "./agent-store.ts";
+import { dispatch } from "./helper-kinds.ts";
 import { followOrigin } from "./helper-modes.ts";
 import {
 	checkHelperGrant,
@@ -50,6 +51,11 @@ export async function createHelper(
 ): Promise<string> {
 	const { store, logger } = ctx.options;
 	const { speaker, parent, limits } = helperMaker(ctx, caller, "helper_create");
+	const builtIn = dispatch(ctx, caller, parent, speaker, input);
+	if (builtIn)
+		return ctx.turns.jobs.start(caller, parent, builtIn.kind, builtIn.job, () =>
+			makeRoom(ctx, parent, limits),
+		);
 	// A preset saved earlier is checked again now, merged with the call.
 	const merged = await withPreset(ctx, parent, input);
 	const { task, name: given, model, thinking, preset, ...rest } = merged;
@@ -112,8 +118,11 @@ export function helperCounts(ctx: TeamContext, parent: string) {
 		.filter((agent) => isHelper(agent) && agent.status === "active").length;
 	return {
 		mine,
-		parentCount: mine.length + ctx.turns.taskHelpers.count(parent),
-		hostCount: onHost + ctx.turns.taskHelpers.count(),
+		parentCount:
+			mine.length +
+			ctx.turns.taskHelpers.count(parent) +
+			ctx.turns.jobs.count(parent),
+		hostCount: onHost + ctx.turns.taskHelpers.count() + ctx.turns.jobs.count(),
 	};
 }
 

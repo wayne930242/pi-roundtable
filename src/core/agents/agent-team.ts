@@ -19,7 +19,7 @@ import {
 	type AvatarMode,
 	agentToolsExtension,
 } from "./agent-tools.ts";
-import { builtInHelpers } from "./helper-kinds.ts";
+import { builtInHelpers, helperKinds } from "./helper-kinds.ts";
 import type { HelperTeam } from "./helper-ops.ts";
 import { ownerPresets, presetAction } from "./helper-preset-ops.ts";
 import { allPresets, transferPreset } from "./helper-preset-overview.ts";
@@ -59,11 +59,14 @@ export class AgentServerTeam implements AgentOps, AgentTeam {
 	constructor(options: AgentTeamOptions) {
 		// One routing table for the team's turns and its editing.
 		this.#options = { ...options, routes: routesOf(options) };
-		this.#turns = new TeamTurns({
-			...this.#options,
-			selection: (scope) => this.selection(scope),
-			changed: () => this.#changed(),
-		});
+		this.#turns = new TeamTurns(
+			{
+				...this.#options,
+				selection: (scope) => this.selection(scope),
+				changed: () => this.#changed(),
+			},
+			() => helperKinds(this.#options),
+		);
 		this.taskConversation.withSubmission = this.#turns.taskInvocations.submit;
 		bindTaskApprovals(
 			this.taskConversation,
@@ -370,12 +373,10 @@ export class AgentServerTeam implements AgentOps, AgentTeam {
 		return this.#editing.create(caller, input);
 	}
 
-	/** A knight makes a temp knight for one task; see `AgentOps.helperCreate`. */
 	helperCreate(...args: Parameters<TeamEditing["createHelper"]>) {
 		return this.#editing.createHelper(...args);
 	}
 
-	/** A knight keeps its own temp-knight presets; see `AgentOps.helperPreset`. */
 	helperPreset(...args: Parameters<AgentOps["helperPreset"]>) {
 		if (isTaskScope(args[0]))
 			return this.#turns.taskHelpers.list(this.#context, ...args);

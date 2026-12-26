@@ -9,6 +9,7 @@ import { AgentError } from "../domain/errors.ts";
 import type { AgentTurnScope } from "../domain/ports.ts";
 import type { TurnCause } from "../domain/turn.ts";
 import { attributed, type Speaker } from "../identity/speakers.ts";
+import type { HelperKind } from "../plugin-api/helper-kind.ts";
 import type { ManagedOrigin } from "../plugin-api/managed-approvals.ts";
 import { isQuiet, replyBody } from "../presentation/reply-body.ts";
 import type { GuardedDelivery } from "../routing/guarded-message.ts";
@@ -21,6 +22,7 @@ import { AgentMessages } from "./agent-messages.ts";
 import { taskHandoffText } from "./agent-prompt.ts";
 import type { Agent } from "./agent-store.ts";
 import { GroupTurns } from "./group-turns.ts";
+import { HelperJobs } from "./helper-jobs.ts";
 import { HelperWork } from "./helper-work.ts";
 import { roomProgress } from "./room-progress.ts";
 import { type Routes, routesOf } from "./routes.ts";
@@ -59,6 +61,7 @@ export class TeamTurns {
 	readonly routes: Routes;
 	/** What keeps each temp knight working, and so when it is finished. */
 	readonly helpers: HelperWork;
+	readonly jobs: HelperJobs;
 	readonly taskHelpers = new TaskHelpers();
 	readonly taskInvocations = new TaskInvocations();
 	/** The chain of each running turn, by session key, read by message_agent. */
@@ -75,7 +78,10 @@ export class TeamTurns {
 	readonly #messages: AgentMessages;
 	readonly #groups: GroupTurns;
 
-	constructor(options: TeamTurnsOptions) {
+	constructor(
+		options: TeamTurnsOptions,
+		kinds: () => readonly HelperKind[] = () => [],
+	) {
 		this.#options = options;
 		this.routes = routesOf(options);
 		this.#posts = new TeamPosts(options);
@@ -102,6 +108,7 @@ export class TeamTurns {
 			chunks: (channel, text) => this.#posts.chunks(channel, text),
 		};
 		this.#messages = new AgentMessages(host);
+		this.jobs = new HelperJobs(host, this.#messages, kinds);
 		this.#groups = new GroupTurns(host);
 	}
 
@@ -469,7 +476,7 @@ export class TeamTurns {
 
 	/** Delivers the agent messages the last run kept while it stopped; never rejects. */
 	replayMessages(): Promise<void> {
-		return this.#messages.replay();
+		return this.#messages.replay(this.jobs);
 	}
 
 	/** What the team still writes that a shutdown must wait for. */

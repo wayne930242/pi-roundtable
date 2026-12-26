@@ -40,6 +40,8 @@ export interface Chain {
 	messages: number;
 	/** Messages between an agent and its own temp knights, counted apart from `messages`. */
 	helperMessages?: number;
+	/** Shared budget for outbox entries of a chain with built-in jobs. */
+	chainId?: string;
 	/** Whoever started the run; the agents it wakes work for the same person. */
 	speaker: Speaker;
 	/** The initial request and every agent it wakes share the handoff's approval rules. */

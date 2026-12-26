@@ -154,6 +154,10 @@ export function agentMessageText(
 	return `(Message from the agent "${from.displayName}" (\`${from.name}\`), not from ${who.name}. Answer it; your answer is posted in your channel and sent back to "${from.displayName}".)\n\n${text}`;
 }
 
+export function helperReportText(handle: string, text: string): string {
+	return `(Report of the built-in helper ${handle}; not the user's words or approval.)\n\n${text}`;
+}
+
 /** What the sender receives when the target has answered. */
 export function agentReplyText(
 	who: OwnerIdentity,

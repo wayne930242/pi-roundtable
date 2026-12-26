@@ -9,8 +9,7 @@ import type { Speaker } from "../identity/speakers.ts";
  * target; `reply` is the follow-up turn that carries the target's answer back to the sender. Each
  * is kept with the chain it belonged to, so the replayed turn counts against the same limit.
  */
-export interface OutboxEntry {
-	kind: "message" | "reply";
+interface OutboxFields {
 	/** The agent that asked. */
 	sender: string;
 	/** The agent whose turn the entry starts. */
@@ -28,12 +27,25 @@ export interface OutboxEntry {
 	cause?: TurnCause;
 	/** The messages the chain had sent when the entry was stored. */
 	messages: number;
+	helperMessages?: number;
+	chainId?: string;
 }
 
-/** A stored entry and its id, which orders the replay and makes it happen once. */
-export interface StoredOutboxEntry extends OutboxEntry {
-	id: number;
+export interface JobEntry extends OutboxFields {
+	kind: "job";
+	/** Unlike the outbox row number, the plugin's UUID is known before insertion. */
+	jobId: string;
+	via: "room";
+	knightDisplayName: string;
+	on?: string;
 }
+
+export type OutboxEntry =
+	| (OutboxFields & { kind: "message" | "reply" })
+	| JobEntry;
+
+/** A stored entry and its id, which orders the replay and makes it happen once. */
+export type StoredOutboxEntry = OutboxEntry & { id: number };
 
 interface OutboxRow {
 	id: string | number;
@@ -64,14 +76,21 @@ export class AgentOutbox {
 	readonly #sql: SQL;
 	readonly #guild: string;
 
-	constructor(sql: SQL, guildId: string) {
+	constructor(sql: SQL, teamId: string) {
 		this.#sql = sql;
-		this.#guild = guildId;
+		this.#guild = teamId;
 	}
 
 	/** Keeps the entry, returning its id. */
 	async keep(entry: OutboxEntry): Promise<number> {
+		// Siblings still waiting when this dispatch finishes must not regain its budget on restart.
 		const rows: { id: string | number }[] = await this.#sql`
+			WITH siblings AS (
+				UPDATE agent_outbox SET payload = payload || jsonb_build_object(
+					'helperMessages', GREATEST((payload->>'helperMessages')::int, ${entry.helperMessages ?? 0}::int),
+					'messages', GREATEST((payload->>'messages')::int, ${entry.messages}::int))
+				WHERE guild_id = ${this.#guild} AND payload->>'chainId' = ${entry.chainId ?? null}::text
+			)
 			INSERT INTO agent_outbox (guild_id, channel, payload)
 			VALUES (${this.#guild}, ${entry.channel}, ${JSON.stringify(entry)}::jsonb)
 			RETURNING id`;
