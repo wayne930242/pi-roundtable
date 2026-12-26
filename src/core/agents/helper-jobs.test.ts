@@ -62,10 +62,14 @@ const cards = () =>
 	fx.channels.posts.flatMap(({ post }) =>
 		post.intercom ? [post.intercom.kind] : [],
 	);
-function answer() {
+async function answer() {
 	const run = runs.get(calls[0]?.id ?? "");
 	if (!run) throw new Error("not started");
 	run.resolve({ ok: true, text: "Checked." });
+	// The report listener enqueues the turn in a microtask. Join behind it rather than
+	// checking an idle queue before the listener has run.
+	await run.promise;
+	await fx.queue.run(agentChannel("coordinator"), async () => {});
 }
 
 describeDb("built-in room jobs", () => {
@@ -87,8 +91,7 @@ describeDb("built-in room jobs", () => {
 			on: ask.on,
 		});
 		expect(cards()).toEqual(["sent"]);
-		answer();
-		await settle();
+		await answer();
 		expect(cards()).toEqual(["sent", "answered"]);
 		const turns = turnsOf("coordinator");
 		expect(turns).toHaveLength(2);
@@ -124,8 +127,7 @@ describeDb("built-in room jobs", () => {
 		expect(calls).toHaveLength(2);
 		expect(calls[1]).toEqual(calls[0]);
 		expect(runs.size).toBe(1);
-		answer();
-		await settle();
+		await answer();
 		expect(turnsOf("coordinator")).toHaveLength(1);
 		expect(cards()).toEqual(["sent", "answered"]);
 		await restart();
@@ -180,8 +182,7 @@ describeDb("built-in room jobs", () => {
 					.helperCreate(agent, ask)
 					.catch((error: Error) => error.message);
 		};
-		answer();
-		await settle();
+		await answer();
 		expect(result).toContain("40 messages");
 		expect(calls).toHaveLength(1);
 	});
