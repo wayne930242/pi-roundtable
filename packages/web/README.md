@@ -22,6 +22,7 @@ Then only a person whose principal holds the owner role gets in.
 - [Requirements](#requirements) and [Install](#install)
 - [The owner app](#the-owner-app): rooms, cards, [modes](#modes-yolo-and-long-running), [dispatch threads](#dispatch-threads), [incoming webhooks](#incoming-webhooks), [pins and folders](#pins-and-folders), [the chat home](#the-chat-home), [uploads](#uploads), [characters](#characters-in-the-page), [the Camelot look](#the-camelot-look), [the round table](#the-round-table), [the files pane](#the-files-pane)
 - [The task board](#the-task-board) and [reading archived conversations](#reading-archived-conversations)
+- Spaces: [knights and the Space Builder](#knights-and-the-space-builder), [daily totals](#daily-totals) and [guests](#guests-in-shared-spaces)
 - [Members and the gate](#members-and-the-gate): [who is let in](#who-is-let-in), what each tier sees, and the steps owed before the app opens
 - [Install on a device](#install-on-a-device) and [Notifications](#notifications)
 - [Authentication](#authentication) and the [threat model](#threat-model)
@@ -494,6 +495,48 @@ Timed standing tasks also need the host's scheduler to pick up `TASK_LEDGER`.
 Each scheduled run that dispatches opens its own campaign from the owner's confirmed handoff and keeps the standing task's to-do board.
 The owner can pause or remove the schedule and continue manually.
 
+## Knights and the Space Builder
+
+With [`spaces`](#options) set and helpers on, knights have a built-in [helper](../../docs/plugins.md#helperkinds-built-in-helpers-for-a-job), `space-builder`.
+A knight asks it with `helper_create`, with `preset: "space-builder"`, a `task` of at most 2,000 characters and `on`:
+
+| `on` | Means |
+|---|---|
+| `new` | A new Space, in a draft of its own |
+| A Space's id from `space_list` | A change to that Space |
+| `new:<draft>` | Go on with a draft, as when the Builder asked a question |
+
+Only an owner's own turn can ask: a task, or a room turn that nobody handed over.
+One report comes back: the link to the live version, a question, a drawing that waits, or why nothing changed.
+The knight answers a question with another call on the returned `on`.
+Room cards show only the state, except that the request's card shows the task in the owner's private conversation, or in an owners-only room of a host with one owner.
+
+The Builder's drawing goes live by itself unless it has to wait for the owner's press:
+
+- A new or changed button that asks a knight or starts a task speaks in the owner's name, so it waits. A button that starts a task also waits when the Space's name, its page's name or what it reads changes.
+- A change to a Space that someone else can read waits when they could see a difference: its name, its cover, what the page shows or reads, or what the sharing sheet would disclose.
+
+A knight cannot press the build button, restore a version, archive or share.
+The owner can stop a knight's run on the page while it thinks or builds.
+
+Knights have their own count of 10 requests an hour for each owner, all knights together and answers included, apart from the owner's 20.
+Knights make a new Space only while the owner has fewer than 25.
+A call is refused while the Builder works on that Space or draft, when the Space is archived, or when the owner's own unpublished drawing there is under an hour old.
+
+A draft stands on the shelf, before a Space comes of it, while the Builder works, asks, waits or fails.
+Opening it shows its conversation, where the owner can answer and review the drawing.
+It leaves the shelf 7 days after its last answer or drawing.
+
+### Upgrading and rolling back beside 0.66.1
+
+Stop all 0.66.1 hosts before upgrading.
+Before rolling back to 0.66.1:
+
+- Finish or stop every helper kind's job started from a room. An older host can send a pending job to an agent with the kind's name.
+- Finish or dismiss pending approvals. An older host cannot list approvals while one carries the new handoff mark.
+
+After a rollback, knights' drafts appear without attribution in the owner's new-Space conversation and move into the next Space created there.
+
 ## Daily numbers in Spaces
 
 Each `SpaceSource` in `spaces.sources` can set `days` to a whole number from 3 to 366 to limit how many days `read` gets in one call.
@@ -515,6 +558,24 @@ If a batch fails, the host keeps the earlier batches and tries half the failed r
 If a day fails twice on its own, each time after a successful refresh of the newest days, the page marks it unavailable.
 The host continues with older days and retries that day a week later.
 After a restart, opening the Space resumes the work.
+
+### Daily totals
+
+A kind with `days` can have several records a day.
+A query with `pick: "rows"` and `daily` gives one read-only row for each day instead.
+`daily` is `sum`, `avg`, `count`, `last`, `min` or `max`:
+
+```json
+{ "from": "drink", "pick": "rows", "daily": "sum", "of": "ml", "days": 7 }
+```
+
+The query needs `days`, and `of` names a number field except with `count`; `limit` counts days.
+Filters apply to records before they are grouped.
+A day is a calendar day in the host's time zone (`env.timeZone`), or UTC without one.
+The answer's `value` and `text` are today's, and numbers are written in the host's language.
+With `sum` and `count`, a day without a matching record is 0 from the first matching record on.
+Before it, and with the other measures, the value is `null` and the text is `—`.
+A source already has one number a day, so it takes no `daily`.
 
 ## Guests in shared Spaces
 

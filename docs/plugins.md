@@ -1485,6 +1485,118 @@ export const library = definePlugin({
 ```
 <!-- /example -->
 
+### `helperKinds`: built-in helpers for a job
+
+A helper kind is a built-in entry of `helper_preset_list` that your plugin serves.
+A knight hands it a task with `helper_create`, and your plugin does the work as a job.
+No temporary agent is made, so there is no room, prompt, model or session.
+The core handles the listing, the limits, the cards and the way the report gets back.
+
+Use a kind when the work outlasts a tool call, such as a queued build or a browser job, and ends with one report.
+Use a [tool](#tools-what-agents-can-call) when the answer comes back at once.
+Use a preset when a temp knight with its own prompt and the ordinary tools can do the work.
+
+```ts
+import {
+	type HelperJob,
+	type HelperKind,
+	type HelperRun,
+	type RoundtablePlugin,
+	SYSTEM_PRINCIPAL,
+	ToolRefusal,
+} from "pi-roundtable";
+
+/** Your own worker. It keeps its jobs where a restart does not lose them. */
+interface Desk {
+	/** Records and starts the job; does nothing when the id is already known. */
+	begin(job: HelperJob): Promise<void>;
+	/** Resolves when the job ends, on this host or another. Never rejects. */
+	report(id: string): HelperRun["report"];
+	cancel(id: string): Promise<void>;
+}
+
+export function deskPlugin(desk: Desk): RoundtablePlugin {
+	const kind: HelperKind = {
+		name: "research-desk",
+		displayName: "Research desk",
+		about: "Looks a question up and reports what it finds.",
+		guide: "Give the question as task. The answer is a short report.",
+		admits: ({ speaker, via, provenance }) =>
+			speaker.tier === "owner" &&
+			speaker.principalId !== SYSTEM_PRINCIPAL &&
+			(via === "task" || !provenance),
+		async start(job) {
+			if (job.on !== undefined) throw new ToolRefusal("Leave on out.");
+			await desk.begin(job);
+			return {
+				report: desk.report(job.id),
+				stop: () => desk.cancel(job.id),
+			};
+		},
+	};
+	return { name: "research-desk", setup: () => ({ helperKinds: [kind] }) };
+}
+```
+
+`HelperKind`:
+
+| Field | What it is |
+|---|---|
+| `name` | 1 to 32 lowercase letters, digits or dashes; two plugins cannot use one name |
+| `displayName`, `about` | The name on cards and the line in the list of presets |
+| `guide` | What `helper_preset_list` shows for the name: what to give as `task` and `on`, and what comes back |
+| `admits(turn)` | Whether this turn may see and use the kind. It gets `speaker`, `via` (`"room"` or `"task"`) and `provenance` |
+| `start(job)` | Checks and begins the job and returns a `HelperRun`. Throw `ToolRefusal` to refuse before anything starts |
+| `private` | See [private reports](#private-reports) |
+
+`HelperJob` carries `id` (a UUID made by the core), `knight` (`name`, `displayName`), `speaker` (taken from the turn, never from a tool argument), `via`, `provenance?`, `task` (at most 4,000 characters) and `on?` (at most 200).
+`HelperRun` has `report`, which resolves once with `{ ok, text }`, also on failure or cancellation, and `stop()`.
+
+`start` has 4 seconds, so keep the work in `report`.
+The core can call `start` again with the same `job.id`: after a restart, or when another host takes over a job whose host stopped renewing it.
+Attach to the job you already started and do not begin it again.
+
+#### Calling a kind
+
+The call is `helper_create { preset, task, on? }`; any other field is refused.
+`on` exists only on a host with a kind, and says which of the kind's things the task is about.
+The `guide` tells the knight what to put there, for instance the id of an earlier piece of work to continue it.
+
+In a room, the tool answers with a handle such as `research-desk#3`, and the knight ends its turn.
+The report comes back as a new turn in the same conversation, marked as not the user's words or approval, also after a restart.
+In a task, the call waits and returns the report itself, with no cards.
+
+A working job counts toward `helpers.perParent` and `helpers.perHost`.
+At a limit, a room call archives the knight's oldest finished temp knight, and a task call is refused.
+A room call also counts toward the 40 helper messages of one chain.
+
+#### Private reports
+
+With `private: true`, the report is sealed like the result of a [private tool](#keep-a-tools-calls-to-one-person-private): in a task, the result of `helper_create`; in a room, the text that starts the follow-up turn.
+The turn that receives it reads it, and other people's later turns do not.
+What the knight writes in its reply reaches everyone in the room.
+
+The cards of a private kind carry a state in place of the report: `Done.` or `Not done.`.
+The card of the request shows the task only when the speaker is an owner and it is posted in that owner's private conversation, or in an owners-only room of a host with one owner.
+Elsewhere it says `At work.`.
+
+#### Stopping
+
+The core calls `stop()` when the knight names the handle in `helper_end`, when the knight is archived, and when the task call is stopped or cancelled.
+It also calls it when a shutdown leaves the person's message to be asked again, so that the repeated turn does not do the work twice.
+An ordinary host shutdown does not call it, and neither does stopping the room turn that dispatched the job.
+`helper_end` with `"finished"` leaves working jobs running and names them.
+No report follows a stopped job. `stop()` has under a second before the core goes on without it.
+
+#### Who never reaches a kind
+
+Temp knights and group seats are refused, and `helpers: false` offers no kinds.
+The core does not refuse a turn that others handed over: it sets `provenance` to `"handoff"`, and `admits` decides.
+Refuse it for `via: "room"` unless the kind may act for a [handed-over request](#hand-a-request-or-report-to-an-agent).
+In a task, `"handoff"` can be the ledger's own start.
+
+A kind's name is reserved: `helper_preset_set` refuses it, and a preset saved earlier under it is used as `<agent>/<name>`.
+
 ### `events`: hear what the core does
 
 | Handler | Runs when |
@@ -3671,6 +3783,10 @@ The agent server claims `discord:` keys, and, only on a surface that declares `a
 | `progress(channel, event)` | Shows a turn run through `context.turns` as it goes, such as a live preview in a web chat. `event` is a `TurnProgress`: `{ type: "text", delta }` (the reply's text, joined over 250 ms and always sent before a tool event, never the thinking), `{ type: "tool_start", id, tool, preview? }` (a one-line preview of the arguments, at most 80 characters, never their full text), or `{ type: "tool_end", id, tool, ok, refused? }` (`refused`, only on a failed end that a hold refused, says how: `declined` on its approval card, `expired` when a card was shown and went unanswered, `pending` while the card stays open, or `held` when no card could be shown (no one may approve it, or it could not be posted); it is absent for a success and for a real failure). The final reply still comes through `sendReply`; a rejection is logged and the turn goes on | only the final reply is shown |
 | `groupRound(channel, round)` | Shows where a group room's round stands: a `RoundProgress`, `{ id, state, current?, next, spoken, replies, limit, ended?, queued? }`, with `id` the group message that opened the round, `state` `running` or `ended`, `current` the member speaking, `next` those still to speak in order (a handoff appended), `spoken` those who replied, `ended` (once it ended) `done`, `limit` or `stopped`, and `queued` the owner's messages waiting for the next round. Called when the round is planned, before and after each member's turn, and when it ends; each call carries the whole state. Called for the room keys of a surface that hosts rooms, never for a Discord channel; a rejection is logged and the round goes on | the surface shows no rounds |
 
+An `OutboundReply.intercom` is an `IntercomCard`: `kind` (`sent`, `answered` or `failed`), `peer` and `text`.
+With `stateOnly: true`, `text` is only a status label: show it as one, and do not treat it as the request or the answer.
+Cards of a [helper kind](#helperkinds-built-in-helpers-for-a-job) name the job's handle, such as `research-desk#3`, as `peer.name`; the same handle pairs a `sent` card with its end.
+
 #### Agent rooms on any surface
 
 A surface that declares `agentRooms: true` hosts a room for each agent and group of the agent team: `<surface>:agent.<name>` and `<surface>:group.<name>`, built with `agentRoomKey(surface, agent)` and `groupRoomKey(surface, group)` and read with `roomOf(key, roomSurfaces)`, which answers `{ kind, name }` for a key of that exact shape on one of the surfaces and `undefined` for any other, Discord's keys included.
@@ -3938,6 +4054,7 @@ A knight (an agent) can make *temp knights*, helper agents for one self-containe
 It calls `helper_create { display_name, prompt, task, name?, class?, color?, model?, thinking?, skills? }` once per task and ends its turn; each temp knight starts at once and its answer returns to the knight's conversation as a new turn, as a `message_agent` answer does.
 It merges the answers and calls `helper_end { names }`, where `names` is a list of its own temp knights or `"finished"`.
 Both tools are on the `member` tier and are offered to every agent that is not itself a temp knight.
+A plugin can add [helper kinds](#helperkinds-built-in-helpers-for-a-job), which `helper_create` serves without making a temp knight.
 
 A temp knight is a real agent: an ordinary row of the agent table with a nullable `parent` and `finished_at` (the migration `agents-helpers`, additive), its own prompt, picture and sessions, and a name that defaults to `<parent>-<n>`.
 Its model and thinking level are its knight's unless the call names others.
