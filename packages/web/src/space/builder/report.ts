@@ -41,7 +41,7 @@ function reportOf(row: TurnRow, on: string, linkOf: (id: string) => string) {
 			ok: true,
 			text: `It asks: ${JSON.stringify(body.text)}. Answer with helper_create, preset space-builder, on "${on}", and the answer as task. If you do not know, ask the person.`,
 		};
-	switch (outcome?.state) {
+	switch (outcome?.state ?? row.state) {
 		case "live": {
 			if (!live || !plan) return failed();
 			const parts =
@@ -58,7 +58,7 @@ function reportOf(row: TurnRow, on: string, linkOf: (id: string) => string) {
 		}
 		case "open": {
 			const reason =
-				outcome.waiting === "button"
+				outcome?.waiting === "button"
 					? "It has a button that speaks or starts work in his name"
 					: "It would change what others see";
 			return {
@@ -72,7 +72,7 @@ function reportOf(row: TurnRow, on: string, linkOf: (id: string) => string) {
 				text: "He stopped it. Do not start it again unless he asks.",
 			};
 		default:
-			return failed(outcome?.why);
+			return failed(outcome ? outcome.why : row.why);
 	}
 }
 
@@ -93,7 +93,11 @@ export async function watchJob(
 		while (!runs.stopped) {
 			const row = await turnOf(app.database, scope, id);
 			if (!row) return failed();
-			if (!row.body.grant) return reportOf(row, on, linkOf);
+			if (
+				!row.body.grant ||
+				(row.state !== "thinking" && row.state !== "building")
+			)
+				return reportOf(row, on, linkOf);
 			timer = setTimeout(next.resolve, BUILDER.watchMs);
 			await next.promise;
 			clearTimeout(timer);

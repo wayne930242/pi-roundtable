@@ -126,6 +126,9 @@ export const spaceDraftsMigration: Migration = {
 		await sql`ALTER TABLE web_space_turns ADD COLUMN IF NOT EXISTS draft uuid`;
 		await sql`CREATE INDEX IF NOT EXISTS web_space_drafts ON web_space_turns
 			(team_id, owner_id, draft, seq) WHERE space_id IS NULL`;
+		// The lease sweep also drops grants left behind by a pre-draft host.
+		await sql`CREATE INDEX IF NOT EXISTS web_space_grants ON web_space_turns
+			(team_id) WHERE body ? 'grant'`;
 	},
 };
 

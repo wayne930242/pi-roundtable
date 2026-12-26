@@ -17,6 +17,7 @@ import {
 	busyIn,
 	countHour,
 	HeldTurn,
+	inTalk,
 	lockTalk,
 	settle,
 	type Talk,
@@ -90,8 +91,7 @@ export async function askKnight(
 					"He has 25 or more Spaces. Only he can use the remaining places.",
 				);
 			const [mine] =
-				await tx`SELECT 1 FROM web_space_turns WHERE team_id=${team} AND owner_id=${owner}
-				AND space_id IS NOT DISTINCT FROM ${talk.space}::uuid AND draft IS NOT DISTINCT FROM ${talk.draft ?? null}::uuid
+				await tx`SELECT 1 FROM web_space_turns WHERE ${inTalk(tx, talk)}
 				AND state='open' AND (NOT body ? 'asked' OR body ? 'again')
 				AND greatest(at,to_timestamp((body->'again'->>-1)::float8)) > clock_timestamp()-interval '1 hour' LIMIT 1`;
 			if (mine)
@@ -140,6 +140,7 @@ export async function askKnight(
 				const row = await turnOf(tx, scope, plan, true);
 				if (
 					!row?.body.grant ||
+					(row.state !== "thinking" && row.state !== "building") ||
 					row.body.asked?.job !== id ||
 					row.step === "swap"
 				)
