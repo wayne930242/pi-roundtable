@@ -245,7 +245,7 @@ export class HelperJobs {
 			if (!slot.ending && !this.#closed) {
 				said = await this.#evict(slot, run);
 				delete slot.replaces;
-				await this.#card(slot, parent, kind, "sent", job.task);
+				await this.#card(slot, parent, kind, "sent", job.task, caller.session);
 				underHop(origin, () => this.#listen(slot, kind, run.report, chain));
 			}
 			return `Working on it (${handle(slot)}). Its answer comes back here as a new turn; end your turn.${said}`;
@@ -380,19 +380,36 @@ export class HelperJobs {
 		}
 	}
 
-	#card(
+	async #card(
 		slot: Slot,
 		sender: Agent,
 		kind: Pick<HelperKind, "displayName" | "private">,
 		status: "sent" | "answered" | "failed",
 		text: string,
+		session?: ChannelKey,
 	) {
+		const { speaker } = slot.entry;
+		const { privateReader, logger } = this.host.options;
+		if (
+			kind.private &&
+			status === "sent" &&
+			session &&
+			speaker.tier === "owner"
+		) {
+			const reader = await privateReader?.(session).catch((err) => {
+				logger.warn({ err }, "helper card reader unavailable");
+				return undefined;
+			});
+			if (reader !== speaker.principalId) text = "At work.";
+		} else if (kind.private) {
+			text = { sent: "At work.", answered: "Done.", failed: "Not done." }[
+				status
+			];
+		}
 		return this.messages.card(slot.entry.channel, sender, {
 			kind: status,
 			peer: { name: handle(slot), displayName: kind.displayName },
-			text: kind.private
-				? { sent: "At work.", answered: "Done.", failed: "Not done." }[status]
-				: text,
+			text,
 		});
 	}
 

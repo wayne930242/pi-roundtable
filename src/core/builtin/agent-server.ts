@@ -37,6 +37,7 @@ import {
 	AGENTS,
 	BACKGROUND_TURNS,
 	CHANNEL_CONTEXT,
+	CONVERSATIONS,
 	IDENTITY,
 	MODES,
 	PROMPTS,
@@ -295,6 +296,14 @@ export function agentServerPlugin(
 						}),
 				seeds: () => context.sessions().seeds,
 				helperKinds: () => context.sessions().helperKinds ?? [],
+				privateReader: async (session) => {
+					const record = await context.services
+						.find(CONVERSATIONS)
+						?.get(session);
+					return record?.visibility === "private"
+						? record.principalId
+						: undefined;
+				},
 				promptSections: () => context.sessions().prompt,
 				agentTools: context.env.agentTools,
 				...(context.env.runner
