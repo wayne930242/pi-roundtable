@@ -61,18 +61,18 @@ export function* buttonWords(
 	plan: Pick<Compared, "name" | "def" | "base" | "show" | "world" | "say">,
 ) {
 	const { base, show, say } = plan;
-	for (const { page, id, press, before } of speakingButtons(
-		plan,
-		base,
-		base?.def,
-	)) {
+	// The Builder may rename a button or move it to another page. What it sends is then still live.
+	const live = (base?.def.pages ?? [])
+		.flatMap(({ els }) => Object.values(els))
+		.map((el) => el.on?.press);
+	for (const { page, id, press } of speakingButtons(plan, base, base?.def)) {
 		const said = pressText(press, namesOf(page).get(id) ?? "", plan);
 		yield {
 			words:
 				page.id === show
 					? said
 					: fill(say("On “{page}”: {said}"), { page: page.name, said }),
-			changed: !same(press, before?.on?.press),
+			changed: !live.some((was) => same(press, was)),
 		};
 	}
 }

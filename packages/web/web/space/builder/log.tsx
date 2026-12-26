@@ -189,11 +189,12 @@ function Discard({
 		if (book.ended.aborted) return;
 		if (outcome.is === "done") talk.discarded();
 		else {
-			// A 404 can mean it went live. Follow it before offering another press.
+			// The draft may be gone or live by now. Follow it before offering another press.
 			await talk.load();
 			if (book.ended.aborted) return;
 			if (outcome.is === "refused") toast(pressRefused(outcome.code), "danger");
-			else if (!outcome.missing) toast(unheard(outcome), "danger");
+			else if (talk.state !== "gone" && talk.space === space)
+				toast(unheard(outcome), "danger");
 		}
 		book.changed([]);
 		setBusy(false);

@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import type { El, Page, SpaceDef } from "../types.ts";
+import { buttonWords } from "./acts.ts";
 import { instructionsFor } from "./instructions.ts";
 import { watchForReport } from "./report.ts";
 
@@ -52,4 +54,47 @@ test("a failed read waits for the next signal, even one that raced the read", as
 		warnings: 1,
 		detached: 1,
 	});
+});
+
+test("a live button that is only renamed or moved is no new press, one with other words is", () => {
+	const button = (text: string): El => ({
+		type: "Button",
+		props: { label: "Ask" },
+		on: { press: { do: "ask", to: "health", text } as never },
+	});
+	const page = (id: string, els: Page["els"]): Page => ({
+		id,
+		name: id,
+		main: Object.keys(els),
+		side: [],
+		els,
+	});
+	const def = (...pages: Page[]): SpaceDef => ({
+		v: 1,
+		kinds: [],
+		queries: {},
+		pages,
+	});
+	const base = {
+		name: "Health",
+		def: def(page("a", { go: button("About the biopsy") }), page("b", {})),
+	};
+	const changed = (...pages: Page[]) =>
+		[
+			...buttonWords({
+				name: "Health",
+				def: def(...pages),
+				base: { ...base, cloth: "pine" },
+				show: "a",
+				world: { sources: {}, knights: [], schedules: [] } as never,
+				say: (words) => words,
+			}),
+		].map((one) => one.changed);
+	expect(changed(page("a", { go2: button("About the biopsy") }))).toEqual([
+		false,
+	]);
+	expect(
+		changed(page("a", {}), page("b", { go: button("About the biopsy") })),
+	).toEqual([false]);
+	expect(changed(page("a", { go: button("About my sleep") }))).toEqual([true]);
 });

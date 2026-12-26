@@ -26,7 +26,7 @@ export function* speakingButtons(
 						page.name !== before?.name ||
 						readingOf(def, press.reads) !== readingOf(live, press.reads)))
 			)
-				yield { page, id, press, before: before?.els[id] };
+				yield { page, id, press };
 		}
 	}
 }

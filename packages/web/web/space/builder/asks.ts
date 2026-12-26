@@ -23,7 +23,7 @@ export type Answer<T> =
 	| { is: "done"; answer: T }
 	| { is: "refused"; code: RefusedCode }
 	/** No answer came, or none that tells whether it was done. */
-	| { is: "lost"; signedOut: boolean; missing?: boolean };
+	| { is: "lost"; signedOut: boolean };
 
 /** Asks the Builder for one thing. Sent again with the same body, it is still done once. */
 export async function askOnce<T>(
@@ -44,7 +44,6 @@ export async function askOnce<T>(
 		return {
 			is: "lost",
 			signedOut: failure.status === 401 || failure.status === 403,
-			missing: failure.status === 404,
 		};
 	}
 }
