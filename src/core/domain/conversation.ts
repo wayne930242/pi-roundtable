@@ -96,7 +96,6 @@ export interface IntercomCard {
 	peer: { name: string; displayName: string };
 	/** The whole text: the request, the answer, or why no answer came. */
 	text: string;
-	stateOnly?: true;
 }
 
 export interface OutboundReply {
