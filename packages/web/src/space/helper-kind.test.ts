@@ -492,6 +492,36 @@ describeDb("the Space Builder as a built-in helper", () => {
 		expect(lastPlan(talk)).toMatchObject({ state: "open", waiting: "button" });
 	}, 15000);
 
+	test("two hosts show one state-only failure for a stopped job and never wake the knight", async () => {
+		const team = uuid();
+		await boot({ team });
+		const peer = await startPeer(import.meta.path, team);
+		try {
+			const said = await room(({ call }) => call("helper_create", request()));
+			const handle = said.match(/space-builder#\d+/)?.[0];
+			if (!handle) throw new Error("missing handle");
+			await host.model.next();
+			await peer.sweep();
+			expect(
+				await room(({ call }) => call("helper_end", { names: [handle] })),
+			).toContain("to stop");
+			await peer.sweep();
+			const path = `rooms/${encodeURIComponent(channel)}/messages`;
+			const { messages } = await host.ok<MessagesView>(
+				host.call(path, "GET", "owner"),
+			);
+			const cards = messages.filter((m) => m.intercom?.peer.name === handle);
+			expect(cards.map((m) => m.intercom?.kind)).toEqual(["sent", "failed"]);
+			expect(cards[1]).toMatchObject({
+				text: "Not done.",
+				intercom: { stateOnly: true },
+			});
+			expect(reports()).toHaveLength(0);
+			expect(await peer.reports()).toBe(0);
+		} finally {
+			await peer.stop();
+		}
+	}, 20000);
 	for (const scenario of ["unknown knight", "no kind", "busy room"]) {
 		test(`a second host leaves a live helper with its holder: ${scenario}`, async () => {
 			const team = uuid();

@@ -274,7 +274,18 @@ describeDb("built-in room jobs", () => {
 			await asCoordinator((scope) => fx.team.helperEnd(scope, [handle])),
 		).toContain("a last step already begun may still finish");
 		expect(stopped).toHaveLength(1);
-		expect(cards()).toEqual(["sent"]);
+		expect(cards()).toEqual(["sent", "failed"]);
+		const ended = fx.channels.posts.find(
+			(p) => p.post.intercom?.kind === "failed",
+		)?.post.intercom;
+		expect(ended).toMatchObject({
+			peer: { name: handle },
+			text: "The job was ended.",
+		});
+		expect(ended?.stateOnly).toBeUndefined();
+		expect(
+			turnsOf("coordinator").some((turn) => turn.text.startsWith("(Report of")),
+		).toBe(false);
 		expect(await fx.store.outbox.pending()).toEqual([]);
 	});
 	test("a shutdown that leaves the original message to be asked again stops its job", async () => {
@@ -299,6 +310,7 @@ describeDb("built-in room jobs", () => {
 		);
 		await record.leave();
 		expect(stopped).toHaveLength(1);
+		expect(cards()).toEqual(["sent", "failed"]);
 		expect(await fx.store.outbox.pending()).toEqual([]);
 	});
 	test("replay checks the current speaker before attaching", async () => {
@@ -308,8 +320,43 @@ describeDb("built-in room jobs", () => {
 			speakerFor: async () => ({ ...OWNER_SPEAKER, tier: "member" }),
 		};
 		await restart();
+		await until(
+			() => cards().includes("failed"),
+			"the dropped job closes its card",
+		);
+		expect(cards()).toEqual(["sent", "failed"]);
+		expect(turnsOf("coordinator")).toEqual([]);
 		expect(calls).toHaveLength(1);
 		expect(await fx.store.outbox.pending()).toEqual([]);
+	});
+	test("ending a job with an undelivered sent card adds no orphan card, even after replay", async () => {
+		const post = fx.channels.post.bind(fx.channels);
+		fx.channels.post = async (id, body) => {
+			if (body.intercom?.kind === "sent") throw new Error("not posted");
+			await post(id, body);
+		};
+		const handle = (await send()).match(/desk#\d+/)?.[0] ?? "missing";
+		await restart();
+		await until(() => calls.length === 2, "the job reattaches");
+		await asCoordinator((scope) => fx.team.helperEnd(scope, [handle]));
+		expect(cards()).toEqual([]);
+		expect(stopped).toHaveLength(1);
+	});
+	test("a displaced host cannot stop the new holder's job or close its card", async () => {
+		const handle = (await send()).match(/desk#\d+/)?.[0] ?? "missing";
+		const [row] = await fx.store.outbox.pending();
+		if (!row) throw new Error("missing job");
+		const db = new SQL(testDatabaseUrl);
+		try {
+			await db`UPDATE agent_outbox SET payload=jsonb_set(payload,'{leaseUntil}',to_jsonb(now()-interval '1 second')) WHERE id=${row.id}`;
+			expect(await fx.store.outbox.takeJob(row.id, "peer")).toBe(true);
+			await asCoordinator((scope) => fx.team.helperEnd(scope, [handle]));
+			expect(stopped).toEqual([]);
+			expect(cards()).toEqual(["sent"]);
+			expect(await fx.store.outbox.claim(row.id, "peer")).toBe(true);
+		} finally {
+			await db.close();
+		}
 	});
 	test("archive stops the job and drops its report", async () => {
 		await inTurn("infra", (scope) => fx.team.helperCreate(scope, ask));
