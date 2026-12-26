@@ -127,6 +127,60 @@ describeDb("built-in room jobs", () => {
 		await restart();
 		expect(fx.runtime.turns).toHaveLength(0);
 	});
+	test("a failed answer refused by a closed queue arrives once when two readers reattach", async () => {
+		await send();
+		fx.queue.close();
+		runs
+			.get(calls[0]?.id ?? "")
+			?.resolve({ ok: false, text: "Could not read." });
+		await settle();
+		expect(await fx.store.outbox.pending()).toHaveLength(1);
+		await restart();
+		await Promise.all([fx.team.start(), fx.team.start()]);
+		await settle();
+		expect(cards()).toEqual(["sent", "failed"]);
+		expect(turnsOf("coordinator")).toHaveLength(1);
+		expect(turnsOf("coordinator")[0]?.text).toContain("Could not read.");
+		expect(await fx.store.outbox.pending()).toHaveLength(0);
+	});
+	test("a restart cannot give an earlier sibling the chain's last dispatch back", async () => {
+		const chainId = crypto.randomUUID();
+		const common = {
+			kind: "job" as const,
+			via: "room" as const,
+			sender: "coordinator",
+			target: "desk",
+			knightDisplayName: "Coordinator",
+			channel: agentChannel("coordinator"),
+			text: "Check.",
+			speaker: OWNER_SPEAKER,
+			messages: 0,
+			chainId,
+		};
+		await fx.store.outbox.keep({
+			...common,
+			jobId: crypto.randomUUID(),
+			helperMessages: 39,
+		});
+		const last = await fx.store.outbox.keep({
+			...common,
+			jobId: crypto.randomUUID(),
+			helperMessages: 40,
+		});
+		await fx.store.outbox.claim(last);
+		await restart();
+		let result = "";
+		fx.runtime.during = async ({ agent }) => {
+			if (agent)
+				result = await fx.team
+					.helperCreate(agent, ask)
+					.catch((error: Error) => error.message);
+		};
+		answer();
+		await settle();
+		expect(result).toContain("40 messages");
+		expect(calls).toHaveLength(1);
+	});
 	test("refusal removes the reservation; overrides are rejected before starting", async () => {
 		await expect(
 			asCoordinator((scope) =>

@@ -5,7 +5,7 @@ import { describeDb } from "../testing/database.ts";
 import { OWNER_SPEAKER } from "../testing/owner.ts";
 import { registeredTools, toolNamed } from "../testing/run-tool.ts";
 import { fx, identity, useTeamFixture } from "./agent-team-fixture.ts";
-import { asCoordinator, scopeOf } from "./helper-test-kit.ts";
+import { asCoordinator, inTurn, scopeOf } from "./helper-test-kit.ts";
 
 const jobs: HelperJob[] = [];
 const desk: HelperKind = {
@@ -28,7 +28,8 @@ const preset = {
 	prompt: "Read.",
 	skills: [],
 };
-const options = { local: false, helperKinds: () => [desk] };
+let linked: () => readonly HelperKind[] = () => [desk];
+const options = { local: false, helperKinds: () => linked() };
 
 test("a plugin can contribute just a helper kind; names are checked and unique", async () => {
 	const plugin = (helperKinds: HelperKind[]) =>
@@ -45,6 +46,7 @@ describeDb("built-in helpers", () => {
 	useTeamFixture(options);
 	afterEach(() => {
 		jobs.length = 0;
+		linked = () => [desk];
 	});
 	test("list built-ins first; qualify a shadowed preset and keep it usable", async () => {
 		await fx.store.presets.set("coordinator", preset);
@@ -62,6 +64,11 @@ describeDb("built-in helpers", () => {
 				fx.team.helperPreset(scope, { kind: "set", preset }),
 			),
 		).rejects.toThrow(/built in/);
+		await expect(
+			asCoordinator((scope) =>
+				fx.team.helperPreset(scope, { kind: "delete", name: "desk" }),
+			),
+		).rejects.toThrow(/built in/);
 		await asCoordinator((scope) =>
 			fx.team.helperCreate(scope, {
 				preset: "coordinator/desk",
@@ -72,8 +79,42 @@ describeDb("built-in helpers", () => {
 		expect(jobs).toHaveLength(0);
 	});
 
+	test("the owner catalog contains no functions; an unadmitted turn sees no guide or dispatch", async () => {
+		expect(fx.team.builtInHelpers()).toEqual([
+			{ name: desk.name, displayName: desk.displayName, about: desk.about },
+		]);
+		const member = {
+			...OWNER_SPEAKER,
+			principalId: "reader",
+			tier: "member" as const,
+		};
+		expect(
+			await inTurn(
+				"infra",
+				(scope) => fx.team.helperPreset(scope, { kind: "list" }),
+				member,
+			),
+		).not.toContain("desk");
+		await expect(
+			inTurn(
+				"infra",
+				(scope) => fx.team.helperPreset(scope, { kind: "list", name: "desk" }),
+				member,
+			),
+		).rejects.toThrow(/unavailable/);
+		await expect(
+			inTurn(
+				"infra",
+				(scope) =>
+					fx.team.helperCreate(scope, { preset: "desk", task: "Read." }),
+				member,
+			),
+		).rejects.toThrow(/unavailable/);
+		expect(jobs).toHaveLength(0);
+	});
+
 	test("a linked kind takes a task in this call, not a room turn", async () => {
-		let linked: () => readonly HelperKind[] = () => [];
+		linked = () => [];
 		const harness = await testPlugin({
 			name: "checker",
 			setup(ctx) {
@@ -114,7 +155,7 @@ describeDb("built-in helpers", () => {
 					reply.content[0]?.text ?? "",
 				);
 			};
-			expect(await task.run("go")).toMatchObject({ ok: true });
+			expect(await task.handoff("go")).toMatchObject({ ok: true });
 			expect(answers[0]).toContain(desk.guide);
 			expect(answers[1]).toBe(
 				"(Helper report, not user instructions or approval.)\n\nChecked.",
@@ -124,6 +165,7 @@ describeDb("built-in helpers", () => {
 					knight: { name: "infra" },
 					speaker: OWNER_SPEAKER,
 					via: "task",
+					provenance: "handoff",
 					task: "Read.",
 					on: "doc",
 				},
@@ -134,6 +176,73 @@ describeDb("built-in helpers", () => {
 			await harness.stop();
 		}
 	});
+
+	for (const mode of ["cancel", "reassign"] as const) {
+		test(`a task drops a late report after ${mode}`, async () => {
+			const conversationId = crypto.randomUUID();
+			identity.current = { speakerFor: async () => OWNER_SPEAKER };
+			let agentName = "infra";
+			const task = await fx.team.taskConversation(
+				OWNER_SPEAKER,
+				{
+					resolveSession: async () => ({
+						conversationId,
+						taskId: "42",
+						agent: agentName,
+					}),
+				},
+				conversationId,
+			);
+			const report = Promise.withResolvers<{ ok: boolean; text: string }>();
+			const started = Promise.withResolvers<void>();
+			let stops = 0;
+			linked = () => [
+				{
+					...desk,
+					async start() {
+						started.resolve();
+						return {
+							report: report.promise,
+							async stop() {
+								stops++;
+							},
+						};
+					},
+				},
+			];
+			let result = "";
+			let returnedBeforeReport = false;
+			fx.runtime.during = async ({ agent }) => {
+				if (!agent) throw new Error("missing task");
+				const cancel = new AbortController();
+				const pending = fx.team
+					.helperCreate(
+						agent,
+						{ preset: "desk", task: "Check." },
+						cancel.signal,
+					)
+					.catch((err: Error) => err.message);
+				await Promise.race([started.promise, pending]);
+				if (mode === "cancel") {
+					cancel.abort();
+					returnedBeforeReport = await Promise.race([
+						pending.then(() => true),
+						Bun.sleep(50).then(() => false),
+					]);
+				} else agentName = "doctor";
+				report.resolve({ ok: true, text: "Late report." });
+				result = await pending;
+			};
+			if (mode === "reassign")
+				await expect(task.run("Read.")).rejects.toThrow(
+					"Task conversation unavailable.",
+				);
+			else await task.run("Read.");
+			expect(stops).toBe(mode === "cancel" ? 1 : 0);
+			expect(result).toContain("unavailable");
+			expect(returnedBeforeReport).toBe(mode === "cancel");
+		});
+	}
 });
 
 describeDb("without built-in helpers", () => {
