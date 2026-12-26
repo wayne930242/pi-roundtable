@@ -24,8 +24,11 @@ const json = (sql: Db, value: unknown) =>
 	sql`${JSON.stringify(value)}::text::jsonb`;
 const here = (sql: Db, { team, owner }: Scope) =>
 	sql`team_id = ${team} AND owner_id = ${owner}`;
-const inTalk = (sql: Db, talk: Talk) =>
-	sql`${here(sql, talk)} AND space_id IS NOT DISTINCT FROM ${talk.space}::uuid AND draft IS NOT DISTINCT FROM ${talk.draft ?? null}::uuid`;
+/** A pre-draft host may have assigned a Space without clearing draft. */
+export const inTalk = (sql: Db, talk: Talk) =>
+	talk.space === null
+		? sql`${here(sql, talk)} AND space_id IS NULL AND draft IS NOT DISTINCT FROM ${talk.draft ?? null}::uuid`
+		: sql`${here(sql, talk)} AND space_id = ${talk.space}::uuid`;
 /** Only a run and a drawing that can still be built need its definition.
  * A finished check is private to the run that takes it up. */
 const columns = (sql: Db, whole: boolean) =>
@@ -301,6 +304,9 @@ export async function takeCut(
 	sql: SQL,
 	team: string,
 ): Promise<{ taken: Taken[]; failed: Taken[]; stopped: Taken[] }> {
+	// Pre-grant hosts finish a row without knowing which authority to drop.
+	await sql`UPDATE web_space_turns SET body=body-'grant' WHERE team_id=${team}
+		AND body ? 'grant' AND (state IS NULL OR state NOT IN ('thinking','building'))`;
 	const over = () => sql`team_id = ${team} AND state IN ('thinking','building')
 		AND (body #>> '{run,until}')::float8 < ${epoch(sql)}`;
 	// A lease might expire between statements: never resume a lost task call.
@@ -330,17 +336,15 @@ export async function saidBefore(
 	knight = false,
 ): Promise<Said[]> {
 	const rows = await turnsOf(sql, talk, { before: id, limit: BUILDER.log });
+	// Newest first. A drawing covers the owner's whole exchange back to the
+	// previous drawing, including questions. A knight's work approves none of it.
+	let approved = false;
 	return rows
-		.flatMap(({ kind, state, body }, i): Said[] => {
-			// Do not reintroduce the owner's unapproved drawing through its request or summary.
-			if (
-				knight &&
-				(!body.asked || body.again) &&
-				(kind === "me"
-					? rows[i - 1]?.kind === "plan" && rows[i - 1]?.state !== "live"
-					: kind === "plan" && state !== "live")
-			)
-				return [];
+		.flatMap(({ kind, state, body }): Said[] => {
+			if (knight && (!body.asked || body.again)) {
+				if (kind === "plan") approved = state === "live";
+				if (!approved) return [];
+			}
 			if (kind === "me")
 				return [{ who: body.asked ? "knight" : "owner", said: body.text }];
 			if (kind === "say") return [{ who: "you", said: body.text }];
