@@ -15,6 +15,7 @@ import { useMedia } from "../../lib/media.ts";
 import { translate as t } from "../../lib/messages.ts";
 import { reducedMotion } from "../../lib/motion.ts";
 import { onScreen, useShown } from "../../lib/pane.ts";
+import { hrefFor, navigate } from "../../lib/router.ts";
 import { useSpaces } from "../../lib/space-live.ts";
 import type { SpacesBook } from "../book.ts";
 import { useFollow } from "../space-context.ts";
@@ -117,7 +118,13 @@ function Panel({ book, talk, wide, shown, leaving, onGone }: PanelProps) {
 		};
 	}, [leaving]);
 
+	const draft = talk.space?.startsWith("new:");
 	const close = () => {
+		if (draft) {
+			talks.hide();
+			navigate("space", undefined, { replace: true });
+			return;
+		}
 		const held = box.current?.contains(document.activeElement);
 		if (wide) glide(() => talks.hide());
 		else talks.hide();
@@ -167,8 +174,21 @@ function Panel({ book, talk, wide, shown, leaving, onGone }: PanelProps) {
 					</button>
 				) : null}
 			</header>
-			<TalkLog book={book} talk={talk} onWords={() => field()?.focus(QUIET)} />
-			<TalkBox talk={talk} onSend={() => void talk.send()} />
+			{draft && talk.state === "gone" ? (
+				<div className="space-alone">
+					<p role="status">{t("This draft is no longer here.")}</p>
+					<a href={hrefFor("space")}>{t("Back to all Spaces")}</a>
+				</div>
+			) : (
+				<>
+					<TalkLog
+						book={book}
+						talk={talk}
+						onWords={() => field()?.focus(QUIET)}
+					/>
+					<TalkBox talk={talk} onSend={() => void talk.send()} />
+				</>
+			)}
 			<p className="visually-hidden" role="status">
 				{said}
 			</p>

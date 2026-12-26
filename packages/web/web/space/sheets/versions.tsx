@@ -44,6 +44,13 @@ export function VersionsSheet({
 								<span>
 									{say}
 									<small>{when}</small>
+									{one.from ? (
+										<small>
+											{t("{knight} asked the Helper to make this", {
+												knight: one.from.name,
+											})}
+										</small>
+									) : null}
 									{one.disclosure?.map((text) => (
 										<small key={text}>{text}</small>
 									))}

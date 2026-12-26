@@ -3,6 +3,7 @@ import { Icon } from "../components/icons.tsx";
 import { useMedia } from "../lib/media.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { onScreen } from "../lib/pane.ts";
+import { navigate } from "../lib/router.ts";
 import { useSpaces } from "../lib/space-live.ts";
 import type { SpacesBook } from "./book.ts";
 import { TalkBox } from "./builder/box.tsx";
@@ -21,6 +22,10 @@ function useDoor(book: SpacesBook, space: string | null) {
 	const wide = useMedia("(min-width: 1024px)");
 	const open = talks.open?.at === space;
 	const turn = (change: () => void) => (wide ? glide(change) : change());
+	const show = () => {
+		if (space === null && talks.open?.at?.startsWith("new:")) navigate("space");
+		talks.show(space);
+	};
 	return {
 		talks,
 		talk,
@@ -29,9 +34,9 @@ function useDoor(book: SpacesBook, space: string | null) {
 			type: "button",
 			"data-helper-door": "",
 			"aria-expanded": open,
-			onClick: () => turn(() => (open ? talks.hide() : talks.show(space))),
+			onClick: () => turn(() => (open ? talks.hide() : show())),
 		} as const,
-		enter: () => turn(() => talks.show(space)),
+		enter: () => turn(show),
 	};
 }
 

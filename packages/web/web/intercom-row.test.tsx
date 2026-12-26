@@ -121,8 +121,17 @@ test("jobs pair by handle in the room, not by kind or proximity, without ever dr
 		n: number,
 		kind: "sent" | "answered" | "failed",
 		text: string,
+		stateOnly?: true,
 	) =>
-		card(id, { kind, peer: { name: `desk#${n}`, displayName: "Desk" } }, text);
+		card(
+			id,
+			{
+				kind,
+				...(stateOnly && { stateOnly }),
+				peer: { name: `desk#${n}`, displayName: "Desk" },
+			},
+			text,
+		);
 	const say = async (...messages: RoomMessage[]) =>
 		page.act(async () => {
 			for (const message of messages)
@@ -131,7 +140,7 @@ test("jobs pair by handle in the room, not by kind or proximity, without ever dr
 		});
 	await say(
 		job(101, 1, "sent", "One line\nFull description"),
-		job(102, 2, "sent", ""),
+		job(102, 2, "sent", "hidden status", true),
 	);
 	await page.render(
 		<ConfigContext.Provider value={base}>
@@ -155,8 +164,12 @@ test("jobs pair by handle in the room, not by kind or proximity, without ever dr
 		job(103, 2, "failed", "hidden reason"),
 		job(104, 1, "answered", "hidden report"),
 		job(105, 3, "answered", "hidden earlier report"),
+		job(106, 4, "sent", "At work."),
 	);
-	expect(rows()).toHaveLength(3);
+	expect(rows()).toHaveLength(4);
+	expect(rows()[3]?.querySelector("summary")?.textContent).toContain(
+		"At work.",
+	);
 	expect(rows()[0]?.textContent).toContain("Done");
 	expect(rows()[0]?.querySelector("details")?.open).toBe(true);
 	expect(rows()[0]?.textContent).toContain("Full description");

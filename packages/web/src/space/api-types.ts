@@ -77,6 +77,10 @@ export interface SpaceCover {
 }
 export interface SpaceDraft {
 	id: string;
+	/** The first knight's request, even after someone answers a question. */
+	topic: string;
+	question?: string;
+	title?: string;
 	from: BuildSource;
 	state: PlanState | "say";
 }

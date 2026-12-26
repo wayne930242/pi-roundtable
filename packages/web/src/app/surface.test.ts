@@ -99,6 +99,16 @@ test("a message between agents is stored as its card with its whole text, ends n
 			intercom: { kind: "sent", peer: { name: "scout", displayName: "Scout" } },
 		},
 	]);
+	const job = {
+		kind: "sent",
+		stateOnly: true,
+		peer: { name: "desk#2", displayName: "Desk" },
+	} as const;
+	await surface.sendReply(ROOM, {
+		chunks: ["Working"],
+		intercom: { ...job, text: "Working" },
+	});
+	expect(rows[1]).toMatchObject({ intercom: job });
 	stop();
 	// The turn that was typing ends without a reply's outcome: the card was none.
 	expect(frames.some((frame) => frame.outcome !== undefined)).toBe(false);

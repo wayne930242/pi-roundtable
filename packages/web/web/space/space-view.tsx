@@ -20,6 +20,7 @@ import type { OpenSpace } from "./open-space.ts";
 import { OwnerMenu } from "./owner-menu.tsx";
 import { PageBody } from "./page-body.tsx";
 import { AsSeen } from "./shared.tsx";
+import { SpaceShelf } from "./shelf.tsx";
 import { OpenSpaceContext, useFollow } from "./space-context.ts";
 import { installSpaceStyle } from "./style.ts";
 
@@ -27,6 +28,7 @@ import { installSpaceStyle } from "./style.ts";
 export function SpaceView({ id }: { id: string }) {
 	installSpaceStyle();
 	const book = useSpaces();
+	if (id.startsWith("new:")) return <SpaceShelf key={id} draft={id} />;
 	return (
 		<WithHelper key={id} at={id}>
 			<div className="space-room">
@@ -106,6 +108,12 @@ function Opened({
 		return undefined;
 	}, space.id);
 	const card = book.cards?.find((one) => one.id === space.id);
+	// Check on arrival, not every time a new drawing comes in while he is using the Space.
+	useInView(() => {
+		if (card?.waiting && !card.by && !card.archivedAt)
+			book.talks.show(space.id);
+		return undefined;
+	}, `${space.id} ${!!book.cards}`);
 	const { view, state } = space;
 	const name = view?.name ?? card?.name ?? "";
 	if (state === "gone")

@@ -293,6 +293,10 @@ describeDb("a knight asks the Builder", () => {
 			} as Press);
 			const { plan, report } = await run("new", answer(def));
 			expect(plan.state).toBe("open");
+			expect(
+				(await host.shelf()).drafts?.find((one) => one.id === plan.draft)
+					?.title,
+			).toBe("Health");
 			expect(report.text).toContain("button");
 			expect(await host.turn(plan.id)).toMatchObject({
 				may: "build",

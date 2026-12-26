@@ -21,15 +21,27 @@ export async function draftsOf(
 	sql: Db,
 	{ team, owner }: Scope,
 ): Promise<SpaceDraft[]> {
-	return sql`WITH talks AS (
-		SELECT DISTINCT ON (draft) draft, seq, coalesce(state, 'say') AS state
+	const rows: (Omit<SpaceDraft, "question" | "title"> & {
+		question: string | null;
+		title: string | null;
+	})[] = await sql`WITH talks AS (
+		SELECT DISTINCT ON (draft) draft, seq, coalesce(state, 'say') AS state,
+			CASE WHEN kind='say' THEN body->>'text' END AS question, body #>> '{plan,drawing,space}' AS title
 		FROM web_space_turns WHERE team_id=${team} AND owner_id=${owner} AND space_id IS NULL
 		AND draft IS NOT NULL AND kind <> 'me' AND at > clock_timestamp()-interval '7 days'
 		ORDER BY draft, seq DESC)
-		SELECT d.draft::text AS id, d.state, jsonb_build_object('agent', a.asked->>'knight','name',a.asked->>'name') AS "from"
+		SELECT d.draft::text AS id, d.state, d.question, d.title,
+			(SELECT body->>'text' FROM web_space_turns WHERE team_id=${team} AND owner_id=${owner}
+			AND space_id IS NULL AND draft=d.draft AND kind='me' AND body ? 'asked' ORDER BY seq LIMIT 1) AS topic,
+			jsonb_build_object('agent', a.asked->>'knight','name',a.asked->>'name') AS "from"
 		FROM talks d CROSS JOIN LATERAL (SELECT body->'asked' AS asked FROM web_space_turns
 			WHERE team_id=${team} AND owner_id=${owner} AND space_id IS NULL AND draft=d.draft AND body ? 'asked'
 			ORDER BY seq DESC LIMIT 1) a ORDER BY d.seq DESC`;
+	return rows.map(({ question, title, ...draft }) => ({
+		...draft,
+		...(question && { question }),
+		...(title && { title }),
+	}));
 }
 
 export async function versionsBy(
