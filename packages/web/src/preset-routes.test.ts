@@ -68,6 +68,9 @@ function setup(helpersOn = true) {
 			saved.set(preset.name, preset);
 			return { preset, replaced };
 		},
+		builtInHelpers: () => [
+			{ name: "desk", displayName: "Desk", about: "Checks changes." },
+		],
 		allPresets: async () => [
 			{ ...SHARED, agent: "boss", recruits: [] },
 			...[...saved.values()].map((p) => ({
@@ -305,6 +308,11 @@ describe("a knight's presets over the API", () => {
 		expect(response.status).toBe(200);
 		const view = (await response.json()) as PresetsOverview;
 		expect(view.max).toBe(20);
+		expect(view).toMatchObject({
+			builtIn: [
+				{ name: "desk", displayName: "Desk", about: "Checks changes." },
+			],
+		});
 		expect(view.presets.map((p) => `${p.agent}/${p.name}`)).toEqual([
 			"boss/medic",
 			"scout/writer",

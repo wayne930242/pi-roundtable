@@ -1,0 +1,168 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { loadKit } from "../../lib/kit.ts";
+import { currentRoute, hrefFor, setRouting } from "../../lib/router.ts";
+import { uuid } from "../space-fixture.ts";
+import { type BuilderServer, builderServer } from "./builder-fixture.ts";
+import { type HelperPage, helperPage } from "./panel-fixture.tsx";
+
+const from = { agent: "scout", name: "Scout" };
+const draft = uuid(80);
+const key = `new:${draft}`;
+let f: HelperPage;
+beforeAll(async () => {
+	await loadKit();
+	f = await helperPage();
+});
+afterEach(async () => {
+	setRouting(undefined);
+	window.history.replaceState(null, "", "/");
+	await f.reset();
+});
+afterAll(() => f.close());
+
+function dispatch(b: BuilderServer, at = key) {
+	const plan = b.ask("Track water", at);
+	Object.assign(b.rows(at).at(-2) ?? {}, { from });
+	return plan;
+}
+
+test("the knight's request is his, with his face, and a plan that allows a stop can be stopped even while thinking", async () => {
+	const b = builderServer();
+	b.put(dispatch(b, uuid(1)).id, { may: "stop" });
+	await f.start({ over: b });
+	await f.enter();
+	expect(f.said()).toContain("Requested by Scout");
+	expect(f.said()).not.toContain("You:");
+	expect(
+		f.find(".space-turns li:first-child svg, .space-turns li:first-child img"),
+	).not.toBeNull();
+	await f.press("Do not build it");
+	await f.wait("Stopped.");
+	expect(b.presses()[0]?.path).toEndWith("/stop");
+});
+
+test("a waiting book opens with its talk and tells why the drawing waits, right above the press", async () => {
+	const b = builderServer();
+	dispatch(b, uuid(1));
+	b.draw({ waiting: "readers" });
+	await f.start({ over: b, at: null });
+	await f.page.act(() => {
+		Object.assign(f.book.cards?.[0] ?? {}, { waiting: true, from });
+		f.book.arrive(uuid(2));
+	});
+	expect(f.text()).toContain("Made by Scout");
+	expect(f.text()).toContain("A drawing is waiting for you");
+	await f.show(uuid(1));
+	expect(f.find(".space-yes")?.textContent).toContain("Others can see this");
+});
+
+test("a shelf with only drafts shows all states in server order before the new book, then refreshes on a talk-only change", async () => {
+	const b = builderServer([]);
+	const drafts = ["thinking", "say", "open", "failed"].map((state, i) => ({
+		id: uuid(80 + i),
+		from,
+		state,
+		topic: "Water every day",
+		title: state === "open" ? "Water log" : undefined,
+		question: state === "say" ? "How often?" : undefined,
+	}));
+	b.server.more = (_method, parts) =>
+		parts.length
+			? undefined
+			: Response.json({ spaces: [], archived: 0, drafts });
+	await f.start({ over: b, at: null });
+	const books = () => [...f.page.container.querySelectorAll(".space-book")];
+	expect(books().map((one) => one.getAttribute("href"))).toEqual([
+		...drafts.map(({ id }) => hrefFor("space", `new:${id}`)),
+		null,
+	]);
+	expect(books()[0]?.textContent).toContain("Scout is making one");
+	expect(books()[0]?.textContent).toContain("Water every day");
+	expect(books()[1]?.textContent).toContain("How often?");
+	expect(books()[2]?.textContent).toContain("Water log");
+	expect(books()[2]?.textContent).toContain("A drawing is waiting for you");
+	expect(books()[3]?.textContent).toContain("Not done");
+	drafts.shift();
+	await f.page.act(() => f.book.talks.changed([key]));
+	await f.until(() => books().length === 4, "updated shelf");
+});
+
+for (const width of [390, 1280])
+	test(`a draft link at ${width} opens its own talk, answers there, builds and follows the moved rows`, async () => {
+		const b = builderServer();
+		dispatch(b);
+		b.say("How often?", key);
+		await f.start({ over: b, at: key, width });
+		expect(f.said()).toContain("How often?");
+		expect(b.server.calls.map((c) => c.path)).not.toContain(`spaces/${key}`);
+		await f.tell("Every day");
+		expect(b.asks()[0]).toMatchObject({ draft, text: "Every day" });
+		expect(b.asks()[0]).not.toHaveProperty("space");
+		expect(b.rows("new")).toHaveLength(0);
+		const text = `Ask Scout: ${"walk ".repeat(50)}tomorrow`;
+		b.draw(
+			{
+				waiting: "button",
+				also: {
+					added: [],
+					pages: [],
+					kinds: [],
+					here: ["1", "2", "3", "4", "5", text],
+				},
+			},
+			key,
+		);
+		await f.told(key);
+		expect(f.find(".space-yes")?.textContent).toContain(
+			"This button speaks in your name",
+		);
+		expect(f.find(".space-here")?.textContent).toContain(text);
+		expect(f.find(".space-here details:not([open])")).toBeNull();
+		await f.press("Change something");
+		expect(document.activeElement).toBe(f.box());
+		await f.press("Build it like this");
+		await f.settle(10);
+		const own = f.book.talks.of(null);
+		const id = b.live(key);
+		await f.told(key);
+		await f.until(() => currentRoute().key === id, "the Space that came of it");
+		expect(f.book.talks.of(null)).toBe(own);
+		expect(f.book.talks.of(id).turns.length).toBe(4);
+	});
+
+test("the path form opens the draft too, keeps unsent words after a reload and goes back to the shelf", async () => {
+	const b = builderServer();
+	dispatch(b);
+	b.say("How often?", key);
+	setRouting("/app");
+	window.history.replaceState(null, "", `/app/space/${key}`);
+	await f.start({ over: b, at: currentRoute().key ?? null });
+	expect(f.said()).toContain("How often?");
+	await f.type(".space-helper textarea", "Once");
+	await f.start({ over: b, at: key });
+	expect(f.box()?.value).toBe("Once");
+	expect(f.book.talks.of(null).text).toBe("");
+	await f.press("Put the Helper away");
+	expect(currentRoute()).toEqual({ pane: "space" });
+});
+
+test("a draft that has ended leads back to the shelf, never to another new Space", async () => {
+	await f.start({ at: key });
+	expect(f.text()).toContain("This draft is no longer here.");
+	expect(f.find(`a[href="${hrefFor("space")}"]`)).not.toBeNull();
+	expect(f.box()).toBeNull();
+	expect(f.book.talks.on).toBe(true);
+});
+
+test("the versions say who asked the Helper", async () => {
+	const b = builderServer();
+	Object.assign(b.history(uuid(1))[0] ?? {}, { from });
+	await f.start({ over: b });
+	await f.page.click(f.button("More", ".space-head"));
+	await f.settle(5);
+	await f.page.click(f.button("How it looked before"));
+	await f.until(() => f.find(".space-versions"), "the list");
+	expect(f.find(".space-versions")?.textContent).toContain(
+		"Scout asked the Helper to make this",
+	);
+});
