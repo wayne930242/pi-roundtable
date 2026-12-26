@@ -128,12 +128,15 @@ export async function audience(
 				!!row && row.facts.startsWith(`${key}.`) && covered(row.facts, needed)
 			);
 		},
-		compare(live: SpaceDef) {
+		compare(live: SpaceDef, forWhom: "press" | "grant" = "press") {
+			// The page gets no disclosure mark for disabled holders. A knight,
+			// unlike a press, must still leave their readings unchanged.
+			const shown = forWhom === "grant" || ids.length ? world : undefined;
 			const compare =
-				world &&
+				shown &&
 				comparedWith(
 					live,
-					world,
+					shown,
 					(words) => message(app.presentation, words),
 					app.presentation?.locale,
 				);

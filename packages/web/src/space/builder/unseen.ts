@@ -49,7 +49,7 @@ export function waitsFor(
 		plan.name !== space.name ||
 		plan.cloth !== space.cloth ||
 		visibleInputs(plan.def) !== visibleInputs(live) ||
-		readers.compare(live)(plan.def, plan.mark).info
+		readers.compare(live, "grant")(plan.def, plan.mark).info
 	)
 		return "readers";
 	return undefined;
