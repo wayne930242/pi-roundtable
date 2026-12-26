@@ -1,4 +1,3 @@
-// The plugin author's stable entry; internals remain behind package exports.
 export {
 	AGENT_SERVER_PRIORITY,
 	OWNER_TARGET,
@@ -375,6 +374,7 @@ export {
 	type TaskTurnLease,
 	type Weekday,
 } from "./core/modules/index.ts";
+export type * from "./core/plugin-api/helper-kind.ts";
 export type {
 	ActionEvent,
 	AgentTools,

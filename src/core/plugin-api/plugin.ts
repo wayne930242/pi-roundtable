@@ -38,6 +38,7 @@ import type { ToolTiers } from "../runtime/tool-tiers.ts";
 import type { ShellEnv } from "../shared/child-env.ts";
 import type { ToolContribution } from "./define.ts";
 import type { ActionEvent, MemberJoinedEvent } from "./event-types.ts";
+import type { HelperKind } from "./helper-kind.ts";
 import type { HoldCheck, HoldRule } from "./holds.ts";
 
 export type { ActionEvent, MemberJoinedEvent };
@@ -242,6 +243,8 @@ export interface Contribution {
 	toolTiers?: Readonly<Record<string, Tier>>;
 	/** Agents created on the first start; one already stored is never overwritten. */
 	seeds?: readonly AgentSeed[];
+	/** Built-in helpers that run without a temp knight. */
+	helperKinds?: readonly HelperKind[];
 	/** Sections added to every agent turn's system prompt, in contribution order. */
 	prompt?: readonly PromptSection[];
 	/**
@@ -255,30 +258,7 @@ export interface Contribution {
 	fixedEntrySelection?: (name: string) => ToolSelection;
 }
 
-/** The parts a contribution may have; any other key is a mistake the host names. */
-export const CONTRIBUTION_KEYS = [
-	"services",
-	"events",
-	"http",
-	"holdRules",
-	"piPackages",
-	"chatCommands",
-	"sessionTools",
-	"channels",
-	"surfaces",
-	"places",
-	"personas",
-	"backgroundTargets",
-	"directChannels",
-	"dashboard",
-	"tools",
-	"toolTiers",
-	"seeds",
-	"prompt",
-	"agentSelection",
-	"fixedEntrySelection",
-	"requiredTools",
-] as const satisfies readonly (keyof Contribution)[];
+export { CONTRIBUTION_KEYS } from "./contribution-keys.ts";
 
 /** The session parts the host links from every plugin's contributions once all are set up. */
 export interface LinkedSessions {
@@ -289,6 +269,8 @@ export interface LinkedSessions {
 	plan: SessionPlan;
 	/** The agents every plugin seeds, in contribution order. */
 	seeds: readonly AgentSeed[];
+	/** Built-in helpers in contribution order. */
+	helperKinds?: readonly HelperKind[];
 	/** Every plugin's prompt sections, in contribution order. */
 	prompt: readonly PromptSection[];
 	/** The prompt of a conversation kind, from the plugin that contributes its persona; undefined when none does. */
