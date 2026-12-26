@@ -8,6 +8,7 @@ import { ToolRefusal } from "../plugin-api/tool-turn.ts";
 import { TurnRecord, underRecord } from "../routing/turn-records.ts";
 import { describeDb } from "../testing/database.ts";
 import { OWNER_SPEAKER } from "../testing/owner.ts";
+import { until } from "../testing/surface-contract-support.ts";
 import {
 	agentChannel,
 	fx,
@@ -123,6 +124,7 @@ describeDb("built-in room jobs", () => {
 		fx.queue.close();
 		fx.team.stop();
 		await restart();
+		await until(() => calls.length === 2, "the job reattaches");
 		expect(stopped).toEqual([]);
 		expect(calls).toHaveLength(2);
 		expect(calls[1]).toEqual(calls[0]);
@@ -143,6 +145,10 @@ describeDb("built-in room jobs", () => {
 		expect(await fx.store.outbox.pending()).toHaveLength(1);
 		await restart();
 		await Promise.all([fx.team.start(), fx.team.start()]);
+		await until(
+			() => turnsOf("coordinator").length === 1,
+			"the failed job reports",
+		);
 		await settle();
 		expect(cards()).toEqual(["sent", "failed"]);
 		expect(turnsOf("coordinator")).toHaveLength(1);
@@ -175,6 +181,7 @@ describeDb("built-in room jobs", () => {
 		});
 		await fx.store.outbox.claim(last);
 		await restart();
+		await until(() => calls.length === 1, "the earlier sibling reattaches");
 		let result = "";
 		fx.runtime.during = async ({ agent }) => {
 			if (agent)

@@ -9,6 +9,7 @@ import { turnYolo } from "../runtime/extensions/yolo.ts";
 import { describeDb } from "../testing/database.ts";
 import { OWNER_SPEAKER } from "../testing/owner.ts";
 import { registeredTools, toolNamed } from "../testing/run-tool.ts";
+import { until } from "../testing/surface-contract-support.ts";
 import {
 	agentChannel,
 	fx,
@@ -278,16 +279,23 @@ describeDb("built-in helper fault isolation", () => {
 		fx.team.stop();
 		mode = "";
 		await restart();
+		await until(() => calls.length === 2, "the job reattaches");
 		expect(calls[1]?.id).toBe(calls[0]?.id);
 		report.resolve({ ok: true, text: "Done." });
-		await report.promise;
+		await until(
+			() => turnsOf("coordinator").length === 1,
+			"the retried job reports",
+		);
 		await settle();
 		expect(cards()).toEqual(["sent", "answered"]);
 	}, 10000);
 	test("a report rejection wakes the knight with one failure and leaves no replay", async () => {
 		await send();
 		report.reject(new Error("private reason"));
-		await report.promise.catch(() => {});
+		await until(
+			() => turnsOf("coordinator").length === 2,
+			"the failed job reports",
+		);
 		await settle();
 		expect(cards()).toEqual(["sent", "failed"]);
 		expect(turnsOf("coordinator")[1]?.text).toContain("The helper failed.");
