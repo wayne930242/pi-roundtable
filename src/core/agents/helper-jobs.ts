@@ -415,28 +415,26 @@ export class HelperJobs {
 		caller?: AgentTurnScope,
 		outcome?: IntercomCard["outcome"],
 	) {
-		const { speaker } = slot.entry;
-		const { privateReader, logger, store } = this.host.options;
-		let stateOnly = kind.private === true;
+		const { speaker, channel } = slot.entry;
+		const { privateReader, places, logger, store } = this.host.options;
+		let sole = false;
 		if (
-			kind.private &&
-			status === "sent" &&
-			caller &&
-			speaker.tier === "owner"
+			speaker.tier === "owner" &&
+			((kind.private && status === "sent") || outcome)
 		) {
-			const reader = await privateReader?.(caller, slot.entry.channel).catch(
-				(err) => {
-					logger.warn({ err }, "helper card reader unavailable");
-					return undefined;
-				},
-			);
-			stateOnly = reader === undefined || reader !== speaker.principalId;
+			// A later card can have a different audience, including after a restart.
+			const scope = caller ?? places.scopeOf(sender, channel);
+			const reader = await privateReader?.(scope, channel).catch((err) => {
+				logger.warn({ err }, "helper card reader unavailable");
+				return undefined;
+			});
+			sole = reader !== undefined && reader === speaker.principalId;
 		}
-		const posted = await this.messages.card(slot.entry.channel, sender, {
+		const stateOnly = kind.private && !(status === "sent" && sole);
+		const posted = await this.messages.card(channel, sender, {
 			kind: status,
-			...(outcome === "stopped" ||
-			outcome === "waiting" ||
-			outcome === "question"
+			...(sole &&
+			(outcome === "stopped" || outcome === "waiting" || outcome === "question")
 				? { outcome }
 				: {}),
 			peer: { name: handle(slot), displayName: kind.displayName },

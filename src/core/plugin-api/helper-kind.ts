@@ -34,7 +34,7 @@ export interface HelperRun {
 	report: Promise<{
 		ok: boolean;
 		text: string;
-		/** Public even for a private kind. Use stopped only for the owner's own stop. */
+		/** On the card only when the owner who asked is its sole reader. Use stopped only for that owner's own stop. */
 		outcome?: IntercomCard["outcome"];
 	}>;
 	/** The knight, its archive or its task ended the job. Host shutdown alone does not call this. */

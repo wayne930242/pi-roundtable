@@ -1552,7 +1552,7 @@ export function deskPlugin(desk: Desk): RoundtablePlugin {
 `HelperJob` carries `id` (a UUID made by the core), `knight` (`name`, `displayName`), `speaker` (taken from the turn, never from a tool argument), `via`, `provenance?`, `task` (at most 4,000 characters) and `on?` (at most 200).
 `HelperRun` has `report`, which resolves once with `{ ok, text, outcome? }`, also on failure or cancellation, and `stop()`.
 Set `outcome` to `"stopped"` when the owner stopped the job, `"waiting"` when the owner needs to review the result, or `"question"` when the helper has a question for the owner.
-The core passes only these three values to the room card, even for a private report.
+The core passes only these three values to a room card, and only if the owner who asked is the card's sole reader when it is posted.
 
 `start` has 4 seconds, so keep the work in `report`.
 The core can call `start` again with the same `job.id`: after a restart, or when another host takes over a job whose host stopped renewing it.
@@ -1578,9 +1578,10 @@ With `private: true`, the report is sealed like the result of a [private tool](#
 The turn that receives it reads it, and other people's later turns do not.
 What the knight writes in its reply reaches everyone in the room.
 
-The cards of a private kind carry a state in place of the report: `Done.` or `Not done.`.
-The card of the request shows the task only when the speaker is an owner and it is posted in that owner's private conversation, or in an owners-only room of a host with one owner.
-Elsewhere it says `At work.`.
+A private kind's cards never show the report text.
+In a shared room they say `At work.` for the request and `Done.` or `Not done.` for the result, with no `outcome`.
+If the owner who asked is the only reader, the request card shows the task and the result card can carry `outcome`.
+The core checks each card separately: the conversation must be private to that owner, or the room must be for owners only and the host must have just that one owner.
 
 #### Stopping
 
