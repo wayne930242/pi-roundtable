@@ -71,8 +71,19 @@ export interface NewSchedule {
 	timeLimitMinutes?: number;
 }
 
+/** The heading and the precheck's findings reach the next turn beside its prompt. */
+export function changesTurnText(change: ScheduleChange) {
+	return [
+		change.title,
+		change.prompt,
+		change.precheck,
+		change.precheckScript,
+		change.precheckTools,
+	].some((value) => value !== undefined);
+}
+
 export interface ScheduleChange {
-	/** Only used with a new prompt. A direct edit clears the old mark. */
+	/** Any handed-off turn text sets this; only an owner's replacement prompt clears it. */
 	helperHandoff?: true;
 	paused?: boolean;
 	/**
@@ -396,7 +407,7 @@ export class PgScheduleStore implements ScheduleStore {
 				paused_for = CASE WHEN ${keeps}::boolean THEN paused_for ELSE ${named}::text END,
 				title = ${change.title ?? current.title},
 				prompt = ${change.prompt ?? current.prompt},
-				helper_handoff = ${change.prompt === undefined ? !!current.helperHandoff : !!change.helperHandoff},
+				helper_handoff = ${!!change.helperHandoff || (change.prompt === undefined && !!current.helperHandoff)},
 				recurrence = ${JSON.stringify(change.recurrence ?? current.recurrence)},
 				next_run = COALESCE(${next ?? null},next_run),
 				precheck = ${precheck},
