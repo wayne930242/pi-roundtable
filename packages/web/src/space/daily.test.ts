@@ -225,6 +225,20 @@ test("a daily number without a first record leaves the cover empty", async () =>
 	expect(cover?.bars).toEqual([]);
 });
 
+test("a date alone can reveal that a daily query has had a first entry", () => {
+	const fixed = page(daily, {
+		label: { type: "Text", props: { text: "Date" } },
+	});
+	const date = page(daily, {
+		label: { type: "Text", props: { text: { $state: "/data/week/when" } } },
+	});
+	const label = (empty: boolean) =>
+		sharedView(date).tell("week", sampleState(date, { empty }).data.week!).when;
+	expect(label(true)).toBe("");
+	expect(label(false)).not.toBe("");
+	expect(comparedWith(fixed, world, say)(date)?.what).toBeDefined();
+});
+
 test("a daily goal does not change the sample size of a single entry", () => {
 	const def = page(daily, {
 		chart: { ...chart, props: { ...chart.props, goal: 2000 } },
