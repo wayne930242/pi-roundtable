@@ -183,7 +183,9 @@ for (const tail of [false, true])
 					/>
 				</div>,
 			);
-			await settle(75);
+			// The intercom row loads on first use. Let it mount before the next read measurement.
+			await page.act(() => Bun.sleep(40));
+			await settle(50);
 			expect(
 				page.container.querySelector(".intercom + .seen")?.textContent,
 			).toContain("Seen by");

@@ -169,13 +169,6 @@
 	line-clamp: 4;
 }
 
-a.space-new .space-cloth {
-	padding: 12px;
-	text-align: center;
-	overflow-wrap: anywhere;
-	color: var(--text);
-}
-
 .space-archived {
 	display: flex;
 	align-items: center;

@@ -3,6 +3,9 @@ import { type ConsolePresentation, message } from "../features.ts";
 import { admitsKnight } from "./builder/knight-way.ts";
 import type { BuilderApi } from "./builder/routes.ts";
 
+export const BUILDER_ABOUT =
+	"Makes a new Space or changes an existing one for its owner.";
+
 /** The Builder keeps the talk and the receipt that a replay attaches to. */
 export function spaceBuilder(
 	builder: BuilderApi,
@@ -13,7 +16,7 @@ export function spaceBuilder(
 		name: "space-builder",
 		private: true,
 		displayName: message(presentation, "Space Builder"),
-		about: "Makes a new Space or changes an existing one for its owner.",
+		about: BUILDER_ABOUT,
 		guide: [
 			"Call helper_create with preset space-builder, task and on.",
 			"Set on to new for a new Space, a Space's id from space_list to change it, or new:<draft> to continue a draft. Use the exact value the Builder gives you.",
