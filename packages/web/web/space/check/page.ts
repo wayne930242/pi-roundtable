@@ -58,6 +58,9 @@ export function watchPage(
 		return hostPart({
 			...options,
 			onReady() {
+				// Opening the frame can take the entire aiming interval. Its code
+				// only starts now, before its first height or error reaches the page.
+				movedAt = performance.now();
 				ready.add(part);
 				options.onReady?.();
 			},
