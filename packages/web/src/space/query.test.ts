@@ -250,6 +250,96 @@ describeDb("the answers of a Space", () => {
 		expect(nights.rows.map((row) => row.id)).toEqual(["2026-01-31"]);
 	});
 
+	test("daily totals use local calendar days over DST, before the day limit, and follow edits", async () => {
+		const record = (at: string, n: number) => ({
+			kind: "thing",
+			at,
+			vals: { n },
+		});
+		const { ask, sql, ids } = await made(
+			things,
+			[
+				record("2026-03-08T05:00:00Z", 10),
+				record("2026-03-08T06:00:00Z", 20),
+				record("2026-03-09T03:59:59Z", 15),
+				record("2026-03-09T04:00:00Z", 100),
+				{ ...record("2026-03-07T11:00:00Z", 55), gone: true },
+				record("2026-03-11T04:00:00Z", 60),
+			],
+			{},
+			{ zone: "America/New_York", now: new Date("2026-03-10T18:00:00Z") },
+		);
+		const read = (
+			daily: NonNullable<Query["daily"]>,
+			extra: Partial<Query> = {},
+		) =>
+			ask({
+				from: "thing",
+				pick: "rows",
+				days: 4,
+				daily,
+				...(daily !== "count" && { of: "n" }),
+				order: "old",
+				...extra,
+			});
+		for (const [daily, expected] of [
+			["sum", [null, 45, 100, 0]],
+			["count", [null, 3, 1, 0]],
+			["avg", [null, 15, 100, null]],
+			["last", [null, 15, 100, null]],
+			["min", [null, 10, 100, null]],
+			["max", [null, 20, 100, null]],
+		] as const) {
+			const answer = await read(daily);
+			expect(answer.rows.map((r) => r.value)).toEqual([...expected]);
+			expect(answer.rows[1]).toMatchObject({
+				id: "2026-03-08",
+				at: "2026-03-08",
+				when: "3/8",
+				kind: null,
+				version: null,
+			});
+			expect(answer.value).toBe(expected.at(-1) ?? null);
+		}
+		expect((await read("sum", { days: 1 })).value).toBe(0);
+		expect((await read("sum", { limit: 2 })).rows.map((r) => r.value)).toEqual([
+			100, 0,
+		]);
+		expect(
+			(await read("count", { all: [{ f: "n", op: "gt", v: 100 }] })).value,
+		).toBeNull();
+		await sql`UPDATE web_space_records SET at = '2026-03-10T12:00:00Z' WHERE id = ${ids[0]}`;
+		expect((await read("sum")).rows.map((r) => r.value)).toEqual([
+			null,
+			35,
+			100,
+			10,
+		]);
+	});
+
+	test("daily filters apply before grouping, including the first day and records past 400", async () => {
+		const { ask } = await made(things, [
+			...Array.from({ length: 401 }, (_, index) => ({
+				kind: "thing",
+				at: at(index),
+				vals: { n: 1 },
+			})),
+			{ kind: "thing", at: at(1440), vals: { n: 80 } },
+			{ kind: "thing", at: at(2880), vals: { n: 1 } },
+		]);
+		const result = await ask({
+			from: "thing",
+			pick: "rows",
+			days: 3,
+			daily: "sum",
+			of: "n",
+			any: [{ f: "n", op: "lt", v: 50 }],
+			onDays: { from: "thing", all: [{ f: "n", op: "gte", v: 1 }] },
+		});
+		expect(result.rows.map((r) => r.value)).toEqual([401, 0, 1]);
+		expect(result.rows[0]?.vals).toEqual({ value: 401 });
+	});
+
 	test("rows stop at their limit with the newest kept, also when the oldest come first", async () => {
 		const { ask } = await made(
 			things,

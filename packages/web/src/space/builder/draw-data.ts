@@ -36,7 +36,14 @@ export function chart(
 			)
 		: { svg: "", h: 0 };
 	const top = y + head.h + choice.h + 2;
-	const rows = state.data[props.query]?.rows ?? [];
+	const query = def.queries[props.query];
+	const answer = state.data[props.query]?.rows ?? [];
+	const ordered =
+		query?.daily && query.order !== "old" ? answer.toReversed() : answer;
+	const first = query?.daily
+		? ordered.findIndex((row) => row.value !== null)
+		: 0;
+	const rows = first < 0 ? [] : ordered.slice(first);
 	const kind = def.kinds.find(
 		({ id }) => id === def.queries[props.query]?.from,
 	);
@@ -51,17 +58,21 @@ export function chart(
 		props.form === "pair"
 			? pair.map(({ id }) => rows.map(({ vals }) => Number(vals[id])))
 			: [rows.map(({ value }) => Number(value))];
-	const shown = series.map((one, index) =>
-		crossing(
-			usualRange(one.filter(Number.isFinite)),
-			props.limit?.[index] ?? props.goal,
-		),
-	);
+	const shown = query?.daily
+		? [rows.map((row) => row.value)]
+		: series.map((one, index) =>
+				crossing(
+					usualRange(one.filter(Number.isFinite)),
+					props.limit?.[index] ?? props.goal,
+				),
+			);
 	const marks = [
 		...(props.goal === undefined ? [] : [props.goal]),
 		...(props.limit ?? []),
 	];
-	const all = [...shown.flat(), ...marks];
+	const all = [...shown.flat(), ...marks].filter((value) => value !== null);
+	if (!all.length)
+		return { svg: head.svg + choice.svg, h: head.h + choice.h + H + 6 };
 	const low = props.form === "bars" ? Math.min(0, ...all) : Math.min(...all);
 	const span = Math.max(...all, low + 1) - low;
 	const up = (value: number) => top + H - ((value - low) / span) * (H - 4) - 2;
@@ -72,26 +83,33 @@ export function chart(
 		if (props.form === "bars")
 			svg += values
 				.map((value, i) =>
-					rect(
-						x + i * each + each * 0.14,
-						up(value),
-						each * 0.72,
-						top + H - up(value),
-						value >= (props.goal ?? 0) ? "gold" : "fill",
-						1,
-					),
+					value === null
+						? ""
+						: rect(
+								x + i * each + each * 0.14,
+								up(value),
+								each * 0.72,
+								top + H - up(value),
+								value >= (props.goal ?? 0) ? "gold" : "fill",
+								1,
+							),
 				)
 				.join("");
 		else {
-			const points = values.map(
-				(value, i) => [x + (i + 0.5) * each, up(value)] as const,
-			);
-			svg += path(points, "ln");
-			if (over !== undefined)
-				svg += points
-					.filter((_, i) => (values[i] ?? 0) > over)
-					.map(([px, py]) => dot(px, py, 3, "red"))
-					.join("");
+			let points: [number, number][] = [];
+			for (const [i, value] of values.entries()) {
+				if (value === null) continue;
+				const px = x + (i + 0.5) * each,
+					py = up(value);
+				points.push([px, py]);
+				const high = over !== undefined && value > over;
+				if (high) svg += dot(px, py, 3, "red");
+				if (values[i + 1] == null) {
+					if (points.length > 1) svg += path(points, "ln");
+					else if (!high) svg += dot(px, py, 2, "ink");
+					points = [];
+				}
+			}
 		}
 	}
 	svg += marks
@@ -137,7 +155,10 @@ export function table(
 					w,
 				)
 			: { svg: "", h: 0 };
-	const kind = def.kinds.find(({ id }) => id === def.queries[first]?.from);
+	const query = def.queries[first];
+	const kind = query?.daily
+		? undefined
+		: def.kinds.find(({ id }) => id === query?.from);
 	const rows = worded(
 		kind,
 		usual(state.data[first]?.rows ?? [], 3, kind?.fields),

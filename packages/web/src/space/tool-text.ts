@@ -74,7 +74,7 @@ const about = (
 ) =>
 	[
 		answerHead(def, query, sources).name,
-		query.pick,
+		query.daily ? `daily ${query.daily}` : query.pick,
 		...(query.days ? [`last ${query.days} days`] : []),
 	].join(", ");
 
@@ -117,6 +117,7 @@ export function rowsText(
 	name: string,
 	{ rows, unit }: Pick<QueryAnswer, "rows" | "unit">,
 	most: number,
+	daily?: Query["daily"],
 ): string {
 	const lines: string[] = [];
 	let left = CHARS;
@@ -129,7 +130,7 @@ export function rowsText(
 	const more = rows.length > lines.length;
 	return [
 		DATA,
-		`${name}${unit ? ` (${unit})` : ""}, the newest first: ${lines.length}`,
+		`${name}${unit ? ` (${unit})` : ""}${daily ? `, daily ${daily} (one read-only result per day)` : ""}, the newest first: ${lines.length}`,
 		...lines,
 		...(more ? ["There are older ones, which are not told here."] : []),
 	].join("\n");

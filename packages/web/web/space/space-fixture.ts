@@ -165,6 +165,22 @@ export function spaceServer(seeds: Seed[] = [{}], words: NumberWords = {}) {
 			Object.entries(def.queries).map(([id, query]) => {
 				const kind = def.kinds.find((one) => one.id === query.from);
 				if (!kind) return [id, samples[id] as QueryAnswer];
+				if (query.daily) {
+					const answer = sampleAnswers(
+						{ ...def, queries: { [id]: query } },
+						{
+							...words,
+							sources,
+							count,
+							...(server.until && { until: server.until }),
+							records: (kind) =>
+								records
+									.filter((one) => one.kind === kind.id && !one.gone)
+									.sort((a, b) => b.at.localeCompare(a.at)),
+						},
+					);
+					return [id, answer[id] as QueryAnswer];
+				}
 				const rows: QueryRow[] = records
 					.filter((one) => one.kind === kind.id && !one.gone)
 					.sort((a, b) => (a.at < b.at ? 1 : -1))

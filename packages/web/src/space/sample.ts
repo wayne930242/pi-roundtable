@@ -10,6 +10,7 @@ import {
 	seriesRow,
 } from "./answers.ts";
 import { daysBefore, whenOf } from "./clock.ts";
+import { dailyAnswer } from "./daily.ts";
 import { shownOf } from "./filter.ts";
 import { LIMITS } from "./limits.ts";
 import { sourceOf } from "./rules/queries.ts";
@@ -204,11 +205,22 @@ function sampleAnswer(
 	const first = days && daysBefore(today, days - 1);
 	const newest = sampleRows(def, query.from, options, query).filter(
 		(row) =>
-			(!first || dayOf(row) >= first) &&
+			(query.daily ? dayOf(row) <= today : !first || dayOf(row) >= first) &&
 			(!other || other.has(dayOf(row))) &&
 			all.every((cond) => holds(cond, row.vals)) &&
 			(!any || any.some((cond) => holds(cond, row.vals))),
 	);
+	if (query.daily) {
+		const groups = Map.groupBy(newest, dayOf);
+		const measure = { ...query, pick: query.daily };
+		return dailyAnswer(
+			head,
+			query,
+			kind && numberField(query, kind),
+			{ now: options.until ?? FIXED, zone: "UTC", words: options },
+			new Map([...groups].map(([day, rows]) => [day, pickOf(measure, rows)])),
+		);
+	}
 	if (query.pick === "rows")
 		return rowsAnswer(head, query, newest.slice(0, query.limit ?? LIMITS.rows));
 	const [last] = newest;
