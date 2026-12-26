@@ -5,6 +5,7 @@ import { draw } from "./builder/draw.ts";
 import { instructionsFor } from "./builder/instructions.ts";
 import { checkAnswers } from "./check/samples.ts";
 import { checkDef } from "./definition.ts";
+import { sampleState } from "./sample.ts";
 import { sharedView } from "./shared-view.ts";
 import type { El, Query, SpaceDef } from "./types.ts";
 
@@ -166,6 +167,25 @@ test("daily averages leave a gap, not a zero or two neighbouring dates", () => {
 	const plot = scaleOf({ form: "line" }, answer, undefined, true);
 	expect(plot?.points.map((p) => p.values)).toEqual([[15], [], [700 / 3]]);
 	expect(answer.rows[1]?.text).toBe("—");
+});
+
+test("the drawing never connects the readings on opposite sides of a missing day", () => {
+	const def = page(
+		{ ...daily, daily: "avg", days: 3 },
+		{ chart: { type: "Chart", props: { form: "line", query: "week" } } },
+	);
+	const state = sampleState(def, { records });
+	const { svg } = draw({
+		def,
+		state,
+		notes: [],
+		show: "home",
+		name: "Water",
+		world,
+		say,
+	});
+	expect(svg).not.toMatch(/<polyline points="[^"]+ [^"]+" class="ln"/);
+	expect(svg.match(/<circle /g)).toHaveLength(2);
 });
 
 test("disclosure separates daily fields, measures, filters, limits, raw records and longer windows", () => {
