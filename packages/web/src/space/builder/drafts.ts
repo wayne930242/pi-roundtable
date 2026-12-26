@@ -5,8 +5,9 @@ import type { SpaceAccess } from "../access.ts";
 import type { BuildSource, SpaceDraft } from "../api-types.ts";
 import { read, requestId } from "../input.ts";
 import { SpaceError } from "../refusal.ts";
-import type { Scope } from "./plan.ts";
-import { busyIn, inTalk, lockTalk, type Talk } from "./turns.ts";
+import { seenOf } from "./input.ts";
+import { isAs, type Scope } from "./plan.ts";
+import { busyIn, inTalk, lockTalk, type Talk, turnOf } from "./turns.ts";
 
 type Db = SQL | TransactionSQL;
 
@@ -21,8 +22,12 @@ async function headOf(sql: Db, talk: Talk) {
 	return head;
 }
 
+export async function discardedDraft(sql: Db, talk: Talk) {
+	return !!talk.draft && (await headOf(sql, talk)).discarded;
+}
+
 export async function checkDraft(sql: Db, talk: Talk, knight = false) {
-	if (!talk.draft || !(await headOf(sql, talk)).discarded) return;
+	if (!(await discardedDraft(sql, talk))) return;
 	if (knight)
 		throw new ToolRefusal(
 			"He put away this draft. Do not start it again unless he asks.",
@@ -37,9 +42,14 @@ export async function discardDraft(
 	access: SpaceAccess,
 	request: Request,
 ) {
-	const body = await read(request, "draft", "last");
-	const draft = requestId(body.draft);
-	const last = requestId(body.last);
+	const {
+		draft: key,
+		last: id,
+		...seen
+	} = await read(request, "draft", "last", "state", "mark");
+	const draft = requestId(key);
+	const last = requestId(id);
+	const saw = Object.keys(seen).length ? seenOf(seen) : undefined;
 	const talk = { ...access.scope, space: null, draft };
 	await access.recheck();
 	await sql.begin(async (tx) => {
@@ -48,6 +58,10 @@ export async function discardDraft(
 		if (!head.discarded) {
 			if (await busyIn(tx, talk)) throw new SpaceError("busy");
 			if (head.id !== last) throw new SpaceError("changed");
+			// A retry can replace a failure with a drawing or a question under the same id.
+			const row = await turnOf(tx, talk, last);
+			if (saw ? row?.kind !== "plan" || !isAs(row, saw) : row?.kind !== "say")
+				throw new SpaceError("changed");
 			await tx`UPDATE web_space_turns SET
 				state = CASE WHEN state='open' THEN 'stopped' ELSE state END,
 				body = (body - 'ready') || '{"discarded":true}'::jsonb ||

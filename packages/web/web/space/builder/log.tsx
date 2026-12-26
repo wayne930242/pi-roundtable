@@ -5,12 +5,14 @@ import { Failure } from "../../components/states.tsx";
 import { translate as t } from "../../lib/messages.ts";
 import { toast } from "../../lib/toast.ts";
 import type { SpacesBook } from "../book.ts";
+import { askOnce } from "./asks.ts";
 import { useEnd } from "./end.ts";
 import { Examples } from "./examples.tsx";
 import { Face, requested } from "./knight.tsx";
 import { PlanView } from "./plan.tsx";
+import { seenOf } from "./plan-state.ts";
 import type { Talk } from "./talk.ts";
-import { unheard } from "./wording.ts";
+import { pressRefused, unheard } from "./wording.ts";
 
 interface LogProps {
 	book: SpacesBook;
@@ -143,7 +145,7 @@ function Turn({
 		talk.space?.startsWith("new:") &&
 		!talk.working &&
 		turn === talk.turns.at(-1) ? (
-			<Discard book={book} talk={talk} space={talk.space} last={turn.id} />
+			<Discard book={book} talk={talk} space={talk.space} last={turn} />
 		) : null;
 	return (
 		<div ref={answer} tabIndex={-1} className="space-answer">
@@ -175,21 +177,26 @@ function Discard({
 	talk,
 	space,
 	last,
-}: Pick<LogProps, "book" | "talk"> & { space: string; last: string }) {
+}: Pick<LogProps, "book" | "talk"> & { space: string; last: TalkTurn }) {
 	const [busy, setBusy] = useState(false);
 	const discard = async () => {
 		setBusy(true);
-		try {
-			await book.server.ask("spaces/talk/discard", {
-				method: "POST",
-				body: { draft: space.slice(4), last },
-			});
-		} catch {
-			if (!book.ended.aborted) toast(unheard(), "danger");
-		} finally {
-			if (!book.ended.aborted) book.talks.changed([space]);
-			setBusy(false);
+		const outcome = await askOnce(book.server, "spaces/talk/discard", {
+			draft: space.slice(4),
+			last: last.id,
+			...(last.kind === "plan" && seenOf(last)),
+		});
+		if (book.ended.aborted) return;
+		if (outcome.is === "done") talk.discarded();
+		else {
+			// A 404 can mean it went live. Follow it before offering another press.
+			await talk.load();
+			if (book.ended.aborted) return;
+			if (outcome.is === "refused") toast(pressRefused(outcome.code), "danger");
+			else if (!outcome.missing) toast(unheard(outcome), "danger");
 		}
+		book.changed([]);
+		setBusy(false);
 	};
 	return (
 		<button

@@ -27,9 +27,9 @@ export * from "./builder-types.ts";
  *
  * | Asked | Answered |
  * |---|---|
- * | `GET spaces/talk`, `GET spaces/talk?space=:id`, `GET spaces/talk?draft=:id`, each with `before=:turn` | `TalkView` |
+ * | `GET spaces/talk`, `GET spaces/talk?space=:id`, `GET spaces/talk?draft=:id`, each with `before=:turn` | `TalkView`; a discarded draft answers its owner with 404 and `discarded: true` |
  * | `POST spaces/talk` `TalkAsk` | `TalkAsked`; also how to change a drawing or try another way |
- * | `POST spaces/talk/discard` `{ draft, last }` | `{}`; put away a draft at its last turn, unless still at work |
+ * | `POST spaces/talk/discard` `{ draft, last, state?, mark? }` | `{}`; put away an idle draft at its last turn, with `PlanSeen` for a plan, just the id for a question |
  * | `GET spaces/plans/:plan` | `TalkTurn`: a plan that was thinking may have become a `say` |
  * | `POST spaces/plans/:plan/build` `PlanPress` | `PlanTurn`: build it, try again, build it after all |
  * | `POST spaces/plans/:plan/stop` `PlanPress` | `PlanTurn` |

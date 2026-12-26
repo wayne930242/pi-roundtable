@@ -268,7 +268,13 @@ export function builderServer(
 			if (draft && !talks.has(space)) return missing();
 			if (method === "POST" && item === "discard" && draft) {
 				if (atWork(space)) return refuse("busy");
-				if (body.last !== rows(space).at(-1)?.id) return refuse("changed");
+				const last = rows(space).at(-1);
+				if (
+					!last ||
+					body.last !== last.id ||
+					(last.kind === "plan" ? !isAs(last, body) : body.state !== undefined)
+				)
+					return refuse("changed");
 				talks.delete(space);
 				return Response.json({});
 			}

@@ -24,7 +24,12 @@ import {
 	transition,
 	withAudience,
 } from "./audience.ts";
-import { checkDraft, discardDraft, versionsBy } from "./drafts.ts";
+import {
+	checkDraft,
+	discardDraft,
+	discardedDraft,
+	versionsBy,
+} from "./drafts.ts";
 import { askInput, pressInput, talkInput, versionInput } from "./input.ts";
 import { askKnight } from "./knight-ask.ts";
 import type { KnightAsk } from "./knight-way.ts";
@@ -88,7 +93,10 @@ export class BuilderApi {
 			if (area !== undefined) throw missing();
 			if (method === "GET") {
 				const { space, draft, before } = talkInput(url);
-				return json(await this.#talk(access, space, draft, before));
+				const view = await this.#talk(access, space, draft, before);
+				return view
+					? json(view)
+					: json({ error: missing().message, discarded: true }, 404);
 			}
 			if (method === "POST")
 				return json(await this.#ask(request, access, admission));
@@ -113,15 +121,16 @@ export class BuilderApi {
 		space: string | null,
 		draft: string | null,
 		before: string | undefined,
-	): Promise<TalkView> {
+	): Promise<TalkView | undefined> {
 		const { database } = this.host.app;
 		if (space !== null) await access.open(database, space);
 		const talk = { ...access.scope, space, draft };
-		await checkDraft(database, talk);
+		if (await discardedDraft(database, talk)) return;
 		const rows = await turnsOf(database, talk, {
 			...(before !== undefined && { before }),
 			limit: BUILDER.turns + 1,
 		});
+		if (draft && rows.some((row) => row.body.discarded)) return;
 		const shown = rows.slice(0, BUILDER.turns);
 		// Read once if it can be: what is told of it is then what its row shows.
 		const last =

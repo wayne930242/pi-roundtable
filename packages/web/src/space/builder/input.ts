@@ -53,7 +53,11 @@ function sawOf(value: unknown): AskAct["saw"] {
 	const { plan, ...seen } = value as Record<string, unknown>;
 	return { plan: requestId(plan), ...seenOf(seen) };
 }
-function seenOf({ state, mark, ...more }: Record<string, unknown>): PlanSeen {
+export function seenOf({
+	state,
+	mark,
+	...more
+}: Record<string, unknown>): PlanSeen {
 	const known = PLAN_STATES.find((one) => one === state);
 	if (
 		!known ||

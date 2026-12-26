@@ -12,7 +12,7 @@ import type { PocketServer } from "../../lib/pocket-server.ts";
 import { signal } from "../../lib/signal.ts";
 import type { Device } from "../device.ts";
 import { newId } from "../writes.ts";
-import { address, latest } from "./address.ts";
+import { address, discarded, latest } from "./address.ts";
 import { type Answer, askOnce } from "./asks.ts";
 import { beyond } from "./box-words.ts";
 import { atSwap, atWork, isAs, isPlan, seenOf } from "./plan-state.ts";
@@ -88,6 +88,7 @@ export class Talk {
 	#wait = AGAIN_MS;
 	/** The last reading was answered. */
 	#reached = false;
+	#discarded = false;
 
 	constructor(
 		/** A Space id, new:<id> for a knight's draft, or null for the owner's new Space. */
@@ -113,8 +114,21 @@ export class Talk {
 
 	// ── Reading ──
 
+	/** A confirmed discard is permanent. Keep his unsent words, but stop polling even after reconnect. */
+	discarded(): void {
+		this.#discarded = true;
+		this.#more = false;
+		this.#reached = false;
+		clearTimeout(this.#again);
+		this.turns = [];
+		this.state = "gone";
+		this.#emit();
+		this.host.told(this);
+	}
+
 	/** Reads the newest rows. One reading at a time; what is asked during it is read after it. */
 	load(): Promise<void> {
+		if (this.#discarded) return Promise.resolve();
 		clearTimeout(this.#again);
 		if (this.#reading) this.#more = true;
 		this.#reading ??= this.#readAll().finally(() => {
@@ -141,7 +155,7 @@ export class Talk {
 		const writes = this.#writes;
 		try {
 			const view = await latest(server, this.#path(), space, this.turns);
-			if (ended.aborted) return;
+			if (ended.aborted || this.#discarded) return;
 			if (space !== this.space || writes !== this.#writes) {
 				this.#more = true;
 				return;
@@ -154,7 +168,7 @@ export class Talk {
 				this.#put([view]);
 			} else this.#take(view);
 		} catch (failure) {
-			if (ended.aborted) return;
+			if (ended.aborted || this.#discarded) return;
 			this.#missed(failure);
 		}
 	}
@@ -180,6 +194,10 @@ export class Talk {
 			failure instanceof ApiFailure &&
 			(failure.status === 404 ||
 				(this.space?.startsWith("new:") && failure.status === 400));
+		if (discarded(failure)) {
+			this.discarded();
+			return;
+		}
 		if (gone) this.state = "gone";
 		else if (this.state !== "ready") this.state = "failed";
 		this.#emit();
@@ -192,6 +210,7 @@ export class Talk {
 	}
 	/** Rows an answer brought: those known are as they are now, the others come last. */
 	#put(turns: readonly TalkTurn[]): void {
+		if (this.#discarded) return;
 		this.#writes += 1;
 		const before = this.turns;
 		const known = new Set(before.map(({ id }) => id));
