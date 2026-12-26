@@ -131,6 +131,79 @@ test("in a host room the messages past the read marker wear a frame, the person'
 	expect(framed()).toEqual(["5"]);
 });
 
+for (const tail of [false, true])
+	test(`a merged answer ${tail ? "at the end" : "before the reply"} still counts for reads and marks`, async () => {
+		const room = `app:agent.guide-${tail}`;
+		const peer = { name: "desk#7", displayName: "Desk" };
+		const m = (id: number, more: Partial<RoomMessage>) =>
+			message(id, { room, kind: "agent", agent: "guide", ...more });
+		const restore = pretendLayout();
+		try {
+			rects.clear();
+			rects.set("1", { top: 10, bottom: 60 });
+			rects.set("2", { top: 100, bottom: 150 });
+			rects.set("4", { top: 340, bottom: 380 });
+			store.dispatch({
+				type: "history_loaded",
+				room,
+				more: false,
+				older: false,
+				messages: [
+					m(1, { text: "On it" }),
+					m(2, { text: "Task", intercom: { kind: "sent", peer } }),
+					m(3, { text: "Done.", intercom: { kind: "answered", peer } }),
+					...(tail ? [] : [m(4, { text: "It is ready" })]),
+				],
+			});
+			hostState.keepReads(
+				room,
+				[
+					{
+						principal: "p-mel",
+						name: "Mel",
+						upTo: 3,
+						at: "2026-10-29T10:00:00.000Z",
+					},
+				],
+				2,
+			);
+			const scroller = { current: null as HTMLElement | null };
+			await shown(
+				<div
+					data-scroller=""
+					ref={(e) => {
+						scroller.current = e;
+					}}
+				>
+					<ReadLog
+						roomKey={room}
+						enterAfter={undefined}
+						quotable={false}
+						scroller={scroller}
+					/>
+				</div>,
+			);
+			await settle(75);
+			expect(
+				page.container.querySelector(".intercom + .seen")?.textContent,
+			).toContain("Seen by");
+			if (!tail)
+				expect(
+					page.container
+						.querySelector(".new-divider + [data-mid]")
+						?.getAttribute("data-mid"),
+				).toBe("4");
+			if (tail)
+				expect(sent.filter((frame) => frame.type === "read").at(-1)).toEqual({
+					type: "read",
+					room,
+					upTo: 3,
+				});
+		} finally {
+			restore();
+		}
+	});
+
 const rects = new Map<string, { top: number; bottom: number }>();
 function pretendLayout(): () => void {
 	const realRect = HTMLElement.prototype.getBoundingClientRect;
