@@ -155,6 +155,30 @@ describeDb("PostgreSQL", () => {
 	});
 
 	describe("schedule tools", () => {
+		test("only a new prompt replaces the schedule's helper handoff, including a page edit", async () => {
+			const remote = ctx({ helperHandoff: true });
+			await callScheduleTool(remote, "schedule_create", {
+				title: "one",
+				prompt: "remote",
+				in_minutes: 1,
+			});
+			const [row] = await store.forChannel("discord:a");
+			if (!row) throw new Error("not saved");
+			const { id, channel } = row;
+			const marked = async () => !!(await store.get(id))?.helperHandoff;
+			expect(await marked()).toBe(true);
+			await callScheduleTool(ctx(), "schedule_update", { id, title: "two" });
+			expect(await marked()).toBe(true);
+			await callScheduleTool(ctx(), "schedule_update", { id, prompt: "own" });
+			expect(await marked()).toBe(false);
+			await callScheduleTool(remote, "schedule_update", {
+				id,
+				prompt: "handed off",
+			});
+			expect(await marked()).toBe(true);
+			await store.update(channel, id, { prompt: "page" });
+			expect(await marked()).toBe(false);
+		});
 		test("a schedule keeps its creator's tier, and a lower tier cannot change it", async () => {
 			const admin = {
 				principalId: "u2",

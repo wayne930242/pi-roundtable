@@ -210,6 +210,15 @@ const ASK = {
 };
 
 describeDb("polls", () => {
+	test("the poll's result carries the helper-only handoff from its starter", async () => {
+		const w = world();
+		await w.service.start();
+		const poll = await w.service.create(w.channel, ANN, ASK, true);
+		await w.service.end(w.channel, ANN, poll.id);
+		await w.service.idle();
+		expect(w.turns[0]?.helperHandoff).toBe(true);
+		expect(w.turns[0]?.provenance).toBeUndefined();
+	});
 	test("a poll is posted on the surface and the call returns without waiting for votes", async () => {
 		const w = world();
 		await w.service.start();

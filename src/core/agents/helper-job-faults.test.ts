@@ -71,7 +71,7 @@ const handoff = () =>
 
 describeDb("built-in helper fault isolation", () => {
 	useTeamFixture({
-		helperKinds: () => [desk],
+		helperKinds: () => (mode === "gone" ? [] : [desk]),
 		helpers: { perParent: 1, perHost: 3, archiveFinishedAfterHours: false },
 	});
 	beforeEach(() => {
@@ -266,29 +266,62 @@ describeDb("built-in helper fault isolation", () => {
 		await restart();
 		expect(calls).toHaveLength(3);
 	}, 20000);
-	test("a first start timeout keeps its id for the next boot and stops a late run", async () => {
+	test("a late first start is refused, freed and stopped, never promised again", async () => {
 		mode = "hang";
-		const started = send();
-		const result = await within(started, 5500);
+		const result = await within(outcome(send()), 5500);
 		late.resolve(run());
-		await started;
-		await settle();
-		expect(result).toContain("desk#");
-		expect(stops).toBe(1);
-		expect(await fx.store.outbox.pending()).toHaveLength(1);
-		fx.team.stop();
+		await until(() => stops === 1, "the late run stops");
+		expect(result).toContain("did not start in time");
+		expect(await fx.store.outbox.pending()).toEqual([]);
+		expect(cards()).toEqual([]);
 		mode = "";
+		expect(await send()).toContain("Working on it");
+	}, 10000);
+	test("a late reattachment watches the healthy job instead of stopping it", async () => {
+		await send();
+		fx.team.stop();
+		mode = "hang";
 		await restart();
-		await until(() => calls.length === 2, "the job reattaches");
-		expect(calls[1]?.id).toBe(calls[0]?.id);
+		await until(() => calls.length === 2, "reattaching");
+		await Bun.sleep(4200);
+		late.resolve(run());
 		report.resolve({ ok: true, text: "Done." });
 		await until(
-			() => turnsOf("coordinator").length === 1,
-			"the retried job reports",
+			() => turnsOf("coordinator").length === 1 || stops > 0,
+			"late attachment settles",
 		);
-		await settle();
-		expect(cards()).toEqual(["sent", "answered"]);
+		expect(stops).toBe(0);
+		expect(turnsOf("coordinator")[0]?.text).toContain("Done.");
 	}, 10000);
+	test("restart cannot evict a restored knight or stop its replacement", async () => {
+		await asCoordinator((s) => fx.team.helperCreate(s, SCOUT));
+		await send();
+		await fx.team.restore("coordinator-1");
+		fx.team.stop();
+		await restart();
+		report.resolve({ ok: true, text: "Finished." });
+		await until(() => turnsOf("coordinator").length === 1, "the job reports");
+		expect(stops).toBe(0);
+		expect(fx.store.agent("coordinator-1")?.status).toBe("active");
+		expect(turnsOf("coordinator")[0]?.text).toContain("Finished.");
+	});
+	for (const [fault, reason] of [
+		["refuse", "No such document."],
+		["gone", "no longer available"],
+	] as const)
+		test(`a kind that is ${fault} after restart gives the knight one reason`, async () => {
+			await send();
+			fx.team.stop();
+			mode = fault;
+			await restart();
+			await until(
+				() => turnsOf("coordinator").length === 1,
+				"the failure reaches the sender",
+			);
+			expect(turnsOf("coordinator")[0]?.text).toContain(reason);
+			expect(cards()).toEqual(["sent", "failed"]);
+			expect(await fx.store.outbox.pending()).toEqual([]);
+		});
 	test("a report rejection wakes the knight with one failure and leaves no replay", async () => {
 		await send();
 		report.reject(new Error("private reason"));

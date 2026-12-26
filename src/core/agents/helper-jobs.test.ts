@@ -101,6 +101,22 @@ describeDb("built-in room jobs", () => {
 		expect(turns[1]?.text).toContain("Checked.");
 		expect(await fx.store.outbox.pending()).toEqual([]);
 	});
+	test("a running host takes up an unseen job once, without replaying other messages", async () => {
+		await send();
+		fx.team.stop();
+		const [saved] = await fx.store.outbox.pending();
+		if (saved?.kind !== "job") throw new Error("missing job");
+		await fx.store.outbox.claim(saved.id);
+		await restart();
+		const { id, ...row } = saved;
+		await fx.store.outbox.keep(row);
+		await Promise.all([fx.team.sweepHelperJobs(), fx.team.sweepHelperJobs()]);
+		await until(() => calls.length === 2, "the running host reattaches");
+		await answer();
+		expect(calls).toHaveLength(2);
+		expect(turnsOf("coordinator")).toHaveLength(1);
+		expect(await fx.store.outbox.pending()).toEqual([]);
+	});
 	test("a restart attaches by id and reports exactly once", async () => {
 		fx.runtime.during = async ({ agent }) => {
 			if (agent) await fx.team.helperCreate(agent, ask);
@@ -221,7 +237,9 @@ describeDb("built-in room jobs", () => {
 			inTurn("infra", (scope) => fx.team.helperEnd(scope, [handle])),
 		).rejects.toThrow();
 		expect(stopped).toEqual([]);
-		await asCoordinator((scope) => fx.team.helperEnd(scope, [handle]));
+		expect(
+			await asCoordinator((scope) => fx.team.helperEnd(scope, [handle])),
+		).toContain("a last step already begun may still finish");
 		expect(stopped).toHaveLength(1);
 		expect(cards()).toEqual(["sent"]);
 		expect(await fx.store.outbox.pending()).toEqual([]);

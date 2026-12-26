@@ -24,6 +24,7 @@ import { personOf, shareWith } from "../testing/shared-space.ts";
 import { OTHER, OWNER } from "../testing/space-host.ts";
 import { seedSpace } from "../testing/space-seed.ts";
 import type { TalkView } from "./api-types.ts";
+import { instructionsFor } from "./builder/instructions.ts";
 import type { SpaceDef } from "./types.ts";
 
 const preset = "space-builder";
@@ -207,7 +208,9 @@ describeDb("the Space Builder as a built-in helper", () => {
 			session: channel,
 		});
 		for (const name of ["space_list", "space_read"])
-			expect(tools.get(name)?.description).toContain(preset);
+			expect(tools.get(name)?.description).toContain(
+				`a knight in its own room or task can ask the helper ${preset}`,
+			);
 		expect(tools.get("space_add")?.description).not.toContain(preset);
 		expect(
 			await room(({ call }) =>
@@ -247,6 +250,8 @@ describeDb("the Space Builder as a built-in helper", () => {
 		const on = question.match(/new:[a-f0-9-]+/)?.[0];
 		expect(on).toBe(`new:${(await host.shelf()).drafts?.[0]?.id}`);
 		await dispatch(request(on, "Today"));
+		expect(reports()[0]?.privateReport).toBe(true);
+		expect(instructionsFor(false)).toContain("only words from the request");
 		const result = await answer(answerFor(sheet()));
 		expect(JSON.parse(host.model.calls[1]?.text ?? "{}").talk).toEqual([
 			{ who: "knight", said: request().task },
