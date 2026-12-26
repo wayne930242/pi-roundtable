@@ -21,6 +21,7 @@ interface PlanProps {
 	book: SpacesBook;
 	talk: Talk;
 	turn: PlanTurn;
+	discard?: ReactNode;
 	/** He wants to say it otherwise. */
 	onWords(): void;
 	/** He pressed something here. What he pressed can go, so the keyboard does not stay on it. */
@@ -28,7 +29,14 @@ interface PlanProps {
 }
 
 /** One request and what comes of it: the drawing, his yes, the steps, and how it ended. */
-export function PlanView({ book, talk, turn, onWords, onPress }: PlanProps) {
+export function PlanView({
+	book,
+	talk,
+	turn,
+	onWords,
+	onPress,
+	discard,
+}: PlanProps) {
 	const { state, will, drawing, why, live } = turn;
 	const [more, only, reason] = [useId(), useId(), useId()];
 	const press = (act: "build" | "stop") => {
@@ -81,9 +89,12 @@ export function PlanView({ book, talk, turn, onWords, onPress }: PlanProps) {
 		</>
 	);
 	const otherwise = (label: string) => (
-		<button type="button" className="secondary" onClick={onWords}>
-			{label}
-		</button>
+		<>
+			<button type="button" className="secondary" onClick={onWords}>
+				{label}
+			</button>
+			{discard}
+		</>
 	);
 
 	const stop =

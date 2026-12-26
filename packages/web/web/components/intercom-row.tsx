@@ -74,6 +74,17 @@ export const IntercomRow = memo(function IntercomRow(props: {
 	);
 });
 
+function jobEnding(outcome: RoomIntercom["outcome"]) {
+	switch (outcome) {
+		case "stopped":
+			return t("Stopped.");
+		case "waiting":
+			return t("Waiting for review");
+		case "question":
+			return t("Has a question for you");
+	}
+}
+
 function Job({
 	message,
 	enter,
@@ -85,6 +96,7 @@ function Job({
 	const text = jobRequest(card, message.text).trim();
 	const working = card.kind === "sent";
 	const failed = card.kind === "failed";
+	const ending = jobEnding(card.outcome);
 	const heading = (
 		<>
 			<span className="job-tool">
@@ -92,12 +104,16 @@ function Job({
 			</span>
 			<strong>{card.peer.displayName}</strong>
 			<span className="job-state" role="status">
-				{working ? (
-					<i aria-hidden="true" />
-				) : (
-					<Icon name={failed ? "warning" : "check"} size={16} />
+				{ending ?? (
+					<>
+						{working ? (
+							<i aria-hidden="true" />
+						) : (
+							<Icon name={failed ? "warning" : "check"} size={16} />
+						)}
+						{working ? t("At work") : failed ? t("Not done") : t("Done!")}
+					</>
 				)}
-				{working ? t("At work") : failed ? t("Not done") : t("Done!")}
 			</span>
 			{text ? (
 				<span className="intercom-summary">{intercomSummary(text)}</span>
@@ -108,7 +124,7 @@ function Job({
 		<li
 			className="line intercom"
 			data-mid={message.id}
-			data-intercom={card.kind}
+			data-intercom={ending ? card.outcome : card.kind}
 			data-enter={enter || undefined}
 		>
 			{text ? (

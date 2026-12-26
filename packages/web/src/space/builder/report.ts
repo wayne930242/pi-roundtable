@@ -1,3 +1,4 @@
+import type { HelperRun } from "pi-roundtable";
 import type { PlanFault } from "../api-types.ts";
 import { BUILDER } from "./limits.ts";
 import type { Scope, TurnRow } from "./plan.ts";
@@ -33,12 +34,17 @@ const failed = (why: PlanFault | null = null) => ({
 
 /** Return only the Builder's answer. In particular, no audience names, drawing,
  * disclosure, record, prompt or error details belong in the knight's room. */
-function reportOf(row: TurnRow, on: string, linkOf: (id: string) => string) {
+function reportOf(
+	row: TurnRow,
+	on: string,
+	linkOf: (id: string) => string,
+): Awaited<HelperRun["report"]> {
 	const { body } = row;
 	const { plan, live, outcome } = body;
 	if (!outcome && row.kind === "say")
 		return {
 			ok: true,
+			outcome: "question",
 			text: `It asks: ${JSON.stringify(body.text)}. Answer with helper_create, preset space-builder, on "${on}", and the answer as task. If you do not know, ask the person.`,
 		};
 	switch (outcome?.state ?? row.state) {
@@ -57,18 +63,24 @@ function reportOf(row: TurnRow, on: string, linkOf: (id: string) => string) {
 			};
 		}
 		case "open": {
-			const reason =
-				outcome?.waiting === "button"
-					? "It has a button that speaks or starts work in his name"
-					: "It would change what others see";
+			const button = outcome?.waiting === "button";
+			const reason = button
+				? "It has a button that speaks or starts work in his name"
+				: "It would change what others see";
+			const details =
+				button && plan?.buttons?.length ? ` ${plan.buttons.join("\n")}` : "";
 			return {
 				ok: true,
-				text: `Not live. ${reason}, so it waits for his press on the page. ${linkOf(on)} Tell him it waits for him.`,
+				outcome: "waiting",
+				text: `Not live. ${reason}, so it waits for his press on the page.${details} ${linkOf(on)} Tell him it waits for him.`,
 			};
 		}
 		case "stopped":
+			if (!outcome?.byOwner)
+				return { ok: false, text: "The job was stopped. Nothing changed." };
 			return {
 				ok: false,
+				outcome: "stopped",
 				text: "He stopped it. Do not start it again unless he asks.",
 			};
 		default:
@@ -109,7 +121,7 @@ export async function watchJob(
 export async function watchForReport(
 	runs: Pick<BuilderRuns, "listen" | "stopped">,
 	id: string,
-	read: () => Promise<{ ok: boolean; text: string } | undefined>,
+	read: () => Promise<Awaited<HelperRun["report"]> | undefined>,
 	warn: () => void,
 ) {
 	let next = Promise.withResolvers<void>();

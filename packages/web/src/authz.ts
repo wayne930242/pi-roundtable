@@ -213,6 +213,7 @@ export const SPACE_RULES: readonly Rule[] = [
 	row(["GET"], "api/spaces/frame-test/:test/:frame/arrived", "V", true),
 	row(["GET"], "api/spaces", "V", true),
 	row(["GET", "POST"], "api/spaces/talk", "O", true),
+	row(["POST"], "api/spaces/talk/discard", "O", true),
 	row(["GET"], "api/spaces/plans/:plan", "O", true),
 	row(["POST"], "api/spaces/plans/:plan/build", "O", true),
 	row(["POST"], "api/spaces/plans/:plan/stop", "O", true),

@@ -41,8 +41,9 @@ const ended = (
 	state: PlanState,
 	why: PlanFault | null = null,
 	waiting?: "button" | "readers",
+	byOwner?: true,
 ) =>
-	sql`((body - 'run' - 'login' - 'grant' - 'pressed') || CASE WHEN body ? 'grant' THEN ${json(sql, { outcome: { state, why, waiting } })} ELSE '{}'::jsonb END)`;
+	sql`((body - 'run' - 'login' - 'grant' - 'pressed') || CASE WHEN body ? 'grant' THEN ${json(sql, { outcome: { state, why, waiting, byOwner } })} ELSE '{}'::jsonb END)`;
 const epoch = (sql: Db) => sql`extract(epoch from clock_timestamp())::float8`;
 const leaseTo = (sql: Db) => sql`${epoch(sql)} + ${BUILDER.leaseMs / 1000}`;
 
@@ -169,9 +170,13 @@ export async function settle(
 	sql: Db,
 	scope: Scope,
 	id: string,
-	{ state, why = null }: { state: PlanState; why?: PlanFault | null },
+	{
+		state,
+		why = null,
+		byOwner,
+	}: { state: PlanState; why?: PlanFault | null; byOwner?: true },
 ): Promise<void> {
-	await sql`UPDATE web_space_turns SET state = ${state}, why = ${why}, body = ${ended(sql, state, why)}
+	await sql`UPDATE web_space_turns SET state = ${state}, why = ${why}, body = ${ended(sql, state, why, undefined, byOwner)}
 		WHERE ${here(sql, scope)} AND id = ${id}`;
 }
 

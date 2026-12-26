@@ -1,19 +1,64 @@
 import type { SQL, TransactionSQL } from "bun";
+import { ToolRefusal } from "pi-roundtable";
 import { missing } from "../../app/task-http.ts";
+import type { SpaceAccess } from "../access.ts";
 import type { BuildSource, SpaceDraft } from "../api-types.ts";
+import { read, requestId } from "../input.ts";
+import { SpaceError } from "../refusal.ts";
 import type { Scope } from "./plan.ts";
-import type { Talk } from "./turns.ts";
+import { busyIn, inTalk, lockTalk, type Talk } from "./turns.ts";
 
 type Db = SQL | TransactionSQL;
 
 /** A draft can only be created by dispatch. Recheck inside the owner's lock on writes:
  * it may already have become a Space since the page loaded. */
-export async function checkDraft(sql: Db, { team, owner, draft }: Talk) {
-	if (!draft) return;
-	const [found] =
-		await sql`SELECT 1 FROM web_space_turns WHERE team_id=${team} AND owner_id=${owner}
-		AND space_id IS NULL AND draft=${draft} AND at > clock_timestamp()-interval '7 days' LIMIT 1`;
-	if (!found) throw missing();
+async function headOf(sql: Db, talk: Talk) {
+	const [head]: { id: string; discarded: boolean }[] =
+		await sql`SELECT id::text, body ? 'discarded' AS discarded FROM web_space_turns
+		WHERE ${inTalk(sql, talk)} AND at > clock_timestamp()-interval '7 days'
+		ORDER BY seq DESC LIMIT 1`;
+	if (!head) throw missing();
+	return head;
+}
+
+export async function checkDraft(sql: Db, talk: Talk, knight = false) {
+	if (!talk.draft || !(await headOf(sql, talk)).discarded) return;
+	if (knight)
+		throw new ToolRefusal(
+			"He put away this draft. Do not start it again unless he asks.",
+		);
+	throw missing();
+}
+
+/** Mark the whole talk, not just its last plan: earlier plan links must close too.
+ * Keep the rows for the hourly count and for jobs that reattach after a restart. */
+export async function discardDraft(
+	sql: SQL,
+	access: SpaceAccess,
+	request: Request,
+) {
+	const body = await read(request, "draft", "last");
+	const draft = requestId(body.draft);
+	const last = requestId(body.last);
+	const talk = { ...access.scope, space: null, draft };
+	await access.recheck();
+	await sql.begin(async (tx) => {
+		await lockTalk(tx, access, null);
+		const head = await headOf(tx, talk);
+		if (!head.discarded) {
+			if (await busyIn(tx, talk)) throw new SpaceError("busy");
+			if (head.id !== last) throw new SpaceError("changed");
+			await tx`UPDATE web_space_turns SET
+				state = CASE WHEN state='open' THEN 'stopped' ELSE state END,
+				body = (body - 'ready') || '{"discarded":true}'::jsonb ||
+				CASE WHEN kind='say' OR coalesce(body #>> '{outcome,state}',state)='open'
+					THEN '{"outcome":{"state":"stopped","why":null,"byOwner":true}}'::jsonb
+					ELSE '{}'::jsonb END
+				WHERE ${inTalk(tx, talk)}`;
+		}
+		await access.check(tx);
+	});
+	return draft;
 }
 
 /** The last request can be the owner's answer. Keep the last knight's name on the shelf. */
@@ -28,7 +73,7 @@ export async function draftsOf(
 		SELECT DISTINCT ON (draft) draft, seq, coalesce(state, 'say') AS state,
 			CASE WHEN kind='say' THEN body->>'text' END AS question, body #>> '{plan,drawing,space}' AS title
 		FROM web_space_turns WHERE team_id=${team} AND owner_id=${owner} AND space_id IS NULL
-		AND draft IS NOT NULL AND kind <> 'me' AND at > clock_timestamp()-interval '7 days'
+		AND draft IS NOT NULL AND kind <> 'me' AND NOT body ? 'discarded' AND at > clock_timestamp()-interval '7 days'
 		ORDER BY draft, seq DESC)
 		SELECT d.draft::text AS id, d.state, d.question, d.title,
 			(SELECT body->>'text' FROM web_space_turns WHERE team_id=${team} AND owner_id=${owner}

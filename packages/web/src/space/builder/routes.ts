@@ -24,7 +24,7 @@ import {
 	transition,
 	withAudience,
 } from "./audience.ts";
-import { checkDraft, versionsBy } from "./drafts.ts";
+import { checkDraft, discardDraft, versionsBy } from "./drafts.ts";
 import { askInput, pressInput, talkInput, versionInput } from "./input.ts";
 import { askKnight } from "./knight-ask.ts";
 import type { KnightAsk } from "./knight-way.ts";
@@ -76,6 +76,15 @@ export class BuilderApi {
 			return undefined;
 		if (!access.owns || rest.length) throw missing();
 		if (id === "talk") {
+			if (area === "discard" && item === undefined && method === "POST") {
+				const draft = await discardDraft(
+					this.host.app.database,
+					access,
+					request,
+				);
+				this.host.sync.talked(access.me, `new:${draft}`);
+				return json({});
+			}
 			if (area !== undefined) throw missing();
 			if (method === "GET") {
 				const { space, draft, before } = talkInput(url);
@@ -194,7 +203,7 @@ export class BuilderApi {
 	}
 	async #turn(access: SpaceAccess, id: string): Promise<TalkTurn> {
 		const row = await turnOf(this.host.app.database, access.scope, id);
-		if (!row || row.kind === "me") throw missing();
+		if (!row || row.kind === "me" || row.body.discarded) throw missing();
 		const [turn] = await this.#told(access, [row]);
 		if (!turn) throw missing();
 		return turn;
@@ -266,7 +275,7 @@ export class BuilderApi {
 		const { database } = this.host.app;
 		const { scope } = access;
 		const seen = await turnOf(database, scope, id);
-		if (seen?.kind !== "plan") throw missing();
+		if (seen?.kind !== "plan" || seen.body.discarded) throw missing();
 		const { requestId, saw } = await pressInput(request);
 		await access.recheck();
 		const by = crypto.randomUUID();
@@ -283,6 +292,7 @@ export class BuilderApi {
 					if (act === "build" && open?.archivedAt)
 						throw new SpaceError("archived");
 					const row = await turnOf(tx, scope, id, true);
+					if (row?.body.discarded) throw missing();
 					// Its Space was made in the meantime, its question came, or it is not what he saw.
 					if (
 						row?.kind !== "plan" ||
@@ -341,7 +351,7 @@ export class BuilderApi {
 			step === "swap"
 		)
 			throw new SpaceError("changed");
-		await settle(tx, scope, id, { state: "stopped" });
+		await settle(tx, scope, id, { state: "stopped", byOwner: true });
 		return "halted";
 	}
 

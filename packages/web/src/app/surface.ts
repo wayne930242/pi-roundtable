@@ -345,7 +345,7 @@ export class AppSurface implements ChatSurface {
 		// A message between agents is a card beside the room's turn: it neither ends the turn nor
 		// names who speaks in it, and it notifies nobody.
 		if (reply.intercom) {
-			const { kind, peer, text, stateOnly } = reply.intercom;
+			const { kind, peer, text, stateOnly, outcome } = reply.intercom;
 			await this.publish({
 				room: channel,
 				kind: "agent",
@@ -355,6 +355,7 @@ export class AppSurface implements ChatSurface {
 				intercom: {
 					kind,
 					...(stateOnly && { stateOnly }),
+					...(outcome && { outcome }),
 					peer: { name: peer.name, displayName: peer.displayName },
 				},
 			});

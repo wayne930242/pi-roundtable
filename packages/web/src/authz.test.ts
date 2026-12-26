@@ -252,6 +252,7 @@ describe("the authorization table", () => {
 			["GET", "api/spaces/frame-test/x/guarded/arrived"],
 			["GET", "api/spaces/talk"],
 			["POST", "api/spaces/talk"],
+			["POST", "api/spaces/talk/discard"],
 			["GET", "api/spaces/plans/x"],
 			["POST", "api/spaces/plans/x/build"],
 			["POST", "api/spaces/plans/x/stop"],

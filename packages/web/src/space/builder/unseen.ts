@@ -8,9 +8,9 @@ import type { Planned } from "./plan.ts";
 
 /** A button's wording and what it sends both matter. A task's readings can change
  * even when the list of query ids on the button stays the same. */
-function speaks(
-	{ def, name }: Planned,
-	space: OpenSpace | undefined,
+export function* speakingButtons(
+	{ def, name }: Pick<Planned, "def" | "name">,
+	space: Pick<OpenSpace, "name"> | undefined,
 	live: SpaceDef | undefined,
 ) {
 	for (const page of def.pages) {
@@ -18,17 +18,17 @@ function speaks(
 		for (const [id, el] of Object.entries(page.els)) {
 			const press = el.on?.press;
 			if (press?.do !== "ask" && press?.do !== "task") continue;
-			if (!live || stable(before?.els[id]) !== stable(el)) return true;
 			if (
-				press.do === "task" &&
-				(name !== space?.name ||
-					page.name !== before?.name ||
-					readingOf(def, press.reads) !== readingOf(live, press.reads))
+				!live ||
+				stable(before?.els[id]) !== stable(el) ||
+				(press.do === "task" &&
+					(name !== space?.name ||
+						page.name !== before?.name ||
+						readingOf(def, press.reads) !== readingOf(live, press.reads)))
 			)
-				return true;
+				yield { page, id, press };
 		}
 	}
-	return false;
 }
 
 /** The projection omits server-only inputs such as aliases and filters. Compare
@@ -47,7 +47,7 @@ export function waitsFor(
 	live: SpaceDef | undefined,
 	readers: Audience | undefined,
 ): PlanTurn["waiting"] {
-	if (speaks(plan, space, live)) return "button";
+	if (!speakingButtons(plan, space, live).next().done) return "button";
 	if (!space) return undefined;
 	if (!readers || !live) return "readers";
 	if (!readers.granted) return undefined;

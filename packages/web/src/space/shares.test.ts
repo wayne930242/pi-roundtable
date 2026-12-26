@@ -30,6 +30,7 @@ V GET api/spaces/frame-test/:test/:frame
 V GET api/spaces/frame-test/:test/:frame/arrived
 V GET api/spaces
 O GET,POST api/spaces/talk
+O POST api/spaces/talk/discard
 O GET api/spaces/plans/:plan
 O POST api/spaces/plans/:plan/build
 O POST api/spaces/plans/:plan/stop
