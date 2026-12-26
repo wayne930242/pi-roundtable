@@ -38,6 +38,7 @@ jobs:
           SPACE_FRAME_TEST: "1"
         run: |
           docker build -q -t pi-roundtable-browser:test -f ../browser/docker/Dockerfile ../browser/docker
-          for lag in 0 30 60 90 120 150 180 210 240 270; do for probe in probe-old probe-new; do
-            if LAG=$lag PROBE=$probe bun test src/space/probe.docker.test.ts > /tmp/out.txt 2>&1; then echo "SWEEP $probe $lag ok"; else echo "SWEEP $probe $lag FAILED $(grep -ohE 'Error: .*TOASTS .{0,120}|\(fail\).*' /tmp/out.txt | head -2 | tr '\n' ' ')"; fi
+          for lag in 0 2 4 6 8 10 12 14; do for probe in probe-old probe-new; do
+            LAG=$lag PROBE=$probe bun test src/space/probe.docker.test.ts > /tmp/out.txt 2>&1 || { echo "RUN $probe $lag FAILED"; grep -E 'Error|fail' /tmp/out.txt | head -5; }
+            grep '^TRY' /tmp/out.txt || true
           done; done

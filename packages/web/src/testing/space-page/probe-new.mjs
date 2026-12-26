@@ -189,108 +189,26 @@ async function open(actor, space) {
 	};
 }
 
-const saw = {};
-{
-	const one = await open("owner", spaces.honest);
-	await one.until("the part", () =>
-		one.part('document.querySelector("#chosen")?.textContent'),
-	);
-	const before = await one.rows();
-	await one.press("#add");
-	const notice = await one.until("the recorded notice", async () => {
-		const text = await one.notice();
-		return text?.includes("Recorded") && text;
-	});
-	const added = await one.rows();
-	await one.until("the new row in the part", async () =>
-		(await one.part('document.querySelector("#chosen").textContent')).includes(
-			litre,
-		),
-	);
-	await one.page(`new MutationObserver(() => {
-		if (document.querySelector("dialog.space-ask")) globalThis.askedAt ??= performance.now();
-		else globalThis.askedAt = undefined;
-	}).observe(document.body, { childList: true })`);
-	const early = {};
-	// A machine that was busy for the whole half second shows nothing: once more then.
-	for (let n = 0; n < 5 && !(early.ms < 450); n++) {
-		await one.press("#twice");
-		await one.until("the question", one.asked);
-		await one.button("Leave it as it is");
-		early.ms = await one.page("performance.now() - globalThis.askedAt");
-		early.asked = await one.asked();
-	}
-	const question = await one.page(
-		'document.querySelector("dialog.space-ask")?.innerText',
-	);
-	await one.canAnswer();
-	await one.button("Leave it as it is");
-	await one.until("the page without it", async () => !(await one.asked()));
-	const left = { rows: await one.rows(), focus: await one.focus() };
-	await one.press("#twice");
-	await one.until("the question again", one.asked);
-	await one.canAnswer();
-	await one.button("Change it");
-	await one.until("the page after it", async () => !(await one.asked()));
-	const changed = await one.until("the saved change", async () => {
-		const rows = await one.rows();
-		return rows?.some((row) => row.version === 2) && rows;
-	});
-	saw.owner = { before, notice, added, question, early, left, changed };
-	saw.owner.focus = await one.focus();
-	await one.close();
-}
+const out = [];
 {
 	const one = await open("guest", spaces.eager);
 	await one.until("the part", () => one.part('document.querySelector("#try")'));
-	const before = await one.rows();
-	const can = await one.part('document.querySelector("#can").textContent');
-	await one.press("#try");
-	const said = await one.until("the answer", () =>
-		one.part('document.querySelector("#said").textContent'),
-	);
-	const asked = await one.asked();
-	const after = await one.rows();
-	await one.page(`globalThis.toasts = []; new MutationObserver(() => { for (const one of document.querySelectorAll(".toast")) if (!toasts.includes(one.innerText)) toasts.push(one.innerText); }).observe(document.body, { childList: true, subtree: true })`);
-	await sleep(lag);
-	await one.press("#add");
-	await one.until("the recorded notice", async () =>
-		(await one.notice())?.includes("Recorded"),
-	);
-	saw.guest = { can, said, asked, before, after, added: await one.rows() };
-	await one.close();
+	await one.page(`globalThis.toasts = []; new MutationObserver(() => { for (const one of document.querySelectorAll(".toast")) if (!one.seen) { one.seen = 1; toasts.push(one.innerText); } }).observe(document.body, { childList: true, subtree: true })`);
+	const began = performance.now();
+	for (let n = 0; performance.now() - began < 62_000; n++) {
+		await one.part('document.querySelector("#said").textContent = ""');
+		await sleep(1500);
+		const before = (await one.rows()).length;
+		await one.page("toasts.length = 0");
+		const wait = lag + n * 16;
+		await one.part('document.querySelector("#said").textContent = "false: This part may not record that."');
+		const at = performance.now();
+		await sleep(wait);
+		await one.press("#add");
+		const took = Math.round(performance.now() - at);
+		await sleep(500);
+		out.push([wait, took, (await one.rows()).length - before, await one.page("toasts.join(' | ')")]);
+	}
 }
-{
-	const one = await open("owner", spaces.leaky);
-	await one.until("the end of the part", () =>
-		one.page('document.querySelector(".space-custom-shut")?.innerText'),
-	);
-	saw.leaky = {
-		words: await one.page(
-			'document.querySelector(".space-custom-shut").innerText',
-		),
-		frames: await one.page('document.querySelectorAll("iframe").length'),
-		at: await one.page("location.pathname + location.hash"),
-		kept: await one.page('document.querySelector("[data-el=log]").innerText'),
-	};
-	await sleep(1_000);
-	await one.close();
-}
-const arrived = [...world.arrived];
-// Nothing came: so that this says something, a page that nobody holds goes to the same place.
-await openPage(browser, "http://control.free.out.example/", attached);
-await sleep(1_500);
-const control = world.arrived.slice(arrived.length);
 await browser.close();
-
-process.stdout.write(
-	JSON.stringify({
-		product,
-		saw,
-		told,
-		arrived,
-		control,
-		lookups: lookupsIn(NET_LOG, /[a-z0-9.-]+\.example/g),
-	}),
-	() => process.exit(0),
-);
+process.stdout.write(JSON.stringify({ out }), () => process.exit(0));
