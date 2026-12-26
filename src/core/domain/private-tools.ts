@@ -26,6 +26,23 @@ export function isPrivateTool(name: string): boolean {
 	return isMarkedPrivate(name) || isLedgerTool(name);
 }
 
+export type HelperPrivacy = readonly { name: string; private?: boolean }[];
+
+/** Before validation even a malformed continuation can contain a private talk id. */
+export function isPrivateHelper(
+	tool: string,
+	args: unknown,
+	kinds?: HelperPrivacy,
+) {
+	if (tool !== "helper_create" || typeof args !== "object" || args === null)
+		return false;
+	if ("on" in args) return true;
+	return (
+		"preset" in args &&
+		kinds?.some((kind) => kind.private && kind.name === args.preset) === true
+	);
+}
+
 /**
  * What a private tool's call and result record of whose data they hold, so they stay hidden
  * from everyone else after the plugin is gone and its names are marked no longer.

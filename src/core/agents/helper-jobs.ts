@@ -51,6 +51,9 @@ const handle = (slot: Slot) => `${slot.entry.target}#${slot.row}`;
 /** A room holds only the dispatch and the eventual follow-up, never the plugin's work. */
 export class HelperJobs {
 	readonly #slots = new Map<string, Slot>();
+	readonly #holder = crypto.randomUUID();
+	#touched = false;
+	#closing?: Promise<void>;
 	#closed = false;
 	#timer?: ReturnType<typeof setInterval>;
 
@@ -73,7 +76,14 @@ export class HelperJobs {
 	}
 
 	async sweep() {
-		if (!this.#closed && this.#timer) await this.messages.replay(this, true);
+		if (this.#closed || !this.#timer) return;
+		const { store, logger } = this.host.options;
+		try {
+			await store.outbox.renewJobs(this.#holder, [...this.#slots.keys()]);
+			if (!this.#closed) await this.messages.replay(this, true);
+		} catch (err) {
+			logger.error({ err }, "helper job sweep failed");
+		}
 	}
 
 	replacing(name: string) {
@@ -113,6 +123,12 @@ export class HelperJobs {
 		this.#closed = true;
 		clearInterval(this.#timer);
 		this.#slots.clear();
+		const { store, logger } = this.host.options;
+		if (this.#touched)
+			this.#closing ??= store.outbox
+				.releaseJobs(this.#holder)
+				.catch((err) => logger.error({ err }, "helper leases left to expire"));
+		return this.#closing;
 	}
 
 	#stop(slot: Slot): Promise<void> {
@@ -121,6 +137,16 @@ export class HelperJobs {
 	}
 
 	async #cancel(slot: Slot) {
+		// A host resuming after a pause must not stop a job already taken by a peer.
+		if (
+			slot.row !== undefined &&
+			!(await this.host.options.store.outbox.renewJobs(this.#holder, [
+				slot.entry.jobId,
+			]))
+		) {
+			this.#slots.delete(slot.entry.jobId);
+			return;
+		}
 		slot.cancel.abort();
 		const run = await slot.ready.promise;
 		try {
@@ -134,7 +160,7 @@ export class HelperJobs {
 	async #drop(slot: Slot) {
 		this.#slots.delete(slot.entry.jobId);
 		if (slot.row !== undefined)
-			await this.host.options.store.outbox.claim(slot.row);
+			await this.host.options.store.outbox.claim(slot.row, this.#holder);
 	}
 
 	#open(entry: JobEntry, row?: number): Slot {
@@ -208,14 +234,18 @@ export class HelperJobs {
 		origin?.record.onLeave(() => this.#stop(slot), origin.since);
 		try {
 			// Write ahead: even a crash inside start leaves the plugin's original id to attach to.
-			slot.row = await this.host.options.store.outbox.keep(slot.entry);
+			this.#touched = true;
+			slot.row = await this.host.options.store.outbox.keep(
+				slot.entry,
+				this.#holder,
+			);
 			if (slot.ending || this.#closed || !this.#sender(channel, parent.name))
 				throw new AgentError("That helper is unavailable in this turn.");
 			const run = await underHop(origin, () => this.#begin(slot, kind, job));
 			if (!slot.ending && !this.#closed) {
 				said = await this.#evict(slot, run);
 				delete slot.replaces;
-				await this.#card(slot, parent, kind, "sent", job.task);
+				await this.#card(slot, parent, kind, "sent", job.task, caller.session);
 				underHop(origin, () => this.#listen(slot, kind, run.report, chain));
 			}
 			return `Working on it (${handle(slot)}). Its answer comes back here as a new turn; end your turn.${said}`;
@@ -257,7 +287,10 @@ export class HelperJobs {
 				? undefined
 				: async () => {
 						if (this.#closed || slot.ending) return true;
-						const attempts = await store.outbox.timedOut(replayId);
+						const attempts = await store.outbox.timedOut(
+							replayId,
+							this.#holder,
+						);
 						return attempts === undefined || attempts >= MAX_TIMEOUTS;
 					},
 		);
@@ -267,8 +300,13 @@ export class HelperJobs {
 
 	async replay(entry: JobEntry & { id: number }, chain: Chain) {
 		if (this.#closed || this.#slots.has(entry.jobId)) return;
+		const { store } = this.host.options;
+		this.#touched = true;
+		if (!(await store.outbox.takeJob(entry.id, this.#holder))) return;
+		if (this.#closed) return store.outbox.releaseJobs(this.#holder);
 		const slot = this.#open(entry, entry.id);
 		try {
+			await store.refreshSender(entry.sender);
 			const kind = this.context && kindNamed(this.context(), entry.target);
 			const speaker = await this.messages.stillRunsAs(entry.speaker);
 			const provenance = entry.helperHandoff ? "handoff" : entry.provenance;
@@ -342,19 +380,40 @@ export class HelperJobs {
 		}
 	}
 
-	#card(
+	async #card(
 		slot: Slot,
 		sender: Agent,
 		kind: Pick<HelperKind, "displayName" | "private">,
 		status: "sent" | "answered" | "failed",
 		text: string,
+		session?: ChannelKey,
 	) {
+		const { speaker } = slot.entry;
+		const { privateReader, logger } = this.host.options;
+		let stateOnly = kind.private === true;
+		if (
+			kind.private &&
+			status === "sent" &&
+			session &&
+			speaker.tier === "owner"
+		) {
+			const reader = await privateReader?.(session).catch((err) => {
+				logger.warn({ err }, "helper card reader unavailable");
+				return undefined;
+			});
+			stateOnly = reader === undefined || reader !== speaker.principalId;
+		}
 		return this.messages.card(slot.entry.channel, sender, {
 			kind: status,
 			peer: { name: handle(slot), displayName: kind.displayName },
-			text: kind.private
-				? { sent: "At work.", answered: "Done.", failed: "Not done." }[status]
-				: text,
+			...(stateOnly
+				? {
+						stateOnly: true,
+						text: { sent: "At work.", answered: "Done.", failed: "Not done." }[
+							status
+						],
+					}
+				: { text }),
 		});
 	}
 
@@ -373,7 +432,7 @@ export class HelperJobs {
 				await queue.run(channel, async () => {
 					if (this.#closed || slot.ending || slot.row === undefined) return;
 					// Only the winner posts a card and wakes the knight. A closed queue leaves the row intact.
-					if (!(await store.outbox.claim(slot.row))) return;
+					if (!(await store.outbox.claim(slot.row, this.#holder))) return;
 					const agent = this.#sender(channel, sender);
 					if (!agent || slot.ending) return;
 					await this.#card(
