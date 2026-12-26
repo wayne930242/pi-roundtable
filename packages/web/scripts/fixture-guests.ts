@@ -136,7 +136,7 @@ export async function guestFixture(port: number): Promise<never> {
 				});
 			}
 			if (path === "/") {
-				if (state >= 49 && state <= 57)
+				if ((state >= 49 && state <= 57) || (state >= 73 && state <= 81))
 					return new Response(
 						html
 							.replace(/\/assets\/main-[^"']+\.js/, "/owner-fixture.js")
