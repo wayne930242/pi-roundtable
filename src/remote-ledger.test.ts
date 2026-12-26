@@ -27,7 +27,7 @@ test("even an owner's remote MCP turn cannot start an owner task, directly or by
 		agent: { name: "guide", home, session: home },
 		turnChannel: home,
 		homeChannel: home,
-	} as SessionContext;
+	} as unknown as SessionContext;
 	const offered = (session: SessionContext) =>
 		sessionTools
 			.filter((t) => t.snapshot().factory(session))

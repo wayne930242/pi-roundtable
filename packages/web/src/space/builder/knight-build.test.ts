@@ -15,8 +15,10 @@ import {
 import { personOf, shareWith } from "../../testing/shared-space.ts";
 import { OTHER, OWNER } from "../../testing/space-host.ts";
 import { seedSpace } from "../../testing/space-seed.ts";
+import { answerHead } from "../answers.ts";
 import type { TalkView } from "../api-types.ts";
 import { SpaceApi } from "../routes.ts";
+import { sharedView } from "../shared-view.ts";
 import type { Press, SpaceDef } from "../types.ts";
 import { BUILDER } from "./limits.ts";
 import type { BuilderApi } from "./routes.ts";
@@ -280,15 +282,54 @@ describeDb("a knight asks the Builder", () => {
 			await host.press("build", plan.id);
 			const live = await host.settled(plan.id, "live");
 			const edited = structuredClone(def);
-			edited.pages[0]!.els.line!.props.text = "Another";
-			expect((await run(live.live!.space, answer(edited))).plan.state).toBe(
+			const els = edited.pages[0]?.els;
+			if (!els?.line || !els.go || !live.live)
+				throw new Error("missing live page");
+			els.line.props.text = "Another";
+			expect((await run(live.live.space, answer(edited))).plan.state).toBe(
 				"live",
 			);
-			edited.pages[0]!.els.go!.props.label = "Other";
-			expect((await run(live.live!.space, answer(edited))).plan.state).toBe(
+			els.go.props.label = "Other";
+			expect((await run(live.live.space, answer(edited))).plan.state).toBe(
 				"open",
 			);
 		}
+	});
+	test("equal shared definitions can return different headings: a query alias waits", async () => {
+		const counts = (name: string) => {
+			const def = sheet();
+			def.kinds = [
+				{
+					id: "job",
+					name: "Job",
+					show: "{title}",
+					fields: [{ id: "title", name: "Task", type: "text" }],
+				},
+			];
+			const query = { from: "job", pick: "count" as const, name };
+			def.queries = { n: query };
+			const page = def.pages[0];
+			if (!page) throw new Error("missing page");
+			page.els.line = { type: "Numbers", props: { lead: "n", rest: [] } };
+			const shown = sharedView(def);
+			const told = shown.tell("n", {
+				...answerHead(def, query),
+				value: 1,
+				text: "1",
+				at: null,
+				when: "",
+				rows: [],
+			});
+			return { def, shared: shown.def, name: told.name };
+		};
+		const live = counts("Count"),
+			next = counts("SECRET");
+		expect(live.shared).toEqual(next.shared);
+		expect([live.name, next.name]).toEqual(["Count", "SECRET"]);
+		const space = await seed(live.def);
+		await shareWith(host.sql, { team, space, person: OTHER });
+		expect((await run(space, answer(next.def))).plan.state).toBe("open");
+		expect((await host.view(space)).version).toBe(1);
 	});
 	test("a share just before swap pauses the checked version; the owner's press finishes it", async () => {
 		const space = await seed();
@@ -355,7 +396,7 @@ describeDb("a knight asks the Builder", () => {
 				});
 			} finally {
 				if (reason === "role")
-					await sql`INSERT INTO principal_roles(principal_id,role) VALUES (${OWNER},'owner')`;
+					await sql`INSERT INTO principal_roles(principal_id,role,source) VALUES (${OWNER},'owner','config')`;
 				else if (reason === "disabled")
 					await sql`UPDATE principals SET disabled_at=NULL WHERE id=${OWNER}`;
 				else await agents.restore("health");
@@ -385,6 +426,22 @@ describeDb("a knight asks the Builder", () => {
 		expect(
 			(await host.shelf()).drafts?.some((one) => one.id === draft),
 		).not.toBe(true);
+	});
+	test("a drawing made on the owner's retry stays his, not the dispatcher's", async () => {
+		const space = await seed();
+		const request = job(space);
+		const work = await ask(request);
+		await host.model.next();
+		const { id } = await row(request.id);
+		await work.stop();
+		await host.press("build", id);
+		const call = await host.model.next();
+		const { body } = await row(request.id);
+		expect(body.login).toBeDefined();
+		expect(body.grant).toBeUndefined();
+		call.answer(answer(sheet("Not approved")));
+		await host.settled(id, "open");
+		await expect(ask(job(space))).rejects.toThrow(link(space));
 	});
 	test("the hourly allowance is separate, and the last five shelf spaces belong to the owner", async () => {
 		const before = BUILDER.knightHourly;
