@@ -4,7 +4,9 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import {
 	callSeal,
+	type HelperPrivacy,
 	isMarkedPrivate,
+	isPrivateHelper,
 	joinedSeal,
 	type PrivateSeal,
 	readSeal,
@@ -18,6 +20,7 @@ type Message = ContextWithSystemEvent["messages"][number];
 /** The running turn as the calls of private tools see it. */
 export interface PrivateTurn {
 	privateReport?: boolean;
+	helperKinds?: HelperPrivacy;
 	/** The principal whose private results the turn reads; undefined for no one's. */
 	own: string | undefined;
 	/** Whether the turn is the host's own, which reads the results marked for it. */
@@ -108,16 +111,18 @@ function sealedDetails(details: unknown, seals: readonly PrivateSeal[]) {
 function sealedMessage(
 	message: Message,
 	seal: PrivateSeal,
+	helperCalls: Set<string>,
+	kinds?: HelperPrivacy,
 ): Message | undefined {
 	if (message.role === "assistant") {
+		helperCalls.clear();
 		let changed = false;
 		const content = message.content.map((part) => {
-			if (
-				part.type !== "toolCall" ||
-				!isMarkedPrivate(part.name) ||
-				callSeal(part)
-			)
-				return part;
+			if (part.type !== "toolCall") return part;
+			if (isPrivateHelper(part.name, part.arguments, kinds))
+				helperCalls.add(part.id);
+			else if (!isMarkedPrivate(part.name)) return part;
+			if (callSeal(part)) return part;
 			changed = true;
 			return { ...part, seal };
 		});
@@ -130,7 +135,8 @@ function sealedMessage(
 		message.toolName,
 		...(message.nestedCalls?.calls ?? []).map((call) => call.name),
 	];
-	if (!names.some(isMarkedPrivate)) return undefined;
+	if (!names.some(isMarkedPrivate) && !helperCalls.has(message.toolCallId))
+		return undefined;
 	return { ...message, details: sealedDetails(message.details, [seal]) };
 }
 
@@ -184,8 +190,10 @@ export function sealPrivateCalls(
 			(isMarkedPrivate(event.toolName) ? turn().seal : undefined);
 		if (seal) draws.sealed(seal, event.parentToolCallId);
 	});
+	// A schema failure has a result but no tool execution or result details.
+	const helperCalls = new Set<string>();
 	pi.on("message_end", (event) => {
-		const { seal, privateReport } = turn();
+		const { seal, privateReport, helperKinds } = turn();
 		if (privateReport && event.message.role === "user") {
 			const helperReport: SealedReport = {
 				id: crypto.randomUUID(),
@@ -199,7 +207,12 @@ export function sealPrivateCalls(
 			};
 			return { message };
 		}
-		const message = sealedMessage(event.message, seal);
+		const message = sealedMessage(
+			event.message,
+			seal,
+			helperCalls,
+			helperKinds,
+		);
 		return message ? { message } : undefined;
 	});
 }
