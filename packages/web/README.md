@@ -509,7 +509,9 @@ A knight asks it with `helper_create`, with `preset: "space-builder"`, a `task` 
 Only an owner's own turn can ask: a task, or a room turn that nobody handed over.
 One report comes back: the link to the live version, a question, a drawing that waits, or why nothing changed.
 The knight answers a question with another call on the returned `on`.
-Room cards show only the state, except that the request's card shows the task in the owner's private conversation, or in an owners-only room of a host with one owner.
+In a shared room the cards show only the state: `At work.`, `Done.` or `Not done.`
+When the owner who asked is the only reader, the request card shows the task and the result card can distinguish a question, a drawing awaiting review or a job the owner stopped.
+Each card records what was true when posted: approving or discarding a drawing does not update an earlier card.
 
 The Builder's drawing goes live by itself unless it has to wait for the owner's press:
 
@@ -525,7 +527,10 @@ A call is refused while the Builder works on that Space or draft, when the Space
 
 A draft stands on the shelf, before a Space comes of it, while the Builder works, asks, waits or fails.
 Opening it shows its conversation, where the owner can answer and review the drawing.
-It leaves the shelf 7 days after its last answer or drawing.
+The owner can choose **Discard draft** there while the Builder is idle, or stop the work first.
+This removes the draft from the shelf and closes its conversation on every page.
+If the drawing has changed, the page shows the new drawing for review before the owner can discard it.
+A draft left on the shelf expires 7 days after its last answer or drawing.
 
 ### Upgrading and rolling back beside 0.66.1
 
@@ -535,7 +540,8 @@ Before rolling back to 0.66.1:
 - Finish or stop every helper kind's job started from a room. An older host can send a pending job to an agent with the kind's name.
 - Finish or dismiss pending approvals. An older host cannot list approvals while one carries the new handoff mark.
 
-After a rollback, knights' drafts appear without attribution in the owner's new-Space conversation and move into the next Space created there.
+Hosts that do not recognize the `discarded` flag show discarded drafts again on rollback.
+On 0.66.1, knights' drafts appear without attribution in the owner's new-Space conversation and move into the next Space created there.
 
 ## Daily numbers in Spaces
 
