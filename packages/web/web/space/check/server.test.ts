@@ -52,6 +52,46 @@ test("the check and the message put the same readings at the same varied UTC tim
 	}
 });
 
+test("writes during a check count on the sample day, newest last, even before dawn and across Taipei midnight", async () => {
+	const testDef: SpaceDef = {
+		...def,
+		queries: {
+			week: { from: "bp", pick: "rows", daily: "sum", of: "sys", days: 7 },
+			newest: { from: "bp", pick: "rows", daily: "last", of: "sys", days: 1 },
+			sum: { from: "bp", pick: "sum", of: "sys", days: 1 },
+		},
+	};
+	for (const hour of ["03:00", "07:21", "15:59", "16:01"]) {
+		for (const empty of [true, false]) {
+			const now = new Date(`2026-12-26T${hour}:00Z`);
+			const server = new CheckServer({ ...space, def: testDef }, empty, now);
+			const read = async () =>
+				(await server.ask<SpaceData>("spaces/example/data")).answers;
+			let total = (await read()).sum?.value ?? 0;
+			for (const sys of [125, 110]) {
+				await server.ask("spaces/example/records", {
+					method: "POST",
+					body: {
+						kind: "bp",
+						at: now.toISOString(),
+						vals: { sys, dia: 75 },
+						requestId: crypto.randomUUID(),
+					},
+				});
+				now.setUTCMinutes(now.getUTCMinutes() + 2);
+				total += sys;
+				const { week, newest, sum } = await read();
+				expect({
+					hour,
+					daily: week?.value,
+					sum: sum?.value,
+					last: newest?.value,
+				}).toEqual({ hour, daily: total, sum: total, last: sys });
+			}
+		}
+	}
+});
+
 test("a year has a year of values and respects shorter limits", async () => {
 	const { year, limited } = await data("2026-05-01T18:24:00Z");
 	const rows = year?.rows ?? [];

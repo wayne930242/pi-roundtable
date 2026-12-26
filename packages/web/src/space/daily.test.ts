@@ -1,9 +1,14 @@
 import { expect, test } from "bun:test";
 import { scaleOf } from "../../web/space/parts/chart-scale.ts";
+import { message } from "../features.ts";
+import { world as builderWorld } from "../testing/builder-told.ts";
 import { comparedWith } from "./builder/disclosure.ts";
 import { draw } from "./builder/draw.ts";
+import { drawingState } from "./builder/draw-samples.ts";
 import { instructionsFor } from "./builder/instructions.ts";
+import { OnPage } from "./builder/on-page.ts";
 import { checkAnswers } from "./check/samples.ts";
+import { coverOf } from "./cover.ts";
 import { checkDef } from "./definition.ts";
 import { sampleState } from "./sample.ts";
 import { sharedView } from "./shared-view.ts";
@@ -209,6 +214,80 @@ test("disclosure separates daily fields, measures, filters, limits, raw records 
 		),
 	).toContain("Paid");
 });
+
+test("a daily number without a first record leaves the cover empty", async () => {
+	const def = page(daily, { numbers, chart });
+	const cover = await coverOf(
+		def,
+		async (query) => sampleState(page(query), { empty: true }).data.week!,
+	);
+	expect(cover?.lead?.when).toBe("");
+	expect(cover?.bars).toEqual([]);
+});
+
+test("a daily goal does not change the sample size of a single entry", () => {
+	const def = page(daily, {
+		chart: { ...chart, props: { ...chart.props, goal: 2000 } },
+	});
+	def.queries.raw = { from: "drink", pick: "rows" };
+	const plain = structuredClone(def);
+	delete plain.pages[0]!.els.chart!.props.goal;
+	expect(drawingState(def, world).data.raw).toEqual(
+		drawingState(plain, world).data.raw,
+	);
+});
+
+for (const locale of ["en", "zh-TW"]) {
+	const say = (key: string) => message({ locale }, key);
+	const today = say("today only");
+	const history = say("up to {count} days back").replace("{count}", "30");
+	const query = { ...daily, days: 30 };
+	const before = page({ from: "drink", pick: "count" }, { numbers });
+	const lead = page(query, { numbers });
+	const changes = (def: SpaceDef, live: SpaceDef) =>
+		new OnPage(
+			{
+				def,
+				name: "Mine",
+				cloth: "pine",
+				show: "home",
+				base: { def: live, name: "Mine", cloth: "pine" },
+				state: sampleState(def),
+				world: builderWorld,
+				say,
+			},
+			def.pages[0]!,
+			live.pages[0],
+			[],
+		)
+			.told(new Set())
+			.join();
+	test(`${locale}: daily answers shown as one number disclose only today, adding history is new`, () => {
+		for (const def of [
+			lead,
+			page(query, {
+				words: { type: "Text", props: { text: { $state: "/data/week/text" } } },
+			}),
+		]) {
+			const words = String(comparedWith(before, world, say)(def)?.what);
+			expect(words).toContain(today);
+			expect(words).not.toContain(history);
+			if (locale === "zh-TW") expect(today).toMatch(/\p{Script=Han}/u);
+		}
+		const added = comparedWith(
+			lead,
+			world,
+			say,
+		)(page(query, { numbers, chart }));
+		expect(String(added?.what)).toContain(history);
+		expect(String(added?.what)).not.toContain(today);
+	});
+	test(`${locale}: the owner's changes never promise a window for today's number`, () => {
+		expect(changes(lead, before)).toContain(today);
+		expect(changes(lead, page(daily, { numbers }))).not.toContain("30");
+		expect(changes(page(query), page())).toContain("30");
+	});
+}
 
 test("the Builder distinguishes a number per day from one mark per entry", () => {
 	for (const phrase of [
