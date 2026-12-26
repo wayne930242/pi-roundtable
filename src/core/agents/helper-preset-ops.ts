@@ -151,6 +151,10 @@ export async function presetAction(
 		return `${done === "created" ? "Created" : "Replaced"} the preset "${preset.name}"; recruit its temp knight with helper_create and preset "${preset.name}".`;
 	}
 	if (action.kind === "delete") {
+		if (kindNamed(ctx, action.name))
+			throw new AgentError(
+				`${action.name} is built in. To delete your own preset, use ${parent.name}/${action.name}.`,
+			);
 		const owner = action.name.split("/")[0] ?? "";
 		if (action.name.includes("/") && owner !== parent.name)
 			throw new AgentError(
