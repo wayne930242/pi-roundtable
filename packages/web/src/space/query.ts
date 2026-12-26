@@ -11,6 +11,7 @@ import {
 } from "./answers.ts";
 import { SERIES_FIELD } from "./catalog.ts";
 import { whenOf } from "./clock.ts";
+import { dailyAnswer } from "./daily.ts";
 import { LIMITS } from "./limits.ts";
 import { sourceOf } from "./rules/queries.ts";
 import type {
@@ -100,7 +101,8 @@ function matching(sql: Sql, at: Reading, query: Query): Part {
 	const today = sql`(${at.now.toISOString()}::text::timestamptz AT TIME ZONE ${at.zone}::text)::date`;
 	return sql`FROM (${rowsFrom(sql, at, query.from)}) AS found WHERE (${every(sql, all)})
 		${any ? sql`AND (${some(sql, any)})` : sql``}
-		${days ? sql`AND day <= ${today} AND day > ${today} - ${days}::int` : sql``}
+		${days ? sql`AND day <= ${today}` : sql``}
+		${days && !query.daily ? sql`AND day > ${today} - ${days}::int` : sql``}
 		${
 			onDays
 				? sql`AND day IN (SELECT day FROM (${rowsFrom(sql, at, onDays.from)}) AS other WHERE ${every(sql, onDays.all)})`
@@ -118,6 +120,23 @@ interface Found {
 	by_name: string | null;
 }
 
+function aggregate(
+	sql: Sql,
+	of: string,
+	measure: NonNullable<Query["daily"]>,
+): Part {
+	const number = sql`CASE WHEN jsonb_typeof(vals -> ${of}::text) = 'number'
+		THEN (vals ->> ${of}::text)::numeric END`;
+	return {
+		count: sql`count(*)`,
+		sum: sql`coalesce(sum(${number}), 0)`,
+		avg: sql`avg(${number})`,
+		min: sql`min(${number})`,
+		max: sql`max(${number})`,
+		last: sql`(array_agg(${number} ORDER BY stamp DESC, made_at DESC, id DESC))[1]`,
+	}[measure];
+}
+
 export async function answerQuery(
 	sql: Sql,
 	at: Reading,
@@ -128,6 +147,23 @@ export async function answerQuery(
 	const head = answerHead(def, query, at.sources);
 	const field = kind && numberField(query, kind);
 	const whole = matching(sql, at, query);
+	const of = kind ? (field?.id ?? "") : SERIES_FIELD;
+	if (query.daily) {
+		// The newest N occupied days include every match inside N calendar days.
+		// If any are empty, the extra history tells us whether to fill them with zero.
+		const days = Math.min(query.days ?? 0, query.limit ?? LIMITS.rows);
+		const worked = aggregate(sql, of, query.daily);
+		const found: { day: string; value: number | null }[] = await sql`
+			SELECT day::text AS day, (${worked})::float8 AS value ${whole}
+			GROUP BY day ORDER BY day DESC LIMIT ${days}`;
+		return dailyAnswer(
+			head,
+			query,
+			field,
+			at,
+			new Map(found.map(({ day, value }) => [day, value])),
+		);
+	}
 	if (query.pick === "rows" || query.pick === "last") {
 		const limit = query.pick === "last" ? 1 : (query.limit ?? LIMITS.rows);
 		const found: Found[] =
@@ -143,16 +179,7 @@ export async function answerQuery(
 			text: last?.text ?? NOTHING,
 		});
 	}
-	const of = kind ? field?.id : SERIES_FIELD;
-	const number = sql`CASE WHEN jsonb_typeof(vals -> ${of ?? ""}::text) = 'number'
-		THEN (vals ->> ${of ?? ""}::text)::numeric END`;
-	const worked = {
-		count: sql`count(*)`,
-		sum: sql`coalesce(sum(${number}), 0)`,
-		avg: sql`avg(${number})`,
-		min: sql`min(${number})`,
-		max: sql`max(${number})`,
-	}[query.pick];
+	const worked = aggregate(sql, of, query.pick);
 	const [row]: { value: number | null; day: string | null; stamp: Date }[] =
 		await sql`SELECT (${worked})::float8 AS value, max(day)::text AS day, max(stamp) AS stamp ${whole}`;
 	const newest = row?.day ? (kind ? row.stamp.toISOString() : row.day) : null;

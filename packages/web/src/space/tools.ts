@@ -161,7 +161,7 @@ export function spaceCalls(desk: SpaceDesk) {
 							),
 						);
 						return query.pick === "rows"
-							? rowsText(answer.name, answer, ROWS)
+							? rowsText(answer.name, answer, ROWS, query.daily)
 							: answerText(answer);
 					}),
 				UNREAD,

@@ -222,13 +222,15 @@ Cond: { f: field, op: "eq" | "ne" | "gt" | "gte" | "lt" | "lte", v }. All but eq
 
 Query: at most ${queries}, by id.
 { name? (what its answer is called), from: kind id or "source:<source>.<series>", all?: Cond[], any?: Cond[] (at most ${conds} each), onDays?: { from, all: Cond[] } (only days on which the other one holds), days? (1 to ${days}, counted back from today), pick: "rows" | "last" | "count" | "sum" | "avg" | "min" | "max", of? (the number field; required for sum, avg, min, max), order?: "new" | "old", limit? (at most ${rows}; order and limit only for rows) }
-A source's series has one number a day, in the field \`value\`.
+For "each day", "a day", "daily" or "per day" with several entries a day, use one row per day, not per entry. For water today and seven daily bars use the same query for Numbers and Chart: {"from":"drink","pick":"rows","daily":"sum","of":"ml","days":7}.
+Optional daily: sum|avg|count|last|min|max, only on rows of a kind with days. Give one number field in of, except count counts matching records (omit of). Filters apply before grouping by local day; limit counts days. Missing days are null, except sum and count are zero from the first matching record onward. Use bars or line, not pair or List. Each day is read-only with value, text and when, not record fields.
+A source's series already has one number a day, in the field \`value\`; omit daily.
 There is no arithmetic: only what a query can pick.
 
 Page: at most ${LIMITS.pages}. { id, name, main: ids, side: ids (beside \`main\` on a wide screen, below it on a phone), els: { <id>: Element } }. At most ${LIMITS.elements} elements a page, ${LIMITS.depth} deep. Every element stands in exactly one \`main\`, \`side\` or \`children\`.
 Element: { type, props, children?: ids, visible?, repeat?, on?: { press } }
 - A prop that may be bound takes { "$state": path } or { "$template": "words \${path} words" } in place of its value.
-- Paths: /data/<query>/value (a bare number), /data/<query>/text (written out), /data/<query>/when, /ui/<name>, and inside a repeat over that query /data/<query>/row/<field>, /row/text, /row/value, /row/when. Rows queries have no value or text of their own.
+- Paths: /data/<query>/value (a bare number), /data/<query>/text (written out), /data/<query>/when, /ui/<name>, and inside a repeat over that query /data/<query>/row/<field>, /row/text, /row/value, /row/when. Rows queries have no value or text of their own except daily, which gives today's number.
 - In words, including every \`$template\`, quote /data/<query>/text, never /value. Keep /value for numbers such as Progress and visible conditions.
 - visible: { "$state": path, and one of eq, ne, gt, gte, lt, lte }. "/me/owner" is true for the owner alone.
 - repeat: { query, where? } draws the children once for each row; its query needs a \`limit\` of at most ${LIMITS.repeat}. Repeats do not nest.

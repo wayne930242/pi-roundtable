@@ -149,7 +149,8 @@ export function answerHead(
 	const series = ref && sources[ref.source]?.series[ref.series];
 	const kind = def.kinds.find((kind) => kind.id === query.from);
 	const field = kind && numberField(query, kind);
-	const look = query.pick === "count" ? undefined : (series ?? field);
+	const look =
+		(query.daily ?? query.pick) === "count" ? undefined : (series ?? field);
 	return {
 		name:
 			query.name ??

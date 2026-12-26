@@ -53,7 +53,7 @@ const RULES: Rules = {
 			return r.add(
 				"wrong_query",
 				step(path, "query"),
-				"a list ticks records; a source has none",
+				"a list ticks individual records, not read-only days",
 			);
 		const needed = [...target.fields.values()].filter(
 			(field) =>

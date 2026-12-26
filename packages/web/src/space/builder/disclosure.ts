@@ -11,11 +11,16 @@ import type { World } from "./world.ts";
 type Sources = Readonly<Record<Id, SourceInfo>>;
 const filters = (q: Query) => [q.all ?? [], q.any ?? [], q.onDays];
 const limit = (q: Query) => q.limit ?? LIMITS.rows;
+const dayCount = (q: Query) => Math.min(q.days ?? LIMITS.days, limit(q));
 
 /** Filtering before a limit can bring older rows into view. A different filter,
  * even a stricter one, is not enough to prove that no more will be sent. */
 function covers(a: Query, b: Query) {
 	if (a.from !== b.from || !same(filters(a), filters(b))) return false;
+	// An ordinary row cap can hide a contributor to a daily value. Even zero
+	// versus missing can reveal a match before the displayed window.
+	if (a.daily || b.daily)
+		return a.daily === b.daily && a.of === b.of && dayCount(a) >= dayCount(b);
 	// A different time span computes another answer, even when shorter. For
 	// last, the newest of the same rows suffices, subject to the field check.
 	if (b.pick !== "rows")
@@ -81,6 +86,20 @@ function fieldsOf(
 }
 
 function measure(q: Query, say: Say): string {
+	switch (q.daily) {
+		case "sum":
+			return say("daily sum");
+		case "avg":
+			return say("daily average");
+		case "count":
+			return say("daily count");
+		case "last":
+			return say("last value each day");
+		case "min":
+			return say("daily minimum");
+		case "max":
+			return say("daily maximum");
+	}
 	switch (q.pick) {
 		case "count":
 			return say("count");
@@ -103,6 +122,7 @@ function measure(q: Query, say: Say): string {
 function sameReading(a: Query, b: Query): boolean {
 	return (
 		a.pick === b.pick &&
+		a.daily === b.daily &&
 		a.days === b.days &&
 		limit(a) === limit(b) &&
 		same(filters(a), filters(b))
@@ -111,6 +131,8 @@ function sameReading(a: Query, b: Query): boolean {
 
 /** This describes the range, never decides whether to disclose it. */
 function span(q: Query, prior: Sent[], now: Sent[], say: Say): string {
+	if (q.daily)
+		return fill(say("up to {count} days back"), { count: dayCount(q) });
 	// An undated count must not hide a date restriction lifted from the rows.
 	const rows = prior.filter(({ query }) => query.pick === "rows");
 	const comparable = q.pick === "rows" && rows.length ? rows : prior;
@@ -177,6 +199,8 @@ export function readings(
 			// OnPage names changes of period, order and row count separately.
 			return (
 				a.pick === q.pick &&
+				a.daily === q.daily &&
+				(!q.daily || a.of === q.of) &&
 				(mode === "removed" || same(filters(a), filters(q)))
 			);
 		});
@@ -186,6 +210,9 @@ export function readings(
 				!covering.some(
 					(a) =>
 						a.facts.has(key) ||
+						(key.startsWith("daily:today:") &&
+							(a.facts.has("daily:rows:number") ||
+								a.facts.has(key.replace(":today:", ":rows:")))) ||
 						(key === "newest" && a.facts.has("when")) ||
 						(key.endsWith(":rounded") &&
 							a.facts.has(key.replace(/:rounded$/, ":number"))) ||
@@ -232,6 +259,7 @@ export function readings(
 				q.from,
 				name(q.from),
 				q.pick,
+				...(q.daily ? [q.daily, q.of] : []),
 				filters(q),
 				conditions,
 				rows ? !!q.days : q.days,

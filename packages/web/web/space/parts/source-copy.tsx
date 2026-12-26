@@ -38,6 +38,16 @@ export function CopyLine({
 	const name = copy?.name ?? source;
 	const asked = busy || copy?.busy === true;
 	const failed = !asked && copy?.failed === true;
+	const status = asked
+		? t("Asking {name} for numbers", { name })
+		: aged(name, copy);
+	const older = [
+		partial(space, source, "filling") && t(" · older days are still coming"),
+		partial(space, source, "incomplete") &&
+			t(" · some older days are unavailable"),
+	]
+		.filter(Boolean)
+		.join("");
 	return (
 		<div
 			className="space-copy"
@@ -45,13 +55,8 @@ export function CopyLine({
 			role={failed ? "alert" : "status"}
 		>
 			<span>
-				{asked ? t("Asking {name} for numbers", { name }) : aged(name, copy)}
-				{partial(space, source, "filling")
-					? t(" · older days are still coming")
-					: null}
-				{partial(space, source, "incomplete")
-					? t(" · some older days are unavailable")
-					: null}
+				{older && failed ? status.replace(/[.\u3002]$/u, "") : status}
+				{older}
 			</span>
 			{asked ? <Dots /> : children}
 		</div>

@@ -1,4 +1,5 @@
 import { type CSSProperties, type PointerEvent, useState } from "react";
+import { sourceOf } from "../../../src/space/rules/queries.ts";
 import type { Kind, QueryAnswer } from "../../../src/space/types.ts";
 import { Segmented } from "../../components/segmented.tsx";
 import { useConfig } from "../../lib/config.ts";
@@ -15,6 +16,7 @@ import {
 	whenTold,
 } from "./chart-scale.ts";
 import type { PartView } from "./registry.tsx";
+import { partial } from "./source-copy.tsx";
 
 const daysIn = (zone: string): Days => ({
 	zone,
@@ -36,7 +38,8 @@ export function ChartPart(props: PartView<"Chart">) {
 	const { missing, note } = unread(space, [query]);
 	const own = space.view?.def.queries[query];
 	const kind = space.view?.def.kinds.find((one) => one.id === own?.from);
-	const scale = answer && scaleOf({ form, goal, limit }, answer, kind);
+	const scale =
+		answer && scaleOf({ form, goal, limit }, answer, kind, !!own?.daily);
 	const told = daysIn(useConfig().timeZone);
 	// The row he looks at, and not its place: another range has the same day elsewhere, or not at all.
 	const [looked, look] = useState<string>();
@@ -79,12 +82,24 @@ export function ChartPart(props: PartView<"Chart">) {
 				/>
 			) : missing ? null : (
 				<p className="space-plot-none">
-					{t("Nothing recorded yet. The chart starts with the first one.")}
+					{emptyChart(space, sourceOf(own?.from ?? "")?.source)}
 				</p>
 			)}
 			{note}
 		</>
 	);
+}
+
+function emptyChart(space: ReturnType<typeof useSpace>, source?: string) {
+	if (!source)
+		return t("Nothing recorded yet. The chart starts with the first one.");
+	const copy = space.sources[source];
+	const name = copy?.name ?? source;
+	if (copy?.busy) return t("Asking {name} for numbers", { name });
+	if (copy?.failed) return t("{name} could not be reached.", { name });
+	if (partial(space, source, "filling"))
+		return t("Asking {name} for numbers", { name });
+	return t("Nothing from {name} yet", { name });
 }
 
 /** From so many points on, the ring around a marked one would cover its neighbours on a phone. */
@@ -98,7 +113,9 @@ function told(
 	days: Days,
 ) {
 	const point = points[at];
-	const value = point ? `${point.row.text}${unit ? ` ${unit}` : ""}` : "";
+	const value = point
+		? `${point.row.text}${unit && point.values.length ? ` ${unit}` : ""}`
+		: "";
 	return { when: point ? whenTold(point.row, days) : "", value, point };
 }
 function Read({
@@ -266,26 +283,27 @@ const Bars = ({
 			} as CSSProperties
 		}
 	>
-		{points.map(({ row, values: [value = 0], reached }, index) => (
+		{points.map(({ row, values: [value], reached }, index) => (
 			<i
 				key={row.id}
 				data-short={reached === false || undefined}
 				data-at={at === undefined ? undefined : at === index ? "on" : "off"}
-				style={{ height: percent(Math.max(0, y(value))) }}
+				style={{
+					height: value === undefined ? 0 : percent(Math.max(0, y(value))),
+				}}
 			/>
 		))}
 	</div>
 );
 
 function Lines({ scale: { points, y } }: { scale: Scale }) {
-	const lines = points[0]?.values.map((_, line) =>
-		points
-			.map(
-				({ x, values }) =>
-					`${(x * 100).toFixed(2)},${((1 - y(values[line] ?? 0)) * 100).toFixed(2)}`,
-			)
-			.join(" "),
-	);
+	// Never join across a day with no reading, or draw it as zero.
+	const runs: (typeof points)[] = [];
+	for (const [index, point] of points.entries()) {
+		if (!point.values.length) continue;
+		if (!points[index - 1]?.values.length) runs.push([]);
+		runs.at(-1)?.push(point);
+	}
 	return (
 		<>
 			<svg
@@ -294,9 +312,20 @@ function Lines({ scale: { points, y } }: { scale: Scale }) {
 				aria-hidden="true"
 				focusable="false"
 			>
-				{lines?.map((line, index) => (
-					// biome-ignore lint/suspicious/noArrayIndexKey: the first and the second number
-					<polyline key={index} points={line} />
+				{runs.map((run) => (
+					<g key={run[0]?.row.id}>
+						{run[0]?.values.map((_, line) => (
+							<polyline
+								key={line === 0 ? "first" : "second"}
+								points={run
+									.map(
+										({ x, values }) =>
+											`${(x * 100).toFixed(2)},${((1 - y(values[line] ?? 0)) * 100).toFixed(2)}`,
+									)
+									.join(" ")}
+							/>
+						))}
+					</g>
 				))}
 			</svg>
 			{points.flatMap(({ row, x, values, over }) =>
