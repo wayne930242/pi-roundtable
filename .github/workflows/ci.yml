@@ -1,18 +1,18 @@
 ---
-name: Trace press
+name: Verify part presses
 "on":
   push:
     branches: [tmp/lost-press]
 permissions:
   contents: read
 jobs:
-  trace:
+  check:
     strategy:
       fail-fast: false
       matrix:
-        run: [1, 2, 3, 4, 5, 6, 7, 8]
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -23,8 +23,14 @@ jobs:
       - uses: ./.github/actions/install
         with:
           cache: true
-      - name: Follow Water through the sealed browser
+      - name: Sealed page checks
         working-directory: packages/web
         env:
           SPACE_FRAME_TEST: "1"
-        run: bun test src/space/check/check.docker.test.ts -t 'can hardly be used'
+          RUN_NUMBER: ${{ matrix.run }}
+        run: |
+          if (( RUN_NUMBER <= 5 )); then
+            bun test ./src/space/check/ ./web/space/check/
+          else
+            bun test src/space/check/check.docker.test.ts
+          fi

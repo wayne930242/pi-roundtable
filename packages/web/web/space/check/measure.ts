@@ -216,9 +216,6 @@ function place(node: Node): ReturnType<Measures["place"]> {
 	if (!element) return undefined;
 	element.scrollIntoView({ block: "nearest", inline: "nearest" });
 	const { x, y, width, height } = element.getBoundingClientRect();
-	console.log(
-		`TRACE ${JSON.stringify([Date.now(), "place", element.id, x, y, width, height, scrollX, scrollY])}`,
-	);
 	return [x + width / 2, y + height / 2];
 }
 /** What a press at this place would meet in its stead. */
@@ -250,22 +247,3 @@ const measures: Measures = {
 	over,
 };
 Object.assign(globalThis, { measures });
-for (const type of [
-	"pointermove",
-	"pointerdown",
-	"pointerup",
-	"click",
-	"focusin",
-	"scroll",
-])
-	window.addEventListener(
-		type,
-		(event) => {
-			const el = event.target as HTMLElement;
-			const mouse = event as MouseEvent;
-			console.log(
-				`TRACE ${JSON.stringify([Date.now(), "inner", type, el?.id, el?.tagName, mouse.clientX, mouse.clientY, performance.now() - event.timeStamp, document.querySelector("#small")?.getBoundingClientRect().y, scrollX, scrollY])}`,
-			);
-		},
-		true,
-	);

@@ -23,9 +23,6 @@ function holdFor(root: Element) {
 	const heights = rollingHold();
 	const early = new Set<number>();
 	const stop = (event: Event) => {
-		console.log(
-			`TRACE ${JSON.stringify([Date.now(), "stopped", event.type, until - performance.now()])}`,
-		);
 		event.preventDefault();
 		event.stopPropagation();
 		remind(t("This page has just changed. Press again."));
@@ -80,14 +77,10 @@ function holdFor(root: Element) {
 			}
 			heights.add(now);
 		}
-		console.log(`TRACE ${JSON.stringify([Date.now(), "hold", cause])}`);
 		until = now + AIM_MS;
 		root.setAttribute("data-aim", "");
 		clearTimeout(timer);
-		timer = setTimeout(() => {
-			console.log(`TRACE ${JSON.stringify([Date.now(), "released"])}`);
-			root.removeAttribute("data-aim");
-		}, AIM_MS);
+		timer = setTimeout(() => root.removeAttribute("data-aim"), AIM_MS);
 		return true;
 	};
 	holds.set(root, move);

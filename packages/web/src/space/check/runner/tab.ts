@@ -35,7 +35,6 @@ interface Context {
 	frame: string;
 }
 /** The browser, and whose words are whose in it. */
-export const trace: unknown[] = [];
 export class Chromium {
 	#browser: Browser | undefined;
 	readonly #attached = new Set<string>();
@@ -62,11 +61,6 @@ export class Chromium {
 		params: Record<string, unknown>,
 		session: string | undefined,
 	): void {
-		if (method === "Runtime.consoleAPICalled") {
-			const text = (params.args as { value?: string }[])[0]?.value;
-			if (typeof text === "string" && text.startsWith("TRACE "))
-				trace.push(JSON.parse(text.slice(6)));
-		}
 		if (method === "Target.attachedToTarget") {
 			const id = params.sessionId as string;
 			if (this.#attached.has(id)) return;
@@ -195,15 +189,13 @@ export class Tab {
 	}
 
 	async click([x, y]: Point): Promise<void> {
-		for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) {
-			trace.push([Date.now(), this.view.width, type, x, y]);
+		for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])
 			await this.send("Input.dispatchMouseEvent", {
 				type,
 				x,
 				y,
 				...(type !== "mouseMoved" && { button: "left", clickCount: 1 }),
 			});
-		}
 	}
 	async key(key: StepKey): Promise<void> {
 		const { code, text } = KEYS[key];

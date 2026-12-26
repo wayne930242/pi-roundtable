@@ -40,63 +40,6 @@ export function watchPage(
 	server: CheckServer,
 	{ def }: CheckSpace,
 ): CheckPage {
-	const trace = (...args: unknown[]) =>
-		console.log(`TRACE ${JSON.stringify([Date.now(), innerWidth, ...args])}`);
-	for (const type of [
-		"pointermove",
-		"pointerdown",
-		"pointerup",
-		"click",
-		"focusin",
-		"scroll",
-	])
-		window.addEventListener(
-			type,
-			(event) => {
-				const el = event.target as HTMLElement;
-				const mouse = event as MouseEvent;
-				const frame = document.querySelector(".space-custom iframe");
-				if (!frame) return;
-				trace(
-					"outer",
-					type,
-					el?.tagName,
-					el?.className,
-					mouse.clientX,
-					mouse.clientY,
-					frame.getBoundingClientRect().y,
-					getComputedStyle(frame).pointerEvents,
-					performance.now() - event.timeStamp,
-				);
-			},
-			true,
-		);
-	window.MessageChannel = class extends MessageChannel {
-		constructor() {
-			super();
-			this.port1.addEventListener("message", (event) => {
-				if (typeof event.data !== "string" || !event.data.startsWith("{"))
-					return;
-				const { t, did, px } = JSON.parse(event.data);
-				trace(
-					"port",
-					t,
-					did,
-					px,
-					navigator.userActivation.isActive,
-					document.activeElement?.tagName,
-				);
-			});
-			const post = this.port1.postMessage.bind(this.port1);
-			this.port1.postMessage = (text: unknown) => {
-				if (typeof text === "string" && text.startsWith("{")) {
-					const { t, ok, say } = JSON.parse(text);
-					if (t === "done") trace("answered", ok, say);
-				}
-				post(text);
-			};
-		}
-	};
 	const faults: PageFault[] = [];
 	const ready = new Set<Id>();
 	let movedAt = performance.now();
@@ -114,13 +57,10 @@ export function watchPage(
 		const part = elOf(options.frame as unknown as Element);
 		return hostPart({
 			...options,
-			async write(request) {
-				trace("write", request.do);
-				const answer = await options.write(request);
-				trace("server", answer.ok, server.acts.length, server.refused.length);
-				return answer;
-			},
 			onReady() {
+				// Opening the frame can take the entire aiming interval. Its code
+				// only starts now, before its first height or error reaches the page.
+				movedAt = performance.now();
 				ready.add(part);
 				options.onReady?.();
 			},
@@ -206,15 +146,6 @@ export function watchPage(
 			if (!frame) return undefined;
 			scroll(frame.getBoundingClientRect().top + y, 0);
 			const { left, top } = frame.getBoundingClientRect();
-			trace(
-				"bring",
-				left,
-				top,
-				y,
-				scroller()?.scrollTop,
-				getComputedStyle(frame).pointerEvents,
-				document.elementFromPoint(left + 12, top + y)?.tagName,
-			);
 			return [left, top];
 		},
 		heading(el) {
@@ -240,11 +171,6 @@ export function watchPage(
 				scrollTop = top;
 				movedAt = performance.now();
 			}
-			trace(
-				"still",
-				performance.now() - movedAt,
-				!!document.querySelector("[data-aim]"),
-			);
 			return document.querySelector("[data-aim]")
 				? 0
 				: performance.now() - movedAt;

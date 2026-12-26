@@ -63,8 +63,6 @@ export class WatchedChecker implements SpaceChecker {
 		const { answer, arrived, control } = JSON.parse(
 			new TextDecoder().decode(bytes),
 		);
-		for (const item of JSON.parse(answer).trace)
-			console.log("LOST", JSON.stringify(item));
 		this.arrived.push(...arrived);
 		this.control.push(...control);
 		return new TextEncoder().encode(answer);
