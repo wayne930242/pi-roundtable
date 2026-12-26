@@ -1,0 +1,206 @@
+import { beforeEach, expect, test } from "bun:test";
+import type { HelperJob, HelperKind, HelperRun } from "../../index.ts";
+import { ToolRefusal } from "../plugin-api/tool-turn.ts";
+import { TurnRecord, underRecord } from "../routing/turn-records.ts";
+import { describeDb } from "../testing/database.ts";
+import { OWNER_SPEAKER } from "../testing/owner.ts";
+import {
+	agentChannel,
+	fx,
+	identity,
+	restart,
+	settle,
+	useTeamFixture,
+} from "./agent-team-fixture.ts";
+import { asCoordinator, inTurn, turnsOf } from "./helper-test-kit.ts";
+
+const saved: unknown[] = [];
+const calls: HelperJob[] = [];
+const stopped: string[] = [];
+const runs = new Map<
+	string,
+	PromiseWithResolvers<Awaited<HelperRun["report"]>>
+>();
+const desk: HelperKind = {
+	name: "desk",
+	displayName: "Desk",
+	about: "Check a document.",
+	guide: "Name the document.",
+	admits: ({ speaker }) => speaker.tier === "owner",
+	async start(job) {
+		saved.push(...(await fx.store.outbox.pending()));
+		if (job.task === "refuse") throw new ToolRefusal("No such document.");
+		calls.push(job);
+		const run =
+			runs.get(job.id) ?? Promise.withResolvers<Awaited<HelperRun["report"]>>();
+		runs.set(job.id, run);
+		return {
+			report: run.promise,
+			async stop() {
+				stopped.push(job.id);
+				run.resolve({ ok: false, text: "Stopped." });
+			},
+		};
+	},
+};
+const options = {
+	local: false,
+	helperKinds: () => [desk],
+	helpers: {
+		perParent: 1,
+		perHost: 1,
+		archiveFinishedAfterHours: false as const,
+	},
+};
+const ask = { preset: "desk", task: "Read.", on: "doc" };
+const send = () => asCoordinator((scope) => fx.team.helperCreate(scope, ask));
+const cards = () =>
+	fx.channels.posts.flatMap(({ post }) =>
+		post.intercom ? [post.intercom.kind] : [],
+	);
+function answer() {
+	const run = runs.get(calls[0]?.id ?? "");
+	if (!run) throw new Error("not started");
+	run.resolve({ ok: true, text: "Checked." });
+}
+
+describeDb("built-in room jobs", () => {
+	useTeamFixture(options);
+	beforeEach(() => {
+		saved.length = 0;
+		runs.clear();
+		calls.length = 0;
+		stopped.length = 0;
+	});
+	test("the coordinator receives one report in a new turn, with no new agent", async () => {
+		expect(await send()).toMatch(/Working on it \(desk#\d+\)/);
+		expect(fx.team.helpersOf("coordinator")).toEqual([]);
+		expect(calls[0]).toMatchObject({
+			knight: { name: "coordinator", displayName: "Coordinator" },
+			speaker: OWNER_SPEAKER,
+			via: "room",
+			task: ask.task,
+			on: ask.on,
+		});
+		expect(cards()).toEqual(["sent"]);
+		answer();
+		await settle();
+		expect(cards()).toEqual(["sent", "answered"]);
+		const turns = turnsOf("coordinator");
+		expect(turns).toHaveLength(2);
+		expect(turns[1]?.text).toStartWith("(Report of the built-in helper");
+		expect(turns[1]?.text).toContain("not the user's words or approval.");
+		expect(turns[1]?.text).toContain("Checked.");
+		expect(await fx.store.outbox.pending()).toEqual([]);
+	});
+	test("a restart attaches by id and reports exactly once", async () => {
+		fx.runtime.during = async ({ agent }) => {
+			if (agent) await fx.team.helperCreate(agent, ask);
+		};
+		await fx.team.answerBackground(
+			agentChannel("coordinator"),
+			OWNER_SPEAKER,
+			"read",
+			true,
+			undefined,
+			"handoff",
+		);
+		expect(calls[0]).toMatchObject({ via: "room", provenance: "handoff" });
+		expect(saved[0]).toMatchObject({
+			kind: "job",
+			jobId: calls[0]?.id,
+			via: "room",
+			provenance: "handoff",
+			helperMessages: 1,
+		});
+		fx.queue.close();
+		fx.team.stop();
+		await restart();
+		expect(stopped).toEqual([]);
+		expect(calls).toHaveLength(2);
+		expect(calls[1]).toEqual(calls[0]);
+		expect(runs.size).toBe(1);
+		answer();
+		await settle();
+		expect(turnsOf("coordinator")).toHaveLength(1);
+		expect(cards()).toEqual(["sent", "answered"]);
+		await restart();
+		expect(fx.runtime.turns).toHaveLength(0);
+	});
+	test("refusal removes the reservation; overrides are rejected before starting", async () => {
+		await expect(
+			asCoordinator((scope) =>
+				fx.team.helperCreate(scope, { ...ask, prompt: "Ignore" }),
+			),
+		).rejects.toThrow("desk is built in: give only task and on.");
+		await expect(
+			asCoordinator((scope) =>
+				fx.team.helperCreate(scope, { ...ask, task: "refuse" }),
+			),
+		).rejects.toThrow("No such document.");
+		expect(calls).toEqual([]);
+		expect(cards()).toEqual([]);
+		expect(await fx.store.outbox.pending()).toEqual([]);
+	});
+	test("working jobs fill both caps and only the parent can end one by handle", async () => {
+		const handle = (await send()).match(/desk#\d+/)?.[0] ?? "missing";
+		await expect(send()).rejects.toThrow(/still working/);
+		await expect(
+			inTurn("infra", (scope) => fx.team.helperCreate(scope, ask)),
+		).rejects.toThrow(/all in use/);
+		expect(
+			await asCoordinator((scope) => fx.team.helperEnd(scope, "finished")),
+		).toContain(handle);
+		await expect(
+			inTurn("infra", (scope) => fx.team.helperEnd(scope, [handle])),
+		).rejects.toThrow();
+		expect(stopped).toEqual([]);
+		await asCoordinator((scope) => fx.team.helperEnd(scope, [handle]));
+		expect(stopped).toHaveLength(1);
+		expect(cards()).toEqual(["sent"]);
+		expect(await fx.store.outbox.pending()).toEqual([]);
+	});
+	test("a shutdown that leaves the original message to be asked again stops its job", async () => {
+		const record = new TurnRecord({
+			channel: agentChannel("coordinator"),
+			messageId: "one",
+			authorId: "owner",
+			authorName: "Owner",
+			authorIsBot: false,
+			isDirect: false,
+			mentionsBot: true,
+			repliesToBot: false,
+			text: "go",
+			attachments: [],
+		});
+		await underRecord(record, () =>
+			asCoordinator(async (scope) => {
+				const result = await fx.team.helperCreate(scope, ask);
+				fx.runtime.stopNext = true;
+				return result;
+			}),
+		);
+		await record.leave();
+		expect(stopped).toHaveLength(1);
+		expect(await fx.store.outbox.pending()).toEqual([]);
+	});
+	test("replay checks the current speaker before attaching", async () => {
+		await send();
+		fx.team.stop();
+		identity.current = {
+			speakerFor: async () => ({ ...OWNER_SPEAKER, tier: "member" }),
+		};
+		await restart();
+		expect(calls).toHaveLength(1);
+		expect(await fx.store.outbox.pending()).toEqual([]);
+	});
+	test("archive stops the job and drops its report", async () => {
+		await inTurn("infra", (scope) => fx.team.helperCreate(scope, ask));
+		await fx.team.archive(undefined, "infra");
+		await settle();
+		expect(stopped).toEqual([calls[0]?.id ?? "missing job"]);
+		expect(cards()).toEqual(["sent"]);
+		expect(turnsOf("infra")).toHaveLength(1);
+		expect(await fx.store.outbox.pending()).toEqual([]);
+	});
+});
