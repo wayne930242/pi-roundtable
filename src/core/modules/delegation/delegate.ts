@@ -12,6 +12,7 @@ export interface OwnerDelegation {
 	delegator: Pick<DefaultDelegator, "start">;
 	/** Whether the running turn passes its handoff on to the report. */
 	handoff?: () => boolean;
+	helperHandoff?: () => true | undefined;
 	/** The chat channel a conversation's reports go to, as for schedules, asked with the asker's principal. */
 	channelFor: (channel: ChannelKey, principalId: string) => Promise<ChannelKey>;
 }
@@ -43,6 +44,7 @@ export function delegateExtension(
 							"the host's own turns, such as a report's, delegate no tasks; ask the owner to",
 						);
 					// The session may have moved to another turn by the time the channel resolves.
+					const helperHandoff = delegation.helperHandoff?.();
 					const provenance = delegation.handoff?.()
 						? RESEARCH_HANDOFF
 						: undefined;
@@ -54,6 +56,7 @@ export function delegateExtension(
 					const job = delegation.delegator.start(
 						{
 							channel: target,
+							...(helperHandoff && { helperHandoff }),
 							origin,
 							target: PERSONAL_TARGET.name,
 							author: {

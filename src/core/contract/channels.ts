@@ -234,6 +234,8 @@ export interface BackgroundTurn {
 	text: string;
 	/** A handed-off request or its delegated report. Forward to the runtime: the room's yolo mode does not apply. */
 	provenance?: "handoff";
+	/** A room handoff in the ancestry restricts helper kinds, not approvals. */
+	helperHandoff?: true;
 	/**
 	 * What started it, by its name; the claim passes it on to the turn it runs, whose tools read it
 	 * as `ToolTurn.handle.cause`. A label only: it changes nothing of whom the turn runs as.

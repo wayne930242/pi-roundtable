@@ -28,6 +28,7 @@ export interface PollStarter {
 }
 
 export interface NewPoll {
+	helperHandoff?: true;
 	channel: ChannelKey;
 	starter: PollStarter;
 	question: string;
@@ -102,6 +103,7 @@ interface Row {
 	id: string | number;
 	channel_key: ChannelKey;
 	surface_poll_id: string | null;
+	helper_handoff: boolean;
 	starter_principal_id: string;
 	starter_id: string;
 	starter_name: string;
@@ -124,6 +126,7 @@ function toPoll(row: Row): Poll {
 	return {
 		id: Number(row.id),
 		channel: row.channel_key,
+		...(row.helper_handoff && { helperHandoff: true }),
 		starter: {
 			principalId: row.starter_principal_id,
 			id: row.starter_id,
@@ -201,6 +204,12 @@ export class PgPollStore implements PollStore {
 					await sql`ALTER TABLE roundtable_polls ADD COLUMN IF NOT EXISTS reporting_at timestamptz`;
 				},
 			},
+			{
+				name: "roundtable-polls-helper-handoff",
+				up: async (sql) => {
+					await sql`ALTER TABLE roundtable_polls ADD COLUMN IF NOT EXISTS helper_handoff boolean NOT NULL DEFAULT false`;
+				},
+			},
 		];
 	}
 
@@ -226,10 +235,10 @@ export class PgPollStore implements PollStore {
 			const { starter } = poll;
 			const rows: Row[] = await tx`
 				INSERT INTO roundtable_polls (channel_key, starter_principal_id, starter_id, starter_name,
-					starter_tier, question, answers, multi, closes_at, created_at)
+					starter_tier, question, answers, multi, closes_at, created_at, helper_handoff)
 				VALUES (${poll.channel}, ${starter.principalId}, ${starter.id}, ${starter.name},
 					${starter.tier}, ${poll.question}, ${JSON.stringify(poll.answers)}, ${poll.multi},
-					${poll.closesAt}, ${poll.createdAt})
+					${poll.closesAt}, ${poll.createdAt}, ${!!poll.helperHandoff})
 				RETURNING *`;
 			const [row] = rows;
 			if (!row) throw new Error("the poll insert returned no row");

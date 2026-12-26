@@ -296,7 +296,7 @@ export function modulesPlugin(options: ModulesOptions): RoundtablePlugin {
 				offered(session, () => {
 					const options = scope(session);
 					return schedulesExtension(
-						options,
+						{ ...options, helperHandoff: session.helperHandoff },
 						session.homeChannel,
 						session.agent ? agentChannelOf : undefined,
 						session.speaker,
@@ -386,6 +386,7 @@ export function modulesPlugin(options: ModulesOptions): RoundtablePlugin {
 								{
 									delegator,
 									channelFor: delegateChannelFor,
+									helperHandoff: session.helperHandoff,
 									handoff: () =>
 										options.delegationHandoff === true &&
 										!session.agent &&

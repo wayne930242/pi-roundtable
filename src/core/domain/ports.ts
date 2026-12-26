@@ -66,6 +66,8 @@ export interface TurnRequest {
 	kind?: string;
 	/** A request handed to an agent, not speech or confirmation here. Never uses the room's yolo mode. */
 	provenance?: "handoff";
+	/** The work descends from a room handoff. Only helper admission inherits it. */
+	helperHandoff?: true;
 	/**
 	 * The turn as a whole, made by the pipeline that runs it, which also tells its end; a tool reads
 	 * it as `ToolTurn.handle`.

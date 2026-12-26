@@ -335,6 +335,7 @@ export class SessionFactory {
 			},
 			speaker: () => current()?.speaker,
 			provenance: () => current()?.provenance,
+			helperHandoff: () => current()?.helperHandoff,
 			handle: () => current()?.handle,
 			byMessage: () => Boolean(source()),
 			messageSource: () => {

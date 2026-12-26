@@ -44,6 +44,8 @@ export interface ToolTurn {
 	speaker: Speaker | undefined;
 	/** Work started by a handoff cannot use the room's yolo mode, even for an owner. */
 	provenance?: "handoff";
+	/** Work descended from a room handoff, for helper admission only. */
+	helperHandoff?: true;
 	/**
 	 * The turn as a whole, the same object for each of its calls: what started it when no person's
 	 * message did, and its end, with the message it ended with. Undefined for a turn that a plugin

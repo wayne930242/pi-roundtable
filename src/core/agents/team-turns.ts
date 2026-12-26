@@ -363,6 +363,9 @@ export class TeamTurns {
 							agent: scope,
 							speaker: chain.speaker,
 							...(chain.provenance ? { provenance: chain.provenance } : {}),
+							...(chain.helperHandoff || (chain.provenance && !scope.task)
+								? { helperHandoff: true as const }
+								: {}),
 							handle: own.handle,
 							...(interim ? { interim } : {}),
 							...(progress ? { progress } : {}),

@@ -109,6 +109,8 @@ export interface SessionContext {
 	speaker(): Speaker | undefined;
 	/** A running handoff and work it starts must not use the receiving room's yolo mode. */
 	provenance?(): "handoff" | undefined;
+	/** Whether work started now inherits a room handoff for helper admission. */
+	helperHandoff?(): true | undefined;
 	/** The running turn as a whole, as `TurnRequest.handle` gives it; undefined between turns and for a turn without one. */
 	handle?(): TurnHandle | undefined;
 	/** Direct speech here, not TurnRequest.byMessage's late approval eligibility. False between turns. */

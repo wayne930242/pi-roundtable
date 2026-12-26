@@ -56,6 +56,7 @@ export function pollsPlugin(options: PollsOptions = {}): RoundtablePlugin {
 							service,
 							() => session.turnChannel,
 							() => session.speaker(),
+							session.helperHandoff,
 						),
 					),
 				],

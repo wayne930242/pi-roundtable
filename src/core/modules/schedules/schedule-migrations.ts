@@ -62,4 +62,10 @@ export const SCHEDULE_MIGRATIONS: readonly Migration[] = [
 	occurrenceMigration,
 	pauseMigration,
 	pausedForMigration,
+	{
+		name: "schedules-helper-handoff",
+		up: async (sql) => {
+			await sql`ALTER TABLE schedules ADD COLUMN IF NOT EXISTS helper_handoff boolean NOT NULL DEFAULT false`;
+		},
+	},
 ];

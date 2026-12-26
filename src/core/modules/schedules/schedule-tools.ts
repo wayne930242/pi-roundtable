@@ -34,6 +34,7 @@ const LIST_PROMPT_PREVIEW = 200;
 const DAY_MS = 86_400_000;
 
 export interface ScheduleToolContext {
+	helperHandoff?: true;
 	/**
 	 * The schedules; `all` and `createWithin` are needed only where the target counts each person's
 	 * (`perPrincipal`).
@@ -339,6 +340,7 @@ export async function prepareScheduleSave(
 				target: ctx.target.name,
 				title,
 				prompt,
+				...(ctx.helperHandoff && { helperHandoff: true }),
 				recurrence,
 				nextRun: next,
 				createdById: ctx.author.principalId,
@@ -362,8 +364,10 @@ export async function prepareScheduleSave(
 	}
 	if (input.title !== undefined)
 		change.title = text(input, "title", TITLE_CHARS);
-	if (input.prompt !== undefined)
+	if (input.prompt !== undefined) {
 		change.prompt = text(input, "prompt", limits.promptChars);
+		if (ctx.helperHandoff) change.helperHandoff = true;
+	}
 	if (hasTiming(input)) {
 		const [recurrence, next] = timing(ctx, input);
 		change.recurrence = recurrence;

@@ -23,6 +23,7 @@ import { scheduleContext } from "./schedule-context.ts";
 import { callScheduleTool } from "./schedule-tools.ts";
 
 export interface OwnerSchedules {
+	helperHandoff?: () => true | undefined;
 	store: ScheduleStore;
 	/**
 	 * The chat channel a conversation's schedules belong to: itself, or, for a conversation no chat
@@ -116,6 +117,7 @@ export function schedulesExtension(
 			...spec,
 			run: async (input: ToolInput) => {
 				const author = speaker();
+				const helperHandoff = schedules.helperHandoff?.();
 				if (!author)
 					throw new ScheduleError(
 						"schedules are kept only in a turn someone is named for, whose schedules they are",
@@ -137,6 +139,7 @@ export function schedulesExtension(
 					conversations,
 					peer,
 				);
+				if (helperHandoff) context.helperHandoff = true;
 				const target = context.channel;
 				const answer = await callScheduleTool(context, spec.name, input);
 				if (peer) return `Agent ${String(input.agent)}'s channel:\n${answer}`;

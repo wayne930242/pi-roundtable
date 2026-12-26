@@ -5,8 +5,10 @@ import {
 	BACKGROUND_TURNS,
 	IDENTITY,
 	PERSONAL_TARGET,
+	SCHEDULES,
 	type SessionToolSnapshot,
 	SYSTEM_PRINCIPAL,
+	TASK_LEDGER,
 	type TurnRequest,
 } from "pi-roundtable";
 import { describeDb, partial, type TestHost } from "pi-roundtable/testing";
@@ -67,11 +69,23 @@ type Tool = Pick<
 >;
 
 /** Register the real extensions for the current knight, including the task-specific ones. */
-async function registered(host: TestHost, agent: AgentTurnScope) {
+async function registered(
+	host: TestHost,
+	agent: AgentTurnScope,
+	turn?: TurnRequest,
+) {
 	const tools = new Map<string, Tool>();
-	const session = host.sessionContext(agent);
+	const session = {
+		...host.sessionContext(agent),
+		speaker: () => turn?.speaker,
+		provenance: () => turn?.provenance,
+		helperHandoff: () => turn?.helperHandoff,
+	};
 	for (const entry of host.context.sessions().plan.tools) {
-		if (entry.name !== "agent-tools" && !entry.name.startsWith("tool:space_"))
+		if (
+			!["agent-tools", "schedules", "delegate"].includes(entry.name) &&
+			!entry.name.startsWith("tool:space_")
+		)
 			continue;
 		await entry.snapshot().factory(session)?.(
 			partial<Api>({
@@ -115,7 +129,7 @@ describeDb("the Space Builder as a built-in helper", () => {
 				const run = act;
 				act = undefined;
 				if (run && turn.agent)
-					await run(await registered(host.testHost, turn.agent), turn);
+					await run(await registered(host.testHost, turn.agent, turn), turn);
 				return { ok: true, text: "Done." };
 			},
 		});
@@ -242,6 +256,45 @@ describeDb("the Space Builder as a built-in helper", () => {
 		expect(host.model.calls).toHaveLength(0);
 	}, 15000);
 
+	for (const route of ["schedule_create", "delegate_task"] as const)
+		test(`a room handoff cannot dispatch through ${route} or change approvals`, async () => {
+			await boot();
+			const done = Promise.withResolvers<{
+				answer: string;
+				turn: TurnRequest;
+			}>();
+			const result = await room(
+				async ({ call }) => {
+					act = async ({ call }, turn) =>
+						done.resolve({
+							answer: await call("helper_create", request()),
+							turn,
+						});
+					return call(
+						route,
+						route === "schedule_create"
+							? { title: "later", prompt: "Build a page", in_minutes: 1 }
+							: { title: "later", task: "Find out" },
+					);
+				},
+				OWNER,
+				"handoff",
+			);
+			if (route === "schedule_create") {
+				const [schedule] = await host.services
+					.get(SCHEDULES)
+					.forChannel(channel);
+				if (!schedule) throw new Error(result);
+				await host.services
+					.get(BACKGROUND_TURNS)
+					.runScheduled(schedule, new Date());
+			} else expect(result).toContain("Delegated");
+			const { turn, answer } = await done.promise;
+			expect(turn.provenance).toBeUndefined();
+			expect(turn.helperHandoff).toBe(true);
+			expect(answer).toContain("unavailable");
+			expect(host.model.calls).toHaveLength(0);
+		}, 15000);
 	test("a room report names the draft; a second dispatch answers it and returns the live link", async () => {
 		await boot();
 		await dispatch();
@@ -289,6 +342,48 @@ describeDb("the Space Builder as a built-in helper", () => {
 		expect(host.turns).toHaveLength(1);
 	}, 15000);
 
+	test("a task Webhook may dispatch but cannot publish a change for readers", async () => {
+		await boot();
+		const space = await seedSpace(host.sql, {
+			team: host.team,
+			owner: OWNER,
+			defs: [sheet()],
+		});
+		await shareWith(host.sql, { team: host.team, space, person: OTHER });
+		const book = await host.book();
+		const task = await book.create({ assignee: "health" });
+		const hooks = book.webhooks?.({
+			taskId: task.id,
+			checkSession: async () => true,
+			veto: () => false,
+		});
+		if (!hooks) throw new Error("missing task hooks");
+		const { webhook, token } = await hooks.create({ name: "Build" });
+		const accept = await host.services
+			.get(TASK_LEDGER)
+			.incoming?.(webhook.id, token);
+		if (!accept) throw new Error("missing listener");
+		const done = Promise.withResolvers<string>();
+		act = async ({ call }, turn) => {
+			expect(turn.text).toContain("Incoming task Webhook");
+			expect(turn.helperHandoff).toBeUndefined();
+			done.resolve(
+				await call("helper_create", request(space, "Change the heading")),
+			);
+		};
+		expect(await accept('{"content":"change the heading"}')).toBe(true);
+		(await host.model.next()).answer(
+			JSON.stringify(answerFor(sheet("New heading"))),
+		);
+		expect(await done.promise).toContain(
+			"Not live. It would change what others see",
+		);
+		expect((await host.view(space)).version).toBe(1);
+		expect(lastPlan(await host.talk(space))).toMatchObject({
+			state: "open",
+			waiting: "readers",
+		});
+	}, 15000);
 	test("changes for readers and a new button wait for the owner's press, with links to the right talks", async () => {
 		await boot();
 		const space = await seedSpace(host.sql, {
