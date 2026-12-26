@@ -83,6 +83,10 @@ export class AgentOutbox {
 		this.#team = teamId;
 	}
 
+	#scope() {
+		return this.#sql`guild_id = ${this.#team}`;
+	}
+
 	/** Keeps the entry, returning its id. */
 	async keep(entry: OutboxEntry, holder?: string): Promise<number> {
 		// Siblings still waiting when this dispatch finishes must not regain its budget on restart.
@@ -91,7 +95,7 @@ export class AgentOutbox {
 				UPDATE agent_outbox SET payload = payload || jsonb_build_object(
 					'helperMessages', GREATEST((payload->>'helperMessages')::int, ${entry.helperMessages ?? 0}::int),
 					'messages', GREATEST((payload->>'messages')::int, ${entry.messages}::int))
-				WHERE guild_id = ${this.#team} AND payload->>'chainId' = ${entry.chainId ?? null}::text
+				WHERE ${this.#scope()} AND payload->>'chainId' = ${entry.chainId ?? null}::text
 			)
 			INSERT INTO agent_outbox (guild_id, channel, payload)
 			VALUES (${this.#team}, ${entry.channel}, ${JSON.stringify(entry)}::text::jsonb ||
@@ -106,7 +110,7 @@ export class AgentOutbox {
 		const rows = await this
 			.#sql`UPDATE agent_outbox SET payload=payload || jsonb_build_object(
 			'holder',${holder}::text,'leaseUntil',now()+interval '2 minutes')
-			WHERE guild_id=${this.#team} AND id=${id} AND payload->>'kind'='job'
+			WHERE ${this.#scope()} AND id=${id} AND payload->>'kind'='job'
 			AND (payload->>'leaseUntil' IS NULL OR (payload->>'leaseUntil')::timestamptz<=now()) RETURNING id`;
 		return rows.length > 0;
 	}
@@ -116,7 +120,7 @@ export class AgentOutbox {
 		if (!jobs.length) return false;
 		const rows = await this
 			.#sql`UPDATE agent_outbox SET payload=jsonb_set(payload,'{leaseUntil}',to_jsonb(now()+interval '2 minutes'))
-			WHERE guild_id=${this.#team} AND payload->>'holder'=${holder}
+			WHERE ${this.#scope()} AND payload->>'holder'=${holder}
 			AND payload->>'jobId' IN (SELECT jsonb_array_elements_text(${JSON.stringify(jobs)}::text::jsonb)) RETURNING id`;
 		return rows.length > 0;
 	}
@@ -125,7 +129,7 @@ export class AgentOutbox {
 	async releaseJobs(holder: string) {
 		await this
 			.#sql`UPDATE agent_outbox SET payload=payload-'holder'-'leaseUntil'
-			WHERE guild_id=${this.#team} AND payload->>'holder'=${holder}`;
+			WHERE ${this.#scope()} AND payload->>'holder'=${holder}`;
 	}
 
 	/** Count only start timeouts, never successful reattachments to a long-running job. */
@@ -133,7 +137,7 @@ export class AgentOutbox {
 		const rows: { timeouts: number }[] = await this.#sql`
 			UPDATE agent_outbox SET payload = jsonb_set(payload, '{timeouts}',
 				to_jsonb(COALESCE((payload->>'timeouts')::int, 0) + 1))
-			WHERE guild_id = ${this.#team} AND id = ${id} AND payload->>'holder'=${holder}
+			WHERE ${this.#scope()} AND id = ${id} AND payload->>'holder'=${holder}
 			RETURNING (payload->>'timeouts')::int AS timeouts`;
 		return rows[0]?.timeouts;
 	}
@@ -144,7 +148,7 @@ export class AgentOutbox {
 		availableOnly = false,
 	): Promise<StoredOutboxEntry[]> {
 		const rows: OutboxRow[] = await this.#sql`
-			SELECT id, payload-'holder'-'leaseUntil' AS payload FROM agent_outbox WHERE guild_id = ${this.#team}
+			SELECT id, payload-'holder'-'leaseUntil' AS payload FROM agent_outbox WHERE ${this.#scope()}
 			AND (NOT ${jobsOnly}::boolean OR payload->>'kind' = 'job')
 			AND (NOT ${availableOnly}::boolean OR payload->>'leaseUntil' IS NULL OR (payload->>'leaseUntil')::timestamptz<=now()) ORDER BY id`;
 		return rows.map((row) => ({
@@ -158,7 +162,7 @@ export class AgentOutbox {
 	/** Takes the entry out; false when another host or an earlier call already did. */
 	async claim(id: number, holder?: string): Promise<boolean> {
 		const rows: { id: string | number }[] = await this.#sql`
-			DELETE FROM agent_outbox WHERE guild_id = ${this.#team} AND id = ${id}
+			DELETE FROM agent_outbox WHERE ${this.#scope()} AND id = ${id}
 			AND payload->>'holder' IS NOT DISTINCT FROM ${holder ?? null}::text RETURNING id`;
 		return rows.length > 0;
 	}
