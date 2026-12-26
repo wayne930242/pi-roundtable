@@ -12,11 +12,13 @@ export const SCOUT = {
 	task: "Look up the first paper.",
 };
 
-/** The scope of an agent's turn in its own Discord channel. */
+const room = (name: string) => fx.team.roomsOf(name)[0] ?? agentChannel(name);
+
+/** The scope of an agent's turn in its own room. */
 export const scopeOf = (name: string): AgentTurnScope => ({
 	name,
-	session: agentChannel(name),
-	home: agentChannel(name),
+	session: room(name),
+	home: room(name),
 });
 
 /** The owner's message to an agent, answered in its own place through the channel's queue. */
@@ -52,8 +54,8 @@ export async function inTurn<T>(
 		);
 	};
 	// Through the channel's queue, as the host runs it, so what the turn starts waits for its end.
-	await fx.queue.run(agentChannel(via), () =>
-		fx.team.answerOwner(agentChannel(via), speaker, "go", "go", NO_ATTACHMENTS),
+	await fx.queue.run(room(via), () =>
+		fx.team.answerOwner(room(via), speaker, "go", "go", NO_ATTACHMENTS),
 	);
 	fx.runtime.during = undefined;
 	await settle();

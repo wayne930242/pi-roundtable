@@ -37,7 +37,8 @@ const preset = {
 	skills: [],
 };
 let linked: () => readonly HelperKind[] = () => [desk];
-const options = { local: false, helperKinds: () => linked() };
+// Public host tests share this database. A second fake Discord would reuse their globally unique channel ids.
+const options = { local: true, helperKinds: () => linked() };
 
 test("a plugin can contribute just a helper kind; names are checked and unique", async () => {
 	const plugin = (helperKinds: HelperKind[]) =>
@@ -263,7 +264,7 @@ describeDb("built-in helpers", () => {
 });
 
 describeDb("without built-in helpers", () => {
-	useTeamFixture();
+	useTeamFixture({ local: true });
 	test("the registered helper descriptions and input schemas stay byte-identical", async () => {
 		const tools = await registeredTools(
 			fx.team.extension(scopeOf("coordinator")),
