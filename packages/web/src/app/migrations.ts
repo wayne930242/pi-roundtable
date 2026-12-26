@@ -13,6 +13,7 @@ import { PushSubscriptions } from "../push/subscriptions.ts";
 import { guestsMigration } from "../space/guests/migration.ts";
 import {
 	spaceActsMigration,
+	spaceDraftsMigration,
 	spaceMarksMigration,
 	spacesMigration,
 } from "../space/migration.ts";
@@ -56,5 +57,6 @@ export const APP_MIGRATIONS: readonly Migration[] = [
 	spacesMigration,
 	spaceActsMigration,
 	spaceMarksMigration,
+	spaceDraftsMigration,
 	guestsMigration,
 ];
