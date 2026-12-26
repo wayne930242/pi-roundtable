@@ -589,6 +589,9 @@ The owner's knights can read those entries and the writer's name.
 To enable invitations, set `spaces.guests` alongside the other [Space options](#options).
 Use a separate HTTPS hostname, a dedicated Unix socket listener and a separate Google web client with `https://shared.example.test/auth/callback` as its redirect URI, substituting your hostname.
 Route only that hostname to the guest socket, preserve the `Host` header and have your proxy set `CF-Connecting-IP` from a trusted source for the sign-in rate limit.
+Have the proxy overwrite `X-Forwarded-Proto` with the visitor’s original scheme (`http` or `https`).
+With `http`, the guest listener redirects allowed GET requests to HTTPS on the configured hostname before setting a sign-in cookie and refuses other methods.
+Without that header, the proxy must enforce HTTPS itself.
 Keep the console on its own listener.
 
 ```ts
