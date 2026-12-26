@@ -433,7 +433,7 @@ export function deleteChannel(channelId: string): void {
 export const identity: { current?: Pick<IdentityService, "speakerFor"> } = {};
 
 export async function restart(during?: FakeRuntime["during"]): Promise<void> {
-	team.stop();
+	await team.stop();
 	queue = channelQueue();
 	runtime = new FakeRuntime();
 	runtime.during = during;

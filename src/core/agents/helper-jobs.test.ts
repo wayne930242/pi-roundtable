@@ -1,4 +1,5 @@
 import { beforeEach, expect, test } from "bun:test";
+import { SQL } from "bun";
 import type {
 	HelperJob,
 	HelperKind,
@@ -6,7 +7,7 @@ import type {
 } from "../plugin-api/helper-kind.ts";
 import { ToolRefusal } from "../plugin-api/tool-turn.ts";
 import { TurnRecord, underRecord } from "../routing/turn-records.ts";
-import { describeDb } from "../testing/database.ts";
+import { describeDb, testDatabaseUrl } from "../testing/database.ts";
 import { OWNER_SPEAKER } from "../testing/owner.ts";
 import { until } from "../testing/surface-contract-support.ts";
 import {
@@ -117,6 +118,33 @@ describeDb("built-in room jobs", () => {
 		expect(turnsOf("coordinator")).toHaveLength(1);
 		expect(await fx.store.outbox.pending()).toEqual([]);
 	});
+	test("a holder renews and only one peer can take an expired lease, fencing the old report", async () => {
+		await send();
+		const { outbox } = fx.store;
+		const [row] = await outbox.pending();
+		if (row?.kind !== "job") throw new Error("missing job");
+		const db = new SQL(testDatabaseUrl);
+		try {
+			await db`UPDATE agent_outbox SET payload=jsonb_set(payload,'{leaseUntil}',to_jsonb(now()+interval '10 seconds')) WHERE id=${row.id}`;
+			await fx.team.sweepHelperJobs();
+			const [held] =
+				await db`SELECT (payload->>'leaseUntil')::timestamptz>now()+interval '1 minute' AS renewed FROM agent_outbox WHERE id=${row.id}`;
+			expect(held?.renewed).toBe(true);
+			expect(await outbox.takeJob(row.id, "peer")).toBe(false);
+			await db`UPDATE agent_outbox SET payload=jsonb_set(payload,'{leaseUntil}',to_jsonb(now()-interval '1 second')) WHERE id=${row.id}`;
+			const peers = ["first", "second"];
+			const wins = await Promise.all(
+				peers.map((name) => outbox.takeJob(row.id, name)),
+			);
+			expect(wins.filter(Boolean)).toHaveLength(1);
+			await fx.team.sweepHelperJobs();
+			await answer();
+			expect(cards()).toEqual(["sent"]);
+			expect(await outbox.claim(row.id, peers[wins.indexOf(true)])).toBe(true);
+		} finally {
+			await db.close();
+		}
+	});
 	test("a restart attaches by id and reports exactly once", async () => {
 		fx.runtime.during = async ({ agent }) => {
 			if (agent) await fx.team.helperCreate(agent, ask);
@@ -148,6 +176,11 @@ describeDb("built-in room jobs", () => {
 		await answer();
 		expect(turnsOf("coordinator")).toHaveLength(1);
 		expect(cards()).toEqual(["sent", "answered"]);
+		const handles = fx.channels.posts.flatMap(({ post }) =>
+			post.intercom ? [post.intercom.peer.name] : [],
+		);
+		expect(handles[0]).toMatch(/^desk#\d+$/);
+		expect(handles[1]).toBe(handles[0]);
 		await restart();
 		expect(fx.runtime.turns).toHaveLength(0);
 	});

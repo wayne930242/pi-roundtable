@@ -137,6 +137,17 @@ export class PgAgentStore extends AgentGroupStore implements AgentDirectory {
 		for (const row of groups) this.groupMap.set(row.name, toGroup(row));
 	}
 
+	/** A peer can create a knight and its room after this host loaded its directory. */
+	async refreshSender(name: string) {
+		await this.serial(async () => {
+			const rows: AgentRow[] = await this
+				.sql`SELECT * FROM agents WHERE guild_id=${this.teamId} AND name=${name}`;
+			if (rows[0]) this.keepAgentRow(rows[0]);
+			else this.agentMap.delete(name);
+			await this.places.reload();
+		});
+	}
+
 	/** A plugin may attach its projection during setup, before the team starts. */
 	projectAvailabilityWith(project: AvailabilityProjection): void {
 		this.#projectAvailability = project;

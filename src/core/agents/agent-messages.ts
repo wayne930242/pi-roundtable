@@ -368,7 +368,7 @@ export class AgentMessages {
 		const { store, queue, logger } = this.#host.options;
 		// A failed read leaves the entries kept for the next start and does not fail this one.
 		const entries = await store.outbox
-			.pending(jobsOnly)
+			.pending(jobsOnly, true)
 			.catch((error: unknown) => {
 				logger.error({ err: error }, "kept agent messages not read");
 				return [];

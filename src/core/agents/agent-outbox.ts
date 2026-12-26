@@ -84,7 +84,7 @@ export class AgentOutbox {
 	}
 
 	/** Keeps the entry, returning its id. */
-	async keep(entry: OutboxEntry): Promise<number> {
+	async keep(entry: OutboxEntry, holder?: string): Promise<number> {
 		// Siblings still waiting when this dispatch finishes must not regain its budget on restart.
 		const rows: { id: string | number }[] = await this.#sql`
 			WITH siblings AS (
@@ -94,26 +94,59 @@ export class AgentOutbox {
 				WHERE guild_id = ${this.#team} AND payload->>'chainId' = ${entry.chainId ?? null}::text
 			)
 			INSERT INTO agent_outbox (guild_id, channel, payload)
-			VALUES (${this.#team}, ${entry.channel}, ${JSON.stringify(entry)}::text::jsonb)
+			VALUES (${this.#team}, ${entry.channel}, ${JSON.stringify(entry)}::text::jsonb ||
+				CASE WHEN ${holder ?? null}::text IS NULL THEN '{}'::jsonb ELSE
+				jsonb_build_object('holder',${holder ?? null}::text,'leaseUntil',now()+interval '2 minutes') END)
 			RETURNING id`;
 		return Number(rows[0]?.id);
 	}
 
+	/** Compare and set on the row, not on the possibly stale snapshot read by pending. */
+	async takeJob(id: number, holder: string): Promise<boolean> {
+		const rows = await this
+			.#sql`UPDATE agent_outbox SET payload=payload || jsonb_build_object(
+			'holder',${holder}::text,'leaseUntil',now()+interval '2 minutes')
+			WHERE guild_id=${this.#team} AND id=${id} AND payload->>'kind'='job'
+			AND (payload->>'leaseUntil' IS NULL OR (payload->>'leaseUntil')::timestamptz<=now()) RETURNING id`;
+		return rows.length > 0;
+	}
+
+	/** Also renew reports waiting for the knight's queue. A displaced holder never wins one back. */
+	async renewJobs(holder: string, jobs: string[]) {
+		if (!jobs.length) return false;
+		const rows = await this
+			.#sql`UPDATE agent_outbox SET payload=jsonb_set(payload,'{leaseUntil}',to_jsonb(now()+interval '2 minutes'))
+			WHERE guild_id=${this.#team} AND payload->>'holder'=${holder}
+			AND payload->>'jobId' IN (SELECT jsonb_array_elements_text(${JSON.stringify(jobs)}::text::jsonb)) RETURNING id`;
+		return rows.length > 0;
+	}
+
+	/** A clean shutdown lets another host resume immediately, without waiting for expiry. */
+	async releaseJobs(holder: string) {
+		await this
+			.#sql`UPDATE agent_outbox SET payload=payload-'holder'-'leaseUntil'
+			WHERE guild_id=${this.#team} AND payload->>'holder'=${holder}`;
+	}
+
 	/** Count only start timeouts, never successful reattachments to a long-running job. */
-	async timedOut(id: number): Promise<number | undefined> {
+	async timedOut(id: number, holder: string): Promise<number | undefined> {
 		const rows: { timeouts: number }[] = await this.#sql`
 			UPDATE agent_outbox SET payload = jsonb_set(payload, '{timeouts}',
 				to_jsonb(COALESCE((payload->>'timeouts')::int, 0) + 1))
-			WHERE guild_id = ${this.#team} AND id = ${id}
+			WHERE guild_id = ${this.#team} AND id = ${id} AND payload->>'holder'=${holder}
 			RETURNING (payload->>'timeouts')::int AS timeouts`;
 		return rows[0]?.timeouts;
 	}
 
 	/** Every kept entry, oldest first. */
-	async pending(jobsOnly = false): Promise<StoredOutboxEntry[]> {
+	async pending(
+		jobsOnly = false,
+		availableOnly = false,
+	): Promise<StoredOutboxEntry[]> {
 		const rows: OutboxRow[] = await this.#sql`
-			SELECT id, payload FROM agent_outbox WHERE guild_id = ${this.#team}
-			AND (NOT ${jobsOnly}::boolean OR payload->>'kind' = 'job') ORDER BY id`;
+			SELECT id, payload-'holder'-'leaseUntil' AS payload FROM agent_outbox WHERE guild_id = ${this.#team}
+			AND (NOT ${jobsOnly}::boolean OR payload->>'kind' = 'job')
+			AND (NOT ${availableOnly}::boolean OR payload->>'leaseUntil' IS NULL OR (payload->>'leaseUntil')::timestamptz<=now()) ORDER BY id`;
 		return rows.map((row) => ({
 			...(typeof row.payload === "string"
 				? (JSON.parse(row.payload) as OutboxEntry)
@@ -123,9 +156,10 @@ export class AgentOutbox {
 	}
 
 	/** Takes the entry out; false when another host or an earlier call already did. */
-	async claim(id: number): Promise<boolean> {
+	async claim(id: number, holder?: string): Promise<boolean> {
 		const rows: { id: string | number }[] = await this.#sql`
-			DELETE FROM agent_outbox WHERE guild_id = ${this.#team} AND id = ${id} RETURNING id`;
+			DELETE FROM agent_outbox WHERE guild_id = ${this.#team} AND id = ${id}
+			AND payload->>'holder' IS NOT DISTINCT FROM ${holder ?? null}::text RETURNING id`;
 		return rows.length > 0;
 	}
 }
