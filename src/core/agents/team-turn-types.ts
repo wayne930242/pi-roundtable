@@ -183,7 +183,7 @@ export interface TurnHost {
 			threadId?: string;
 			intercom?: IntercomCard;
 		},
-	): Promise<void>;
+	): Promise<boolean>;
 	/** The messages that carry an agent's text to the channel, cut for the surface that serves it. */
 	chunks(channel: ChannelKey, text: string): string[];
 	/** The agent's latest row. */

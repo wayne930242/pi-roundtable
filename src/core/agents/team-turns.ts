@@ -97,8 +97,7 @@ export class TeamTurns {
 			chains: this.#chains,
 			turn: (agent, scope, postTo, text, chain, extra) =>
 				this.#turn(agent, scope, postTo, text, chain, extra),
-			post: async (channel, as, body) =>
-				void (await this.#posts.post(channel, as, body)),
+			post: (channel, as, body) => this.#posts.post(channel, as, body),
 			current: (agent) => this.#current(agent),
 			forApproval: (speaker, pending) => this.#forApproval(speaker, pending),
 			turnChannel: (scope) => this.turnChannel(scope),

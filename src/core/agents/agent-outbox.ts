@@ -115,6 +115,27 @@ export class AgentOutbox {
 		return rows.length > 0;
 	}
 
+	/** Remember only cards the surface accepted, so even a different host can close one. */
+	async sent(
+		id: number,
+		holder: string,
+		card: { displayName: string; private?: boolean },
+	) {
+		await this
+			.#sql`UPDATE agent_outbox SET payload=payload || jsonb_build_object(
+			'cardName',${card.displayName}::text,'cardPrivate',${card.private === true}::boolean)
+			WHERE ${this.#scope()} AND id=${id} AND payload->>'holder'=${holder}`;
+	}
+
+	/** Only the holder that removes the row may finish a job. Read the card at that same instant. */
+	async finishJob(id: number, holder: string) {
+		const rows: { name: string | null; private: boolean | null }[] = await this
+			.#sql`
+			DELETE FROM agent_outbox WHERE ${this.#scope()} AND id=${id} AND payload->>'holder'=${holder}
+			RETURNING payload->>'cardName' AS name,(payload->>'cardPrivate')::boolean AS private`;
+		return rows[0];
+	}
+
 	/** Also renew reports waiting for the knight's queue. A displaced holder never wins one back. */
 	async renewJobs(holder: string, jobs: string[]) {
 		if (!jobs.length) return false;

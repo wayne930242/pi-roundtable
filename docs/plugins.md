@@ -1586,7 +1586,8 @@ The core calls `stop()` when the knight names the handle in `helper_end`, when t
 It also calls it when a shutdown leaves the person's message to be asked again, so that the repeated turn does not do the work twice.
 An ordinary host shutdown does not call it, and neither does stopping the room turn that dispatched the job.
 `helper_end` with `"finished"` leaves working jobs running and names them.
-No report follows a stopped job. `stop()` has under a second before the core goes on without it.
+No report follows a stopped job. If the room got a `sent` card and the knight still sits there, the core posts a `failed` card without starting a turn. For a private kind the card says “Not done.”
+`stop()` has under a second before the core goes on without it.
 
 #### Who never reaches a kind
 
