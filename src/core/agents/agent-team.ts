@@ -14,11 +14,7 @@ import type { AgentChange, AgentTeam } from "../plugin-api/services.ts";
 import type { OpenTaskConversation } from "../plugin-api/task-conversation.ts";
 import { isTaskScope } from "./agent-rules.ts";
 import type { Agent } from "./agent-store.ts";
-import {
-	type AgentToolOptions,
-	type AvatarMode,
-	agentToolsExtension,
-} from "./agent-tools.ts";
+import { type AvatarMode, agentToolsExtension } from "./agent-tools.ts";
 import { builtInHelpers } from "./helper-kinds.ts";
 import type { HelperTeam } from "./helper-ops.ts";
 import { ownerPresets, presetAction } from "./helper-preset-ops.ts";
@@ -33,10 +29,10 @@ import { TeamLifecycle } from "./team-lifecycle.ts";
 import { TeamLooks } from "./team-looks.ts";
 import type { AgentTeamOptions, TeamContext } from "./team-options.ts";
 import { teamSystemPrompt } from "./team-prompt.ts";
-import { TeamRooms } from "./team-rooms.ts";
 import { teamSelection } from "./team-selection.ts";
 import { type TeamStatus, teamStatus } from "./team-status.ts";
 import { agentDetails, NO_CHANNELS, teamListText } from "./team-text.ts";
+import { teamToolOptions } from "./team-tool-options.ts";
 import { TeamTurns } from "./team-turns.ts";
 
 export type { AgentTeamOptions } from "./team-options.ts";
@@ -176,22 +172,12 @@ export class AgentServerTeam implements AgentOps, AgentTeam {
 
 	/** The agent tools of one agent session. */
 	extension(scope: AgentTurnScope): ExtensionFactory {
-		return agentToolsExtension(this, scope, THE_SPEAKER, {
-			skills: this.#options.skills !== undefined,
-			helpers: this.helpersOn(),
-			builtIns: this.builtInHelpers().map((kind) => kind.name),
-			arguments: this.#createArguments(),
-			rooms: new TeamRooms(this.#options.store, () => this.#options.rooms?.()),
-		});
-	}
-
-	/** What the surfaces' place providers add to the creation tools, merged over the stored providers in contribution order. */
-	#createArguments(): NonNullable<AgentToolOptions["arguments"]> {
-		const stored = this.#options.places.stored();
-		return {
-			agent: Object.assign({}, ...stored.map((p) => p.createArguments?.agent)),
-			group: Object.assign({}, ...stored.map((p) => p.createArguments?.group)),
-		};
+		return agentToolsExtension(
+			this,
+			scope,
+			THE_SPEAKER,
+			teamToolOptions(this.#context, scope),
+		);
 	}
 
 	/** The skill files an agent's sessions load, built-in ones included; none while the skills addon is off. */

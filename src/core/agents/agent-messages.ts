@@ -286,14 +286,20 @@ export class AgentMessages {
 	}
 
 	/** The sender's turn that carries the target's answer; it may ask the owner on cards, as a report back does. */
-	followUp(sender: Agent, channel: ChannelKey, text: string, chain: Chain) {
+	followUp(
+		sender: Agent,
+		channel: ChannelKey,
+		text: string,
+		chain: Chain,
+		privateReport?: boolean,
+	) {
 		return this.#host.turn(
 			sender,
 			this.#host.options.places.scopeOf(sender, channel),
 			channel,
 			text,
 			chain,
-			{ interactive: true },
+			{ interactive: true, privateReport },
 		);
 	}
 

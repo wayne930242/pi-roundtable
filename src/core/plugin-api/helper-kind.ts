@@ -2,6 +2,8 @@ import type { Speaker } from "../identity/speakers.ts";
 
 /** A built-in entry of helper_preset_list. The plugin does the work without creating an agent. */
 export interface HelperKind {
+	/** Seal the report like a private tool result and post only status on room cards. */
+	private?: boolean;
 	/** Reserved on this host: 1 to 32 lowercase letters, digits or dashes. */
 	name: string;
 	displayName: string;

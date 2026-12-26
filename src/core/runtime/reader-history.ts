@@ -10,6 +10,7 @@ import {
 import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
 import { MEMORY_TOOLS } from "../modules/memory/owner-memory.ts";
 import { guardHidesPrivateExchange } from "./extensions/private-memory.ts";
+import { reportOf } from "./extensions/private-seals.ts";
 import { SCOPE_ENTRY } from "./session-scope.ts";
 
 /** A turn's reader and whether its request carried private memory, retained across compaction. */
@@ -49,6 +50,7 @@ export function recordMemoryTurn(
 export function carriesMemory(
 	message: ContextWithSystemEvent["messages"][number],
 ): boolean {
+	if (reportOf(message)) return true;
 	if (message.role === "assistant")
 		return message.content.some(
 			(part) =>

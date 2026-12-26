@@ -418,7 +418,10 @@ export class SessionFactory {
 						conversation.visibility === "shared",
 						readers.memory,
 						state.draws,
-						readers.turn,
+						() => ({
+							...readers.turn(),
+							privateReport: !worker && current()?.privateReport,
+						}),
 						this.#options.soleOwner,
 					),
 					surfaceFormatting: surfaceFormattingExtension(() =>

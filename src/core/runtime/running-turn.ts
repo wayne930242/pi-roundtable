@@ -11,6 +11,7 @@ export interface RunningTurn {
 	speaker: Speaker;
 	provenance?: "handoff";
 	helperHandoff?: true;
+	privateReport?: boolean;
 	handle?: TurnRequest["handle"];
 	/** True for a message without a label, false for a turn nobody wrote here. */
 	messageSource: boolean | { label: string };
@@ -46,6 +47,7 @@ export function runningTurn(
 		speaker: request.speaker,
 		...(request.provenance ? { provenance: request.provenance } : {}),
 		...(request.helperHandoff && { helperHandoff: true }),
+		...(request.privateReport && { privateReport: true }),
 		...(request.handle ? { handle: request.handle } : {}),
 		messageSource: request.messageSource ?? request.byMessage === true,
 		...(request.origin === undefined ? {} : { origin: request.origin }),

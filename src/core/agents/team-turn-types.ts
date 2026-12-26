@@ -116,6 +116,7 @@ export interface TeamTurnsOptions {
 
 /** How a turn runs, beyond its text. */
 export interface TurnExtra {
+	privateReport?: boolean;
 	/** One run's producer or a caller-owned task origin. Never inherited by agent messages. */
 	approval?: ApprovalPlan;
 	/** Task progress belongs to the initiating turn, never to a room or the shared chain. */
@@ -146,6 +147,7 @@ export function turnFlags(extra: TurnExtra, approvalOrigin?: ManagedOrigin) {
 		...(extra.steerable ? { steerable: true } : {}),
 		...(extra.byMessage ? { byMessage: true } : {}),
 		...(extra.interactive ? { interactive: true } : {}),
+		...(extra.privateReport ? { privateReport: true } : {}),
 		...(extra.unattended ? { unattended: true } : {}),
 		...(extra.timeLimitMs === undefined
 			? {}

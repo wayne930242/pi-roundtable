@@ -111,6 +111,7 @@ export interface AgentToolOptions {
 	/** Whether a task can recruit a helper. */
 	helpers?: boolean;
 	builtIns?: readonly string[];
+	sealHelper?: TextToolDef["seal"];
 	/** The app's room groups; without them `group` and room_arrange are refused. */
 	rooms?: RoomOps;
 	/**
@@ -145,6 +146,7 @@ function toolDefs(
 		skills: skillsOn,
 		helpers,
 		builtIns,
+		sealHelper,
 		rooms,
 		arguments: added,
 	}: AgentToolOptions,
@@ -271,7 +273,7 @@ function toolDefs(
 		},
 		...(scope.task && helpers === false
 			? []
-			: helperToolDefs(ops, scope, skillsOn, builtIns)),
+			: helperToolDefs(ops, scope, skillsOn, builtIns, sealHelper)),
 		{
 			name: AVATAR_TOOL,
 			label: "Change look",

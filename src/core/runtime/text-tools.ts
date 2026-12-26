@@ -1,6 +1,7 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
 import { AgentError } from "../domain/errors.ts";
+import type { PrivateSeal } from "../domain/private-tools.ts";
 import { decodeJsonArguments } from "../shared/json-arguments.ts";
 import { toolError, toolText } from "../shared/tool-result.ts";
 
@@ -12,6 +13,8 @@ export interface TextToolDef<Name extends string = string> {
 	label: string;
 	description: string;
 	parameters: TSchema;
+	/** For a tool that dispatches to both private and ordinary handlers. */
+	seal?(input: ToolInput): PrivateSeal | undefined;
 	run(input: ToolInput, signal?: AbortSignal): Promise<string> | string;
 }
 
@@ -33,11 +36,14 @@ export function textToolsExtension(
 				prepareArguments: (args) =>
 					decodeJsonArguments(def.parameters, args) as ToolInput,
 				execute: async (_toolCallId, params, signal) => {
+					const seal = def.seal?.(params as ToolInput);
 					try {
-						return toolText(await def.run(params as ToolInput, signal));
+						const result = toolText(await def.run(params as ToolInput, signal));
+						return seal ? { ...result, details: seal } : result;
 					} catch (error) {
 						if (!(error instanceof refusal)) throw error;
-						return toolError(error.message);
+						const result = toolError(error.message);
+						return seal ? { ...result, details: seal } : result;
 					}
 				},
 			});

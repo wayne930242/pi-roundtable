@@ -68,6 +68,8 @@ export interface TurnRequest {
 	provenance?: "handoff";
 	/** The work descends from a room handoff. Only helper admission inherits it. */
 	helperHandoff?: true;
+	/** Store the incoming helper report with the same seal as a private tool result. */
+	privateReport?: boolean;
 	/**
 	 * The turn as a whole, made by the pipeline that runs it, which also tells its end; a tool reads
 	 * it as `ToolTurn.handle`.

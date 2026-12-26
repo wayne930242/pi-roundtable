@@ -7,6 +7,11 @@ import {
 	type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import {
+	guardHidesPrivateExchange,
+	memoryProjection,
+	summaryProjection,
+} from "./core/runtime/extensions/private-memory.ts";
+import {
 	ANN,
 	BO,
 	dirs,
@@ -20,6 +25,35 @@ const question = "Beside the private notes?";
 const on = "new:hidden-talk-id";
 const report = `${question} Answer on ${on}.`;
 const room = "fake:room";
+test("compaction and bridge checks keep a sealed report only for the same reader", () => {
+	const saved = [
+		{
+			role: "user" as const,
+			timestamp: 1,
+			content: "(Private helper report.)",
+			helperReport: {
+				id: "report",
+				seal: { sealed: true, privateTo: ANN.principalId },
+				content: report,
+			},
+		},
+	];
+	expect(JSON.stringify(summaryProjection(saved))).not.toContain(on);
+	expect(
+		JSON.stringify(summaryProjection(saved, saved, ANN.principalId)),
+	).toContain(on);
+	expect(
+		JSON.stringify(
+			memoryProjection(saved, { shared: true, reader: BO.principalId }),
+		),
+	).not.toContain(on);
+	expect(
+		guardHidesPrivateExchange(saved, { shared: true, reader: BO.principalId }),
+	).toBe(true);
+	expect(
+		guardHidesPrivateExchange(saved, { shared: true, reader: ANN.principalId }),
+	).toBe(false);
+});
 afterEach(() => {
 	for (const dir of dirs.splice(0))
 		rmSync(dir, { recursive: true, force: true });

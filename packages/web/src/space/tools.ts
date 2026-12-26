@@ -295,7 +295,7 @@ const space = Type.String({ description: "The Space's id, from space_list" });
 export function spaceTools(desk: SpaceDesk): ToolContribution[] {
 	const calls = spaceCalls(desk);
 	const build = desk.builder
-		? ` To make or change a Space, ask the helper ${desk.builder}.`
+		? ` To make or change a Space, a knight in its own room or task can ask the helper ${desk.builder}.`
 		: "";
 	return [
 		defineTool({

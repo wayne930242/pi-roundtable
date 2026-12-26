@@ -11,6 +11,7 @@ export function spaceBuilder(
 ): HelperKind {
 	return {
 		name: "space-builder",
+		private: true,
 		displayName: message(presentation, "Space Builder"),
 		about: "Makes a new Space or changes an existing one for its owner.",
 		guide: [

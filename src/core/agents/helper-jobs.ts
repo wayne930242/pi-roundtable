@@ -345,20 +345,22 @@ export class HelperJobs {
 	#card(
 		slot: Slot,
 		sender: Agent,
-		kind: Pick<HelperKind, "displayName">,
+		kind: Pick<HelperKind, "displayName" | "private">,
 		status: "sent" | "answered" | "failed",
 		text: string,
 	) {
 		return this.messages.card(slot.entry.channel, sender, {
 			kind: status,
 			peer: { name: handle(slot), displayName: kind.displayName },
-			text,
+			text: kind.private
+				? { sent: "At work.", answered: "Done.", failed: "Not done." }[status]
+				: text,
 		});
 	}
 
 	#listen(
 		slot: Slot,
-		kind: Pick<HelperKind, "displayName">,
+		kind: Pick<HelperKind, "displayName" | "private">,
 		report: HelperRun["report"],
 		chain: Chain,
 	) {
@@ -387,6 +389,7 @@ export class HelperJobs {
 							channel,
 							helperReportText(handle(slot), result.text),
 							chain,
+							kind.private,
 						);
 				});
 			})

@@ -27,10 +27,12 @@ export function helperToolDefs(
 	scope: AgentTurnScope,
 	skillsOn: boolean,
 	builtIns: readonly string[] = [],
+	seal?: TextToolDef["seal"],
 ): TextToolDef<(typeof HELPER_TOOLS)[number]>[] {
 	return [
 		{
 			name: "helper_create",
+			seal,
 			label: "Create temp knight",
 			description: scope.task
 				? "Ask a temporary helper for one self-contained part of your work. Check helper_preset_list first. Its text comes back in this call; it has no room or continuing session. It cannot approve actions or take over this task."

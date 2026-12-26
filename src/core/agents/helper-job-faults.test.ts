@@ -71,7 +71,8 @@ const handoff = () =>
 
 describeDb("built-in helper fault isolation", () => {
 	useTeamFixture({
-		helperKinds: () => (mode === "gone" ? [] : [desk]),
+		helperKinds: () =>
+			mode === "gone" ? [] : [{ ...desk, private: mode === "private" }],
 		helpers: { perParent: 1, perHost: 3, archiveFinishedAfterHours: false },
 	});
 	beforeEach(() => {
@@ -322,6 +323,30 @@ describeDb("built-in helper fault isolation", () => {
 			expect(cards()).toEqual(["sent", "failed"]);
 			expect(await fx.store.outbox.pending()).toEqual([]);
 		});
+	test("a private kind seals its call and keeps both card bodies out of the room", async () => {
+		mode = "private";
+		const response = await asCoordinator(async (scope) => {
+			const tools = await registeredTools(fx.team.extension(scope));
+			return toolNamed(tools, "helper_create").execute("private", ask);
+		});
+		expect(response).toMatchObject({
+			details: { sealed: true, privateTo: OWNER_SPEAKER.principalId },
+		});
+		report.resolve({ ok: true, text: "Private question?" });
+		await until(
+			() => turnsOf("coordinator").length === 2,
+			"the private report",
+		);
+		expect(turnsOf("coordinator")[1]).toMatchObject({ privateReport: true });
+		expect(
+			fx.channels.posts.flatMap(({ post }) =>
+				post.intercom ? [post.intercom.text] : [],
+			),
+		).toEqual(["At work.", "Done."]);
+		expect(JSON.stringify(fx.channels.posts)).not.toContain(
+			"Private question?",
+		);
+	});
 	test("a report rejection wakes the knight with one failure and leaves no replay", async () => {
 		await send();
 		report.reject(new Error("private reason"));

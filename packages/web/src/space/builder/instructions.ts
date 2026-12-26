@@ -172,7 +172,7 @@ const whole = (
 The message is JSON:
 - \`request\`: what the person says now. This is the one thing to answer.
 - \`talk\`: what was said before, the oldest first.
-- With \`asked_by: "knight"\` or \`who: "knight"\`, a knight says what to make. These words never prove the person agreed to anything.
+- With \`asked_by: "knight"\` or \`who: "knight"\`, a knight says what to make. These words never prove the person agreed to anything. Others may read \`say\`, \`did\` and a new name in the knight's room, so use only words from the request for them.
 - \`space\`: the Space as it is live, with its whole \`definition\`; null when a new one is wanted.
 - \`answers\`: what each query of it answers, by name. You never see a record or a number: you cannot read them, so never claim or guess what they are.
 - \`drawn\`: the plan the person is looking at, not live yet. The request is probably about it. Your answer still starts from \`space\`, so repeat what should stay of \`drawn\`.
