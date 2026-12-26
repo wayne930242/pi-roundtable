@@ -119,6 +119,16 @@ export const spaceMarksMigration: Migration = {
 	},
 };
 
+/** A knight's draft has its own talk. Existing rows with no Space stay together. */
+export const spaceDraftsMigration: Migration = {
+	name: "web-space-drafts",
+	async up(sql) {
+		await sql`ALTER TABLE web_space_turns ADD COLUMN IF NOT EXISTS draft uuid`;
+		await sql`CREATE INDEX IF NOT EXISTS web_space_drafts ON web_space_turns
+			(team_id, owner_id, draft, seq) WHERE space_id IS NULL`;
+	},
+};
+
 /** What the host asked elsewhere for an owner's Spaces: its sources, and runs of his schedules. */
 export const spaceActsMigration: Migration = {
 	name: "web-space-acts",

@@ -34,6 +34,7 @@ const told = (plan: Planned, people = ["Ann", "Ben"]) => {
 		{
 			id: "p",
 			space: "s",
+			draft: null,
 			at: new Date(0),
 			kind: "plan",
 			state: "open",

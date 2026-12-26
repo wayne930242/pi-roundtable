@@ -1,7 +1,6 @@
 import type { SQL, TransactionSQL } from "bun";
 import type { OwnerAppOptions } from "../../app/app-options.ts";
 import { message } from "../../features.ts";
-import type { SpaceAccess } from "../access.ts";
 import { isGuest } from "../guests/store.ts";
 import { LIMITS } from "../limits.ts";
 import { nameOf } from "../people.ts";
@@ -9,6 +8,7 @@ import { markOf } from "../receipts.ts";
 import { SpaceError } from "../refusal.ts";
 import type { Query, SpaceDef } from "../types.ts";
 import { addressed, comparedWith } from "./disclosure.ts";
+import type { OwnerWay } from "./knight-way.ts";
 import { fill } from "./say.ts";
 import { worldOf } from "./world.ts";
 
@@ -75,7 +75,7 @@ async function holders(
  * is passed to the model, or stored on a drawing. */
 export async function audience(
 	app: OwnerAppOptions,
-	access: SpaceAccess,
+	access: OwnerWay,
 	space: string | null,
 	snapshot?: Awaited<ReturnType<typeof holders>>,
 ) {
@@ -99,8 +99,9 @@ export async function audience(
 				: message(app.presentation, "Someone");
 		}),
 	);
-	const world = ids.length ? await worldOf(app, access.me) : undefined;
+	const world = grants.length ? await worldOf(app, access.me) : undefined;
 	return {
+		granted: grants.length > 0,
 		names,
 		// Keep small marks self-contained. For a large disclosure only the drawing
 		// key and the digest travel. The set still has to support subset checks.
@@ -168,7 +169,7 @@ class ReadAgain extends Error {}
  * Space lock as a share, pinning even the disabled accounts until commit. */
 export async function withAudience<T>(
 	app: OwnerAppOptions,
-	access: SpaceAccess,
+	access: OwnerWay,
 	space: string | null,
 	work: (
 		tx: TransactionSQL,

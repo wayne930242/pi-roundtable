@@ -79,6 +79,7 @@ describe("a plan with a custom part", () => {
 		const row = {
 			id: "p",
 			space: null,
+			draft: null,
 			at: new Date(0),
 			kind: "plan" as const,
 			state: "open" as const,

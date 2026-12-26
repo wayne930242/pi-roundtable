@@ -10,6 +10,7 @@ import type {
 	SpaceView,
 } from "./api-types.ts";
 import { around } from "./around.ts";
+import { bylines, draftsOf } from "./builder/drafts.ts";
 import { coverOf } from "./cover.ts";
 import { isGuest } from "./guests/store.ts";
 import type { DataAsked } from "./input.ts";
@@ -59,7 +60,10 @@ export class SpaceViews {
 			if (isGuest(me) && !archived)
 				for (const space of shared)
 					guestCovers.push(await this.#cover(ask, access, space));
+			const scope = { team, owner: me };
 			return {
+				byline: access.owns ? await bylines(tx, scope, archived) : undefined,
+				drafts: access.owns && !archived ? await draftsOf(tx, scope) : [],
 				shown,
 				covers,
 				guestCovers,
@@ -77,6 +81,7 @@ export class SpaceViews {
 		const own = shown.map(
 			async (space, at): Promise<SpaceCard> => ({
 				...cardOf(space),
+				...found.byline?.get(space.id),
 				people: await this.#names(
 					seen.flatMap((one) =>
 						one.space === space.id && active.has(one.person) ? one.person : [],
@@ -97,6 +102,7 @@ export class SpaceViews {
 		);
 		return {
 			spaces: await Promise.all([...own, ...theirs]),
+			...(found.drafts.length && { drafts: found.drafts }),
 			archived: found.archived,
 		};
 	}

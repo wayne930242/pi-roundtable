@@ -14,12 +14,21 @@ export interface AskAct {
 /** The Space it is about, before anything else of the request is judged; null for a new one. */
 export async function askInput(
 	request: Request,
-): Promise<{ space: string | null; act(): AskAct }> {
-	const body = await read(request, "requestId", "space", "text", "saw");
+): Promise<{ space: string | null; draft: string | null; act(): AskAct }> {
+	const body = await read(
+		request,
+		"requestId",
+		"space",
+		"draft",
+		"text",
+		"saw",
+	);
 	const { space = null, text } = body;
 	if (space !== null && typeof space !== "string") throw badRequest();
+	if (body.draft !== undefined && body.space !== undefined) throw badRequest();
 	return {
 		space,
+		draft: body.draft === undefined ? null : requestId(body.draft),
 		act() {
 			if (
 				typeof text !== "string" ||
@@ -93,15 +102,22 @@ export async function versionInput(
 /** Which talk is asked for, and before which of its rows. */
 export function talkInput(url: string): {
 	space: string | null;
+	draft: string | null;
 	before?: string;
 } {
 	// pi-lens-ignore: unchecked-throwing-call -- the server builds request.url, always an absolute URL
 	const params = new URL(url).searchParams;
-	if ([...params.keys()].some((key) => key !== "space" && key !== "before"))
+	if (
+		(params.has("draft") && params.has("space")) ||
+		[...params.keys()].some(
+			(key) => key !== "space" && key !== "before" && key !== "draft",
+		)
+	)
 		throw badRequest();
 	const before = params.get("before");
 	return {
 		space: params.get("space"),
+		draft: params.has("draft") ? requestId(params.get("draft")) : null,
 		...(before !== null && { before: requestId(before) }),
 	};
 }
