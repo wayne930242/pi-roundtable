@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.66.1] - 2026-12-26
+
+### Fixed
+
+- 0.66.0 was tagged but never published: its release run stopped on a test of the browser check for custom parts before any package was published. 0.66.1 carries 0.66.0's changes.
+- The browser check of a custom part starts counting how long the page has stood still when the part opens. It could press while the part was still moving, and then refuse a part whose button works.
+
 ## [0.66.0] - 2026-12-26
 
 ### Added
