@@ -92,6 +92,84 @@ test("writes during a check count on the sample day, newest last, even before da
 	}
 });
 
+for (const hour of ["03:00", "08:00"]) {
+	test(`at ${hour} UTC only real today moves to the sample day on add and change`, async () => {
+		const now = new Date(`2026-12-26T${hour}:00Z`);
+		const today =
+			hour === "03:00" ? "2026-12-25T07:20:00.000Z" : now.toISOString();
+		const server = new CheckServer(space, true, now);
+		const add = async (at: string, sys = 120) =>
+			(
+				await server.ask<{ record: QueryRow }>("spaces/example/records", {
+					method: "POST",
+					body: {
+						requestId: crypto.randomUUID(),
+						kind: "bp",
+						at,
+						vals: { sys, dia: 75 },
+					},
+				})
+			).record;
+		const change = async (row: QueryRow, at: string) =>
+			(
+				await server.ask<{ record: QueryRow }>(
+					`spaces/example/records/${row.id}`,
+					{
+						method: "PATCH",
+						body: { requestId: crypto.randomUUID(), version: row.version, at },
+					},
+				)
+			).record;
+		expect((await add(now.toISOString())).at).toBe(today);
+		for (const days of [1, 30]) {
+			const planned = new Date(now.getTime() + days * 86_400_000).toISOString();
+			const tomorrow = await add(planned);
+			expect(tomorrow.at).toBe(planned);
+			const moved = await change(tomorrow, now.toISOString());
+			expect(moved.at).toBe(today);
+			expect((await change(moved, planned)).at).toBe(planned);
+		}
+	});
+}
+
+test("moving the newest check entry earlier also changes the day's last reading", async () => {
+	const server = new CheckServer(
+		{
+			...space,
+			def: {
+				...def,
+				queries: {
+					last: { from: "bp", pick: "rows", daily: "last", of: "sys", days: 1 },
+				},
+			},
+		},
+		true,
+		new Date("2026-12-26T08:00:00Z"),
+	);
+	const read = async () =>
+		(await server.ask<SpaceData>("spaces/example/data")).answers.last?.value;
+	for (const sys of [120, 130]) {
+		const { record } = await server.ask<{ record: QueryRow }>(
+			"spaces/example/records",
+			{
+				method: "POST",
+				body: {
+					kind: "bp",
+					at: `2026-12-26T0${sys === 120 ? 7 : 8}:00:00Z`,
+					vals: { sys, dia: 75 },
+				},
+			},
+		);
+		expect(await read()).toBe(sys);
+		if (sys === 130)
+			await server.ask(`spaces/example/records/${record.id}`, {
+				method: "PATCH",
+				body: { version: 1, at: "2026-12-26T06:00:00Z" },
+			});
+	}
+	expect(await read()).toBe(120);
+});
+
 test("a year has a year of values and respects shorter limits", async () => {
 	const { year, limited } = await data("2026-05-01T18:24:00Z");
 	const rows = year?.rows ?? [];
