@@ -61,6 +61,74 @@ const chart: El = {
 };
 const bp: El = { type: "Numbers", props: { lead: "bp_last", rest: [] } };
 
+for (const locale of [undefined, "zh-TW"] as const) {
+	test(`source notices join every pair of states cleanly (${locale ?? "en"})`, async () => {
+		try {
+			await loadBuiltInMessages(locale);
+			await open(pageOf({ nums: numbers("watch") }));
+			for (const at of [null, "2026-01-31T07:12:00Z"])
+				for (const status of [
+					{},
+					{ busy: true },
+					{ failed: true },
+					{ busy: true, failed: true },
+				] as const)
+					for (const filling of [false, true])
+						for (const incomplete of [false, true]) {
+							await watch({
+								at,
+								...status,
+								...(filling && { filling: true }),
+								...(incomplete && { incomplete: true }),
+							});
+							const line = f.find(".space-copy span")?.textContent ?? "";
+							expect(line).not.toBe("");
+							expect(line).not.toMatch(/[.,。，·] *[.,。，·]/u);
+							expect(
+								line.includes(translate(" · older days are still coming")),
+							).toBe(filling);
+							expect(
+								line.includes(translate(" · some older days are unavailable")),
+							).toBe(incomplete);
+						}
+		} finally {
+			await loadBuiltInMessages(undefined);
+		}
+	});
+
+	test(`empty source charts distinguish no data, fetching and failure (${locale ?? "en"})`, async () => {
+		try {
+			await loadBuiltInMessages(locale);
+			server = spaceServer([{ def: pageOf({ chart }), empty: true }]);
+			await f.open(server);
+			await f.show();
+			const words = () => f.find(".space-plot-none")?.textContent ?? "";
+			expect(words()).toContain(
+				translate("Nothing from {name} yet", { name: "Watch" }),
+			);
+			expect(words()).not.toContain(
+				translate("Nothing recorded yet. The chart starts with the first one."),
+			);
+			for (const state of [
+				{ busy: true },
+				{ filling: true },
+				{ busy: true, failed: true },
+			] as const) {
+				await watch(state);
+				expect(words()).toContain(
+					translate("Asking {name} for numbers", { name: "Watch" }),
+				);
+			}
+			await watch({ failed: true, filling: true });
+			expect(words()).toContain(
+				translate("{name} could not be reached.", { name: "Watch" }),
+			);
+		} finally {
+			await loadBuiltInMessages(undefined);
+		}
+	});
+}
+
 test("a last number that is not of today says of which day it is", async () => {
 	const now = new Date();
 	server = spaceServer();

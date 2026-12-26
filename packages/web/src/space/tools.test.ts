@@ -190,6 +190,35 @@ describeDb("what knights do in the Spaces of their owner", () => {
 		expect(outline).not.toContain(WORD);
 	});
 
+	test("space_read identifies a daily sum and gives only the days and totals", async () => {
+		const def = structuredClone(health);
+		def.queries.totals = {
+			from: "bp",
+			pick: "rows",
+			of: "sys",
+			daily: "sum",
+			days: 7,
+			order: "old",
+		};
+		const space = await seeded({ defs: [def] });
+		const today = dayOf(new Date().toISOString(), "UTC");
+		await seedRecords(
+			host.sql,
+			{ team: host.team, owner: OWNER, space },
+			[121, 130].map((sys) => ({
+				kind: "bp",
+				at: `${today}T00:00:00Z`,
+				vals: { sys, dia: 60, note: WORD },
+			})),
+		);
+		const { turn } = turnOf();
+		expect(await calls.read({ space }, turn)).toContain("daily sum");
+		const answer = await calls.read({ space, query: "totals", days: 1 }, turn);
+		expect(answer).toContain("daily sum");
+		expect(answer).toContain(`{"day":"${today}","value":251}`);
+		expect(answer).not.toContain(WORD);
+	});
+
 	test("a last answer identifies someone else's entry only in the knight's reply", async () => {
 		const space = await seeded();
 		const { turn } = turnOf();
