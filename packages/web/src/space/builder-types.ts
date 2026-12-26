@@ -86,6 +86,8 @@ export type PlanFault =
 	| "archived"
 	/** The login that pressed has ended, or its person is no owner now. */
 	| "signed_out"
+	/** The knight who asked is no longer active. */
+	| "knight_off"
 	/** Something it names is gone since it was drawn. */
 	| "knight_gone"
 	| "schedule_gone"

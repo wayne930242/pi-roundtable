@@ -23,8 +23,10 @@ export const heldOf = ({
 export async function reopened(
 	host: OwnerAppOptions,
 	{ team, owner }: Scope,
-	{ actor, session, until }: HeldLogin = {},
+	login?: HeldLogin,
 ): Promise<SpaceAccess> {
+	if (!login) throw missing();
+	const { actor, session, until } = login;
 	const who = await host.authenticator.recheck({ actor, session });
 	if ("refusal" in who || who.visitor.principal.id !== owner) throw missing();
 	const access = spaceAccess(host, {

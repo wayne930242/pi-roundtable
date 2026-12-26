@@ -18,6 +18,10 @@ export const BUILDER = {
 	rounds: 3,
 	/** Requests of one owner in an hour. */
 	hourly: 20,
+	knightHourly: 10,
+	knightSpaces: 25,
+	/** Follow a job owned by another process. */
+	watchMs: 5_000,
 	/** How long a run belongs to its process without a word from it, and how often it gives one. */
 	leaseMs: 30_000,
 	beatMs: 10_000,

@@ -119,8 +119,11 @@ export class SpaceSync {
 				const { database } = this.host;
 				if (over) return;
 				for (const id of what.ids) await access.see(database, id);
-				for (const id of what.talk ?? [])
-					if (id !== "new") await access.open(database, id);
+				for (const id of what.talk ?? []) {
+					if (!access.owns) throw new Error("only an owner has a Builder talk");
+					if (id !== "new" && !id.startsWith("new:"))
+						await access.open(database, id);
+				}
 			});
 			if (access.veto() || !active(c) || c.speakerId !== access.speaker) return;
 			this.sockets.deliver(

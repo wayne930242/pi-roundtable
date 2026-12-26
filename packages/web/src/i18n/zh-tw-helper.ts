@@ -115,6 +115,8 @@ export const ZH_TW_HELPER: Readonly<Record<string, string>> = {
 		"這個空間剛才封存了，不能再改。",
 	"The sign-in ended before it was done. Try again now.":
 		"還沒做完，登入就結束了。現在再試一次。",
+	"The knight who asked is gone. Ask another knight or try again here.":
+		"交代這件事的騎士已不在了。請別的騎士幫忙，或在這裡再試一次。",
 	"A knight in the drawing is gone. Tell me who takes over.":
 		"圖裡的一位騎士不在了。跟我說要換誰。",
 	"A schedule in the drawing is gone. Tell me which one to show instead.":

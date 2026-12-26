@@ -12,6 +12,7 @@ import {
 	builderHost,
 	uuid,
 } from "../../testing/builder-host.ts";
+import { ofType } from "../../testing/e-host.ts";
 import { personOf, shareWith } from "../../testing/shared-space.ts";
 import { OTHER, OWNER } from "../../testing/space-host.ts";
 import { seedSpace } from "../../testing/space-seed.ts";
@@ -138,6 +139,7 @@ describeDb("a knight asks the Builder", () => {
 	});
 	test("the knight's question and answer move together, leaving the owner's drawing alone", async () => {
 		const mine = await host.drawn("My own", JSON.parse(answer(sheet("Mine"))));
+		const page = await host.page();
 		const request = job();
 		const work = await ask(request);
 		const first = await host.model.next();
@@ -160,6 +162,12 @@ describeDb("a knight asks the Builder", () => {
 				.status,
 		).toBe(404);
 		const on = `new:${draft}`;
+		expect(await page.take(ofType("spaces"))).toEqual({
+			type: "spaces",
+			ids: [],
+			talk: [on],
+		});
+		page.close();
 		await expect(ask(job(on))).rejects.toThrow(/at work/);
 		first.answer(JSON.stringify({ say: "Which day?" }));
 		const question = await work.report;
@@ -404,6 +412,26 @@ describeDb("a knight asks the Builder", () => {
 			expect((await host.view(request.on)).version).toBe(1);
 		}
 	});
+	test("the role is checked again inside the swap, after the version is written", async () => {
+		const { sql } = host;
+		const space = await seed();
+		const reach = HeldTurn.prototype.reach;
+		const gate = spyOn(HeldTurn.prototype, "reach").mockImplementation(
+			async function (this: HeldTurn, ...args: Parameters<HeldTurn["reach"]>) {
+				await reach.apply(this, args);
+				if (args[1] === "live")
+					await sql`UPDATE principals SET disabled_at=now() WHERE id=${OWNER}`;
+			},
+		);
+		try {
+			const { plan } = await run(space, answer(sheet("Late change")));
+			expect(plan).toMatchObject({ state: "failed", why: "signed_out" });
+		} finally {
+			gate.mockRestore();
+			await sql`UPDATE principals SET disabled_at=NULL WHERE id=${OWNER}`;
+		}
+		expect((await host.versions(space)).versions).toHaveLength(1);
+	});
 	test("the page can stop a knight thinking and answer on that draft", async () => {
 		const request = job();
 		const work = await ask(request);
@@ -442,6 +470,28 @@ describeDb("a knight asks the Builder", () => {
 		call.answer(answer(sheet("Not approved")));
 		await host.settled(id, "open");
 		await expect(ask(job(space))).rejects.toThrow(link(space));
+	});
+	test("the coordinator can dispatch, but not to an archived or busy Space", async () => {
+		const space = await seed();
+		const request = {
+			...job(space),
+			knight: { name: "guide", displayName: "Guide" },
+		};
+		const work = await ask(request);
+		await host.model.next();
+		await expect(ask(job(space))).rejects.toThrow(/at work/);
+		expect(
+			await host.refusal(
+				host.request("/talk", "POST", {
+					space,
+					requestId: uuid(),
+					text: "Wait",
+				}),
+			),
+		).toEqual([409, "busy"]);
+		await work.stop();
+		await host.sql`UPDATE web_spaces SET archived_at=now() WHERE id=${space}`;
+		await expect(ask(job(space))).rejects.toThrow(/archived/);
 	});
 	test("the hourly allowance is separate, and the last five shelf spaces belong to the owner", async () => {
 		const before = BUILDER.knightHourly;

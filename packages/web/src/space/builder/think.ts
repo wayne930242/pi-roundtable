@@ -1,6 +1,5 @@
 import type { SQL } from "bun";
 import { type ConsolePresentation, message } from "../../features.ts";
-import type { SpaceAccess } from "../access.ts";
 import type { Cloth } from "../api-types.ts";
 import type { Definitions } from "../definitions.ts";
 import { entryKinds } from "../parts.ts";
@@ -16,6 +15,7 @@ import { drawingState } from "./draw-samples.ts";
 import { fitting, runQueries } from "./fitness.ts";
 import { hereOf } from "./here.ts";
 import { instructionsFor } from "./instructions.ts";
+import type { OwnerWay } from "./knight-way.ts";
 import { BUILDER } from "./limits.ts";
 import { bothIn } from "./on-page.ts";
 import { PlanError, type Planned } from "./plan.ts";
@@ -40,7 +40,7 @@ export interface Base {
 }
 export async function baseOf(
 	sql: SQL,
-	access: SpaceAccess,
+	access: OwnerWay,
 	definitions: Definitions,
 	id: string | null,
 ): Promise<Base | undefined> {
@@ -70,12 +70,14 @@ export async function askedOf(
 	id: string,
 	base: Base | undefined,
 	world: World,
+	knight = false,
 ): Promise<Asked> {
 	const me = await wordsBefore(sql, talk, id);
-	const drawn = await drawnIn(sql, talk);
+	const drawn = await drawnIn(sql, talk, knight);
 	return {
 		request: me.text,
-		talk: await saidBefore(sql, talk, me.id),
+		...(knight && { asked_by: "knight" as const }),
+		talk: await saidBefore(sql, talk, me.id, knight),
 		...(base && { space: base }),
 		...(drawn && { drawn }),
 		world,

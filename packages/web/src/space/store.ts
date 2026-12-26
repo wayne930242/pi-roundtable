@@ -1,11 +1,13 @@
 import type { SQL, TransactionSQL } from "bun";
 import type { OwnerAppOptions } from "../app/app-options.ts";
 import { missing } from "../app/task-http.ts";
-import type { OpenSpace, SpaceAccess } from "./access.ts";
+import type { OpenSpace } from "./access.ts";
 import type { PlanLive, VersionUsed } from "./api-types.ts";
 import { type Audience, transition, withAudience } from "./builder/audience.ts";
 import { type TriedPart, wasTried, withCode } from "./builder/custom-build.ts";
 import type { VersionAct } from "./builder/input.ts";
+import type { OwnerWay } from "./builder/knight-way.ts";
+import { BUILDER } from "./builder/limits.ts";
 import { PlanError, type Planned } from "./builder/plan.ts";
 import {
 	type HeldTurn,
@@ -13,6 +15,7 @@ import {
 	moveTalk,
 	replaceOthers,
 } from "./builder/turns.ts";
+import { waitsFor } from "./builder/unseen.ts";
 import { untried } from "./builder/untried.ts";
 import type { Definitions } from "./definitions.ts";
 import { LIMITS } from "./limits.ts";
@@ -24,7 +27,7 @@ import type { NameAsk, SpaceChanged } from "./share-types.ts";
 /** How many Spaces an owner has that are not archived. */
 export async function countSpaces(
 	sql: SQL | TransactionSQL,
-	{ team, me }: SpaceAccess,
+	{ team, me }: OwnerWay,
 ): Promise<number> {
 	const [{ n }]: [{ n: number }] = await sql`SELECT count(*)::int AS n
 		FROM web_spaces WHERE team_id = ${team} AND owner_id = ${me} AND archived_at IS NULL`;
@@ -50,7 +53,7 @@ export interface SpaceDone {
 export class SpaceStore {
 	constructor(
 		private readonly app: OwnerAppOptions,
-		private readonly access: SpaceAccess,
+		private readonly access: OwnerWay,
 		private readonly definitions: Definitions,
 	) {}
 
@@ -83,12 +86,16 @@ export class SpaceStore {
 		{ turn, tried: fresh = [] }: Extract<SpaceCommand, { do: "swap" }>,
 		check: () => Promise<Audience | undefined>,
 	): Promise<PlanLive | null> {
-		const { base, body } = await turn.read(tx, true);
+		const { base, body, draft } = await turn.read(tx, true);
 		const drawn = body.plan;
 		if (!drawn) throw new Error("a plan without a drawing cannot go live");
 		if (space?.archivedAt) throw new PlanError("archived");
 		if (space && space.cur !== base) throw new PlanError("moved");
-		if (!space && (await countSpaces(tx, this.access)) >= LIMITS.spaces)
+		if (
+			!space &&
+			(await countSpaces(tx, this.access)) >=
+				(body.grant ? BUILDER.knightSpaces : LIMITS.spaces)
+		)
 			throw new PlanError("too_many");
 		const live = space && (await this.definitions.live(tx, space)).def;
 		// The one place where a version goes live, so whatever else went wrong ends here.
@@ -108,7 +115,13 @@ export class SpaceStore {
 		)
 			throw new PlanError("no_tester");
 		const plan = { ...drawn, def: withCode(drawn.def, tried) };
-		if (live) {
+		if (body.grant) {
+			const waiting = waitsFor(plan, space, live, await check());
+			if (waiting) {
+				await turn.pause(tx, { stamp, tried }, waiting);
+				return null;
+			}
+		} else if (live) {
 			const readers = await check();
 			const needed = readers?.compare(live)(plan.def, drawn.mark, true);
 			if (
@@ -123,7 +136,7 @@ export class SpaceStore {
 		await this.#keepCode(tx, tried);
 		const made = space
 			? await this.#append(tx, space, plan, turn.id)
-			: await this.#create(tx, plan, turn.id);
+			: await this.#create(tx, plan, turn.id, draft);
 		const done = {
 			...made,
 			before: plan.from,
@@ -167,6 +180,7 @@ export class SpaceStore {
 		tx: TransactionSQL,
 		{ name, cloth, def, did }: Planned,
 		plan: string,
+		draft: string | null,
 	) {
 		const { team, me } = this.access;
 		const id = crypto.randomUUID() as string;
@@ -174,7 +188,7 @@ export class SpaceStore {
 			VALUES (${team}, ${me}, ${id}, ${name}, ${cloth}, 1)`;
 		await tx`INSERT INTO web_space_versions (team_id, owner_id, space_id, n, name, cloth, def, say, plan_id)
 			VALUES (${team}, ${me}, ${id}, 1, ${name}, ${cloth}, ${JSON.stringify(def)}::text::jsonb, ${did}, ${plan})`;
-		await moveTalk(tx, this.access.scope, id);
+		await moveTalk(tx, this.access.scope, id, draft);
 		return { space: id, version: 1 };
 	}
 

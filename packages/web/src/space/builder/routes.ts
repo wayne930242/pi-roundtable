@@ -24,7 +24,10 @@ import {
 	transition,
 	withAudience,
 } from "./audience.ts";
+import { checkDraft, versionsBy } from "./drafts.ts";
 import { askInput, pressInput, talkInput, versionInput } from "./input.ts";
+import { askKnight } from "./knight-ask.ts";
+import type { KnightAsk } from "./knight-way.ts";
 import { BUILDER } from "./limits.ts";
 import { heldOf } from "./login.ts";
 import {
@@ -45,6 +48,7 @@ import {
 	lockTalk,
 	settle,
 	startRun,
+	talkName,
 	turnOf,
 	turnsOf,
 } from "./turns.ts";
@@ -54,6 +58,10 @@ export class BuilderApi {
 	readonly runs: BuilderRuns;
 	constructor(private readonly host: BuilderHost) {
 		this.runs = new BuilderRuns(host);
+	}
+
+	ask(job: KnightAsk, linkOf: (id: string) => string) {
+		return askKnight(this.host, this.runs, job, linkOf);
 	}
 
 	/** Undefined for a path that is not the Builder's. */
@@ -70,8 +78,8 @@ export class BuilderApi {
 		if (id === "talk") {
 			if (area !== undefined) throw missing();
 			if (method === "GET") {
-				const { space, before } = talkInput(url);
-				return json(await this.#talk(access, space, before));
+				const { space, draft, before } = talkInput(url);
+				return json(await this.#talk(access, space, draft, before));
 			}
 			if (method === "POST")
 				return json(await this.#ask(request, access, admission));
@@ -94,11 +102,13 @@ export class BuilderApi {
 	async #talk(
 		access: SpaceAccess,
 		space: string | null,
+		draft: string | null,
 		before: string | undefined,
 	): Promise<TalkView> {
 		const { database } = this.host.app;
 		if (space !== null) await access.open(database, space);
-		const talk = { ...access.scope, space };
+		const talk = { ...access.scope, space, draft };
+		await checkDraft(database, talk);
 		const rows = await turnsOf(database, talk, {
 			...(before !== undefined && { before }),
 			limit: BUILDER.turns + 1,
@@ -115,6 +125,7 @@ export class BuilderApi {
 				(await this.#told(access, [last]))[0]);
 		return {
 			space,
+			...(draft && { draft }),
 			turns,
 			earlier: rows.length > BUILDER.turns,
 			busy: await busyIn(database, talk),
@@ -195,16 +206,16 @@ export class BuilderApi {
 		admission: Authenticated,
 	): Promise<TalkAsked> {
 		const { database } = this.host.app;
-		const { space, act } = await askInput(request);
+		const { space, draft, act } = await askInput(request);
+		const talk = { ...access.scope, space, draft };
 		// The right comes before the form, as everywhere below a Space.
 		if (space !== null) await access.open(database, space);
 		const { requestId, text, saw } = act();
 		await access.recheck();
 		const by = crypto.randomUUID();
 		const { ids, again } = await database.begin(async (tx) => {
-			const talk = { ...access.scope, space };
 			const open = await lockTalk(tx, access, space);
-			const asked = markOf(space, "ask", text, saw);
+			const asked = markOf(draft ? talkName(talk) : space, "ask", text, saw);
 			const before = await receiptOf<{ me: string; plan: string }>(
 				tx,
 				access,
@@ -212,6 +223,7 @@ export class BuilderApi {
 				asked,
 			);
 			if (!before) {
+				await checkDraft(tx, talk);
 				if (open?.archivedAt) throw new SpaceError("archived");
 				if (await busyIn(tx, talk)) throw new SpaceError("busy");
 				// Words are about the plan they were said to, and he may not have seen this one.
@@ -228,7 +240,7 @@ export class BuilderApi {
 			await access.check(tx);
 			return { ids, again: !!before };
 		});
-		if (!again) this.#begin(access, ids.plan, by, space);
+		if (!again) this.#begin(access, ids.plan, by, talkName(talk));
 		const me = await turnOf(database, access.scope, ids.me);
 		const [told] = me ? await this.#told(access, [me]) : [];
 		if (told?.kind !== "me") throw missing();
@@ -309,10 +321,10 @@ export class BuilderApi {
 				return done;
 			},
 		);
-		if (done === "begun") this.#begin(access, id, by, seen.space);
+		if (done === "begun") this.#begin(access, id, by, talkName(seen));
 		else if (done !== "again") {
 			if (done === "halted") this.runs.halt(id);
-			this.host.sync.talked(access.me, seen.space);
+			this.host.sync.talked(access.me, talkName(seen));
 		}
 		const turn = await this.#turn(access, id);
 		if (turn.kind !== "plan") throw new SpaceError("changed");
@@ -322,9 +334,12 @@ export class BuilderApi {
 	async #stop(
 		tx: TransactionSQL,
 		{ scope }: SpaceAccess,
-		{ id, state, step }: TurnRow,
+		{ id, state, step, body }: TurnRow,
 	): Promise<"halted"> {
-		if (state !== "building" || step === "swap")
+		if (
+			(state !== "building" && !(state === "thinking" && body.grant)) ||
+			step === "swap"
+		)
 			throw new SpaceError("changed");
 		await settle(tx, scope, id, { state: "stopped" });
 		return "halted";
@@ -342,7 +357,8 @@ export class BuilderApi {
 		const { id, state, space, body } = row;
 		if (state !== "open" && state !== "failed" && state !== "stopped")
 			throw new SpaceError("changed");
-		if (await busyIn(tx, { ...scope, space })) throw new SpaceError("busy");
+		if (await busyIn(tx, { ...scope, space, draft: row.draft }))
+			throw new SpaceError("busy");
 		if (!body.plan) {
 			await this.#room(tx, access, space);
 			await countHour(tx, scope);
@@ -397,12 +413,20 @@ export class BuilderApi {
 			live,
 			BUILDER.versions,
 		);
+		const authors = await versionsBy(
+			app.database,
+			access.scope,
+			id,
+			rows.map((row) => row.n),
+		);
 		const versions: SpaceVersion[] = [];
 		for (const { n, say, at, def: opens } of rows) {
 			const time = at.toISOString();
 			const told =
 				opens && n !== version && compare(opens, transition(id, version, n));
+			const from = authors.get(n);
 			versions.push({
+				...(from && { from }),
 				n,
 				say,
 				at: time,

@@ -7,12 +7,13 @@ import type { World } from "./world.ts";
 
 /** A row of the talk as the model reads it. */
 export type Said =
-	| { who: "owner"; said: string }
+	| { who: "owner" | "knight"; said: string }
 	| { who: "you"; said: string }
 	| { who: "you"; drew: string; became: PlanState };
 
 export interface Asked {
 	request: string;
+	asked_by?: "knight";
 	talk: Said[];
 	/** The Space as it is live; none for a new one. */
 	space?: { name: string; cloth: Cloth; def: SpaceDef };
@@ -35,12 +36,13 @@ const QUOTED = 2000;
  * other conversation has a way in.
  */
 export function messageOf(
-	{ request, talk, space, drawn, world }: Asked,
+	{ request, asked_by, talk, space, drawn, world }: Asked,
 	retry?: Retry,
 	presentation?: ConsolePresentation,
 ): string {
 	return JSON.stringify({
 		request,
+		asked_by,
 		words: {
 			space: message(presentation, "Space"),
 			helper: message(presentation, "Helper"),
