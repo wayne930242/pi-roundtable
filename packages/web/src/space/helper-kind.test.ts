@@ -395,6 +395,48 @@ describeDb("the Space Builder as a built-in helper", () => {
 		expect(reports()).toHaveLength(2);
 	}, 15000);
 
+	test("the room stores only the outcome of a question, a wait and an owner's stop", async () => {
+		await boot();
+		const lastCard = async () => {
+			const path = `rooms/${encodeURIComponent(channel)}/messages`;
+			const { messages } = await host.ok<MessagesView>(
+				host.call(path, "GET", "owner"),
+			);
+			return messages.findLast((m) => m.intercom);
+		};
+		await dispatch();
+		await answer({ say: "Which day?" });
+		const question = await lastCard();
+		await dispatch();
+		await answer(answerFor(sheet("Today", true)));
+		const waiting = await lastCard();
+		await dispatch();
+		await host.model.next();
+		const draft = (await host.shelf()).drafts?.find(
+			(d) => d.state === "thinking",
+		);
+		const { last } = await host.ok<TalkView>(
+			host.request(`/talk?draft=${draft?.id}`),
+		);
+		if (!last) throw new Error("missing plan");
+		await host.press("stop", last.plan);
+		await until(async () => reports()[2]);
+		const stopped = await lastCard();
+		expect([question, waiting, stopped].map((m) => m?.intercom)).toMatchObject([
+			{ stateOnly: true, kind: "answered", outcome: "question" },
+			{ stateOnly: true, kind: "answered", outcome: "waiting" },
+			{ stateOnly: true, kind: "failed", outcome: "stopped" },
+		]);
+		expect([question, waiting, stopped].map((m) => m?.text)).toEqual([
+			"Done.",
+			"Done.",
+			"Not done.",
+		]);
+		expect(JSON.stringify([question, waiting, stopped])).not.toMatch(
+			/Which day|Please check|He stopped it/,
+		);
+	}, 15000);
+
 	test("a task handoff waits for the live link in the call itself", async () => {
 		await boot({ routing: "path" });
 		const team = host.services.get(AGENTS).team;
@@ -518,6 +560,7 @@ describeDb("the Space Builder as a built-in helper", () => {
 				text: "Not done.",
 				intercom: { stateOnly: true },
 			});
+			expect(cards[1]?.intercom).not.toHaveProperty("outcome");
 			expect(reports()).toHaveLength(0);
 			expect(await peer.reports()).toBe(0);
 		} finally {

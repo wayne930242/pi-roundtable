@@ -1,5 +1,19 @@
 import { expect, test } from "bun:test";
+import { instructionsFor } from "./instructions.ts";
 import { watchForReport } from "./report.ts";
+
+test("the Builder describes the Space even when the request asks for a link and approval", () => {
+	for (const checker of [false, true]) {
+		const prompt = instructionsFor(checker);
+		expect(prompt).toContain(
+			"Only the host tells about links, approval and what goes live",
+		);
+		expect(prompt).toContain(
+			"`will`, `did` and `say` describe only what the Space will have",
+		);
+		expect(prompt).not.toContain("one press then makes it live");
+	}
+});
 
 test("a failed read waits for the next signal, even one that raced the read", async () => {
 	let reads = 0,

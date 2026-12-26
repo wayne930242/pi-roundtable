@@ -38,6 +38,7 @@ test("the knight's request is his, with his face, and a plan that allows a stop 
 	).not.toBeNull();
 	await f.press("Do not build it");
 	await f.wait("Stopped.");
+	expect(f.text()).not.toContain("Discard draft");
 	expect(b.presses()[0]?.path).toEndWith("/stop");
 });
 
@@ -119,6 +120,7 @@ for (const width of [390, 1280])
 		expect(f.find(".space-yes")?.textContent).toContain(
 			"This button speaks in your name",
 		);
+		expect(f.find(".space-yes")?.textContent).toContain("Discard draft");
 		expect(f.find(".space-here")?.textContent).toContain(text);
 		expect(f.find(".space-here details:not([open])")).toBeNull();
 		await f.press("Change something");
@@ -155,6 +157,41 @@ test("a draft that has ended leads back to the shelf, never to another new Space
 	expect(f.find(`a[href="${hrefFor("space")}"]`)).not.toBeNull();
 	expect(f.box()).toBeNull();
 	expect(f.book.talks.on).toBe(true);
+});
+
+test("only a finished draft offers to discard, and it leaves the talk even without a socket", async () => {
+	const b = builderServer();
+	const plan = dispatch(b);
+	await f.start({ over: b, at: key });
+	expect(f.text()).not.toContain("Discard draft");
+	b.fail("no_idea", {}, key);
+	await f.told(key);
+	expect(f.said()).toContain("Discard draft");
+	await f.press("Discard draft");
+	await f.until(
+		() => f.text().includes("This draft is no longer here."),
+		"discarded draft",
+	);
+	expect(
+		b.server.calls.find((call) => call.path === "spaces/talk/discard")?.body,
+	).toMatchObject({ draft, last: plan.id });
+	expect(f.box()).toBeNull();
+});
+
+test("a question can be put away without answering it", async () => {
+	const b = builderServer();
+	dispatch(b);
+	b.say("Which day?", key);
+	await f.start({ over: b, at: key });
+	expect(f.said()).toContain("Discard draft");
+	await f.type(".space-helper textarea", "Monday");
+	await f.press("Discard draft");
+	await f.until(
+		() => f.text().includes("This draft is no longer here."),
+		"discarded question",
+	);
+	expect(f.text()).toContain("Monday");
+	expect(b.asks()).toHaveLength(0);
 });
 
 test("a failed draft says why and takes another request there", async () => {
