@@ -39,9 +39,18 @@ export function savedChain({
 	chainId,
 	speaker,
 	provenance,
+	helperHandoff,
 	cause,
 }: Chain): Chain {
-	return { messages, helperMessages, chainId, speaker, provenance, cause };
+	return {
+		messages,
+		helperMessages,
+		chainId,
+		speaker,
+		provenance,
+		helperHandoff,
+		cause,
+	};
 }
 
 /** Messages between agents: each runs the target's turn, then wakes the sender with the answer. */

@@ -46,6 +46,8 @@ export interface Chain {
 	speaker: Speaker;
 	/** The initial request and every agent it wakes share the handoff's approval rules. */
 	provenance?: "handoff";
+	/** An opening task inherits the handoff for helper admission only, not approval. */
+	helperHandoff?: true;
 	/** What started the run when no person's message did; every agent it wakes acts because of it. */
 	cause?: TurnCause;
 	/** The id a task's history keeps the turn under; an agent it wakes elsewhere has none. */

@@ -237,7 +237,7 @@ describeDb("built-in helper fault isolation", () => {
 		}
 		expect(early).not.toBe("still pending");
 		expect(turnsOf("doctor")[0]?.text).toContain("Kept words");
-		const id = calls[0]?.id;
+		const id = calls[0]?.id ?? "missing";
 		for (let attempt = 1; attempt <= 2; attempt++) {
 			const until = Date.now() + 6000;
 			while (Date.now() < until) {

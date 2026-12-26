@@ -30,7 +30,7 @@ export function helperTurn(
 	caller: AgentTurnScope,
 	speaker: Speaker,
 ): Parameters<HelperKind["admits"]>[0] {
-	const provenance = ctx.turns.provenanceOf(caller);
+	const provenance = ctx.turns.helperProvenance(caller);
 	return {
 		via: caller.task ? "task" : "room",
 		speaker: { ...speaker },

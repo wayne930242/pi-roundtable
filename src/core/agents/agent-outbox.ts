@@ -23,6 +23,7 @@ interface OutboxFields {
 	speaker: Speaker;
 	/** A handoff remains one after a restart. Older entries have no provenance. */
 	provenance?: "handoff";
+	helperHandoff?: true;
 	/** What started the chain when no person did. Older entries have none. */
 	cause?: TurnCause;
 	/** The messages the chain had sent when the entry was stored. */

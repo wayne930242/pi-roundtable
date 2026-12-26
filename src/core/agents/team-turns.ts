@@ -125,8 +125,9 @@ export class TeamTurns {
 		return this.#chains.get(scope.session)?.speaker;
 	}
 
-	provenanceOf(scope: AgentTurnScope): Chain["provenance"] {
-		return this.#chains.get(scope.session)?.provenance;
+	helperProvenance(scope: AgentTurnScope): Chain["provenance"] {
+		const chain = this.#chains.get(scope.session);
+		return chain?.helperHandoff ? "handoff" : chain?.provenance;
 	}
 
 	/** What started that run, when no person's message did. */
@@ -258,6 +259,7 @@ export class TeamTurns {
 		provenance?: Chain["provenance"],
 		approval?: ScheduledApproval,
 		cause?: TurnCause,
+		helperHandoff?: true,
 	): Promise<TurnResult> {
 		const agent = this.#agentOf(channel);
 		return this.#turn(
@@ -265,7 +267,7 @@ export class TeamTurns {
 			this.#options.places.scopeOf(agent, channel),
 			channel,
 			text,
-			{ messages: 0, speaker, provenance, cause },
+			{ messages: 0, speaker, provenance, helperHandoff, cause },
 			{
 				approval: approval && { kind: "schedule", ...approval },
 				...(interactive ? { interactive: true } : { unattended: true }),

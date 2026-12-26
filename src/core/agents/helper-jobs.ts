@@ -185,12 +185,12 @@ export class HelperJobs {
 		try {
 			const kind = this.kinds().find((k) => k.name === entry.target);
 			const speaker = await this.messages.stillRunsAs(entry.speaker);
-			const turn = { speaker, via: entry.via, provenance: entry.provenance };
+			const provenance = entry.helperHandoff ? "handoff" : entry.provenance;
 			if (
 				!kind ||
 				!speaker ||
 				!this.#sender(entry.channel, entry.sender) ||
-				!kind.admits({ ...turn, speaker })
+				!kind.admits({ via: entry.via, provenance, speaker })
 			) {
 				this.host.options.logger.warn(
 					{ id: entry.id },
@@ -205,7 +205,7 @@ export class HelperJobs {
 				id: entry.jobId,
 				via: entry.via,
 				speaker: { ...speaker },
-				...(entry.provenance ? { provenance: entry.provenance } : {}),
+				...(provenance ? { provenance } : {}),
 				knight: { name: entry.sender, displayName: entry.knightDisplayName },
 				task: entry.text,
 				...(entry.on !== undefined ? { on: entry.on } : {}),

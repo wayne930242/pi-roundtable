@@ -151,6 +151,9 @@ export class TeamEditing {
 				creator: this.#ctx.options.store.agent(caller.name),
 				openIn: parseChannelKey(working).surface,
 				cause: this.#ctx.turns.causeOf(caller),
+				helperHandoff: this.#ctx.turns.helperProvenance(caller)
+					? true
+					: undefined,
 			},
 			{
 				name,
@@ -275,6 +278,7 @@ export class TeamEditing {
 			preset?: string | undefined;
 			/** What started the run it is made in, when no person's message did. */
 			cause?: TurnCause | undefined;
+			helperHandoff?: true;
 		},
 		input: {
 			name: string;
@@ -418,6 +422,7 @@ export class TeamEditing {
 					undefined,
 					undefined,
 					who.cause,
+					who.helperHandoff,
 				),
 			),
 		).catch((error: unknown) =>
