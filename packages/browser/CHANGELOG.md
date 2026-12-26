@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-26
+
+- Release in lockstep with pi-roundtable 0.67.0 (knights ask the Space Builder, daily totals in Spaces); no package-specific behavior changes.
+
 ## [0.66.1] - 2026-12-26
 
 - Release in lockstep with pi-roundtable 0.66.1 (Spaces, tagged as 0.66.0 and never published); no package-specific behavior changes.

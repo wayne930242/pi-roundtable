@@ -5,6 +5,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-26
+
+### Added
+
+- With Spaces and helpers on, your knights can use the built-in helper `space-builder` to make or change a Space, from a room or a task. Only an owner's own turn can ask; a turn that somebody else handed over cannot, nor can a schedule, a delegated task or a poll it started. If the Builder asks a question, the knight can answer it in the same draft.
+- The conversation shows one card per job. The card tells what was asked only where the owner who asked is the sole reader when it is posted; elsewhere it tells the state alone. It never carries the report.
+- Space charts can now show one value per day even when you make several entries that day. Choose the sum, average, count, last value, minimum or maximum. Numbers can show today’s result, and custom parts and `space_read` can read the daily series.
+- An empty chart of a source now says whether the source has no numbers yet, is still being asked or could not be reached. Notices about older days no longer start with two punctuation marks in a row.
+- A knight's request to the Space Builder has a draft of its own and leaves your conversation with the Builder alone. A change that another reader of the Space could notice, and a button that would speak in your name, wait for you to agree; other changes go live by themselves. Knights have their own limit of 10 requests an hour, apart from yours.
+- Rollback note: with 0.66.1, knights' drafts appear without attribution in your conversation about a new Space and move into the next Space you create there.
+- When a knight asks for a new Space, its draft stands on the shelf until the Space is made. Open it there or from the knight's link to answer a question, review the drawing or stop the work. A Space and its versions say which knight had them made, and the presets page lists the built-in helpers above your presets.
+
 ## [0.66.1] - 2026-12-26
 
 ### Fixed

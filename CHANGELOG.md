@@ -5,6 +5,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-26
+
+### Added
+
+- For plugins: the part `helperKinds` adds built-in helpers to `helper_preset_list`. `helper_create` hands your plugin a `HelperJob` and gets a `HelperRun` back; no temporary agent is made. In a task the answer comes back in the same call, in a room as a new turn, also after a restart or when another host takes the job over. With `private: true` the report follows the same privacy rules as the result of a private tool.
+- For surfaces: an `IntercomCard` with `stateOnly` carries only a status label instead of the request or the answer. Cards of a helper job name its handle in `peer.name`, the same on the request and on its end.
+- Upgrade and rollback: stop all 0.66.1 hosts before you upgrade. Before you roll back to 0.66.1, finish or stop all room jobs of helper kinds, because the older host can send a pending job to an agent with the kind's name, and finish or dismiss pending approvals, because it cannot list approvals while one carries the new mark of a handed-over turn.
+- pi-roundtable-web: With Spaces and helpers on, your knights can use the built-in helper `space-builder` to make or change a Space, from a room or a task. Only an owner's own turn can ask; a turn that somebody else handed over cannot, nor can a schedule, a delegated task or a poll it started. If the Builder asks a question, the knight can answer it in the same draft.
+- pi-roundtable-web: The conversation shows one card per job. The card tells what was asked only where the owner who asked is the sole reader when it is posted; elsewhere it tells the state alone. It never carries the report.
+- pi-roundtable-web: Space charts can now show one value per day even when you make several entries that day. Choose the sum, average, count, last value, minimum or maximum. Numbers can show today’s result, and custom parts and `space_read` can read the daily series.
+- pi-roundtable-web: An empty chart of a source now says whether the source has no numbers yet, is still being asked or could not be reached. Notices about older days no longer start with two punctuation marks in a row.
+- pi-roundtable-web: A knight's request to the Space Builder has a draft of its own and leaves your conversation with the Builder alone. A change that another reader of the Space could notice, and a button that would speak in your name, wait for you to agree; other changes go live by themselves. Knights have their own limit of 10 requests an hour, apart from yours.
+- pi-roundtable-web: Rollback note: with 0.66.1, knights' drafts appear without attribution in your conversation about a new Space and move into the next Space you create there.
+- pi-roundtable-web: When a knight asks for a new Space, its draft stands on the shelf until the Space is made. Open it there or from the knight's link to answer a question, review the drawing or stop the work. A Space and its versions say which knight had them made, and the presets page lists the built-in helpers above your presets.
+
 ## [0.66.1] - 2026-12-26
 
 ### Fixed
