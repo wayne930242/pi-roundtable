@@ -186,13 +186,12 @@ export class TeamEditing {
 					input,
 					signal,
 				);
-			const report = await createHelper(
+			return createHelper(
 				this.#ctx,
 				(who, fields, settings) => this.#create(who, fields, settings),
 				caller,
 				input,
 			);
-			return { report };
 		});
 		this.#helperChain = run.then(
 			() => undefined,

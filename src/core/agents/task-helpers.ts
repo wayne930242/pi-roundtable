@@ -18,7 +18,7 @@ import {
 } from "./agent-rules.ts";
 import { modelSetting, thinkingSetting } from "./agent-settings.ts";
 import { helperCounts } from "./helper-create.ts";
-import { dispatch, startKind } from "./helper-kinds.ts";
+import { dispatch } from "./helper-kinds.ts";
 import {
 	checkHelperGrant,
 	type HelperFields,
@@ -27,6 +27,7 @@ import {
 	presetAction,
 	withPreset,
 } from "./helper-preset-ops.ts";
+import { startKind, stopRun } from "./helper-run.ts";
 import { resolveLook } from "./team-looks.ts";
 import type { TeamContext } from "./team-options.ts";
 import { teamSelection } from "./team-selection.ts";
@@ -263,14 +264,12 @@ export class TaskHelpers {
 		const signal = AbortSignal.any([abort, cancel.signal]);
 		this.#jobs.set(job.id, { parent: job.knight.name, cancel });
 		try {
-			const run = await startKind(kind, job);
+			const run = await startKind(kind, job, ctx.options.logger, signal);
 			const cancelled = Promise.withResolvers<void>();
 			let stopping: Promise<void> | undefined;
 			const stop = () => {
 				cancelled.resolve();
-				stopping ??= run.stop().catch(() => {
-					ctx.options.logger.warn({ id: job.id }, "task helper stop failed");
-				});
+				stopping ??= stopRun(run, job.id, ctx.options.logger);
 			};
 			signal.addEventListener("abort", stop, { once: true });
 			if (signal.aborted) stop();

@@ -17,14 +17,26 @@ import { type AgentMessages, savedChain } from "./agent-messages.ts";
 import type { JobEntry } from "./agent-outbox.ts";
 import { helperChainLimitReason, helperReportText } from "./agent-prompt.ts";
 import { type Agent, isHelper } from "./agent-rules.ts";
-import { startKind } from "./helper-kinds.ts";
+import { makeRoom } from "./helper-create.ts";
+import { kindNamed } from "./helper-kinds.ts";
+import {
+	failedReport,
+	HelperStartTimeout,
+	startKind,
+	stopRun,
+} from "./helper-run.ts";
+import type { TeamContext } from "./team-options.ts";
 import {
 	type Chain,
 	MAX_HELPER_MESSAGES,
 	type TurnHost,
 } from "./team-turn-types.ts";
 
+// One retry at the next boot; after two timeouts even a broken plugin has a terminal answer.
+const MAX_TIMEOUTS = 2;
+
 interface Slot {
+	cancel: AbortController;
 	entry: JobEntry;
 	row?: number;
 	ready: PromiseWithResolvers<HelperRun | undefined>;
@@ -42,8 +54,14 @@ export class HelperJobs {
 	constructor(
 		private readonly host: TurnHost,
 		private readonly messages: AgentMessages,
-		private readonly kinds: () => readonly HelperKind[],
+		private readonly context?: () => TeamContext,
 	) {}
+
+	replacing(name: string) {
+		return [...this.#slots.values()].some(
+			(slot) => slot.entry.replaces?.name === name && !slot.finished,
+		);
+	}
 
 	count(parent?: string): number {
 		return [...this.#slots.values()].filter(
@@ -83,9 +101,11 @@ export class HelperJobs {
 	}
 
 	async #cancel(slot: Slot) {
+		slot.cancel.abort();
 		const run = await slot.ready.promise;
 		try {
-			if (run && !slot.finished) await run.stop();
+			if (run && !slot.finished)
+				await stopRun(run, slot.entry.jobId, this.host.options.logger);
 		} finally {
 			await this.#drop(slot);
 		}
@@ -99,6 +119,7 @@ export class HelperJobs {
 
 	#open(entry: JobEntry, row?: number): Slot {
 		const slot = {
+			cancel: new AbortController(),
 			entry,
 			row,
 			ready: Promise.withResolvers<HelperRun | undefined>(),
@@ -124,7 +145,7 @@ export class HelperJobs {
 		parent: Agent,
 		kind: HelperKind,
 		job: HelperJob,
-		makeRoom: () => Promise<string>,
+		oldest?: Agent,
 	): Promise<string> {
 		const chain = this.host.chains.get(caller.session);
 		if (!chain || this.#closed)
@@ -138,7 +159,7 @@ export class HelperJobs {
 		const record = currentRecord();
 		const origin = record ? { record, since: record.answers } : currentHop();
 		const channel = this.host.turnChannel(caller);
-		const said = await makeRoom();
+		let said = "";
 		if (
 			origin?.record.droppedSince(origin.since) ||
 			this.#closed ||
@@ -157,6 +178,9 @@ export class HelperJobs {
 			channel,
 			text: job.task,
 			on: job.on,
+			replaces: oldest?.finishedAt
+				? { name: oldest.name, finishedAt: oldest.finishedAt.getTime() }
+				: undefined,
 			...savedChain(chain),
 		});
 		origin?.record.onLeave(() => this.#stop(slot), origin.since);
@@ -165,11 +189,13 @@ export class HelperJobs {
 			slot.row = await this.host.options.store.outbox.keep(slot.entry);
 			if (slot.ending || this.#closed || !this.#sender(channel, parent.name))
 				throw new AgentError("That helper is unavailable in this turn.");
-			const run = await underHop(origin, () => startKind(kind, job));
-			slot.ready.resolve(run);
+			const run = await underHop(origin, () => this.#begin(slot, kind, job));
 			if (!slot.ending && !this.#closed) {
+				if (run) said = await this.#evict(slot, run);
 				await this.#card(slot, parent, kind, "sent", job.task);
-				underHop(origin, () => this.#listen(slot, kind, run, chain));
+				if (run)
+					underHop(origin, () => this.#listen(slot, kind, run.report, chain));
+				else said = " Start timed out; the host will retry after a restart.";
 			}
 			return `Working on it (${handle(slot)}). Its answer comes back here as a new turn; end your turn.${said}`;
 		} catch (error) {
@@ -179,11 +205,48 @@ export class HelperJobs {
 		}
 	}
 
+	async #evict(slot: Slot, run: HelperRun) {
+		const { replaces } = slot.entry;
+		if (!replaces || !this.context) return "";
+		const old = this.host.options.store.agent(replaces.name);
+		if (old?.status !== "active") return "";
+		try {
+			if (old.finishedAt?.getTime() !== replaces.finishedAt)
+				throw new AgentError("The temp knight is no longer finished.");
+			return await makeRoom(this.context(), old);
+		} catch (error) {
+			await stopRun(run, slot.entry.jobId, this.host.options.logger);
+			throw error;
+		}
+	}
+
+	async #begin(slot: Slot, kind: HelperKind, job: HelperJob) {
+		try {
+			const run = await startKind(
+				kind,
+				job,
+				this.host.options.logger,
+				slot.cancel.signal,
+			);
+			slot.ready.resolve(run);
+			return run;
+		} catch (error) {
+			if (!(error instanceof HelperStartTimeout) || slot.row === undefined)
+				throw error;
+			slot.entry.timeouts = await this.host.options.store.outbox.timedOut(
+				slot.row,
+			);
+			return undefined;
+		} finally {
+			slot.ready.resolve(undefined);
+		}
+	}
+
 	async replay(entry: JobEntry & { id: number }, chain: Chain) {
 		if (this.#closed || this.#slots.has(entry.jobId)) return;
 		const slot = this.#open(entry, entry.id);
 		try {
-			const kind = this.kinds().find((k) => k.name === entry.target);
+			const kind = this.context && kindNamed(this.context(), entry.target);
 			const speaker = await this.messages.stillRunsAs(entry.speaker);
 			const provenance = entry.helperHandoff ? "handoff" : entry.provenance;
 			if (
@@ -201,17 +264,33 @@ export class HelperJobs {
 			}
 			if (this.#closed || slot.ending) return;
 			chain.speaker = speaker;
-			const run = await startKind(kind, {
-				id: entry.jobId,
-				via: entry.via,
-				speaker: { ...speaker },
-				...(provenance ? { provenance } : {}),
-				knight: { name: entry.sender, displayName: entry.knightDisplayName },
-				task: entry.text,
-				...(entry.on !== undefined ? { on: entry.on } : {}),
-			});
-			slot.ready.resolve(run);
-			this.#listen(slot, kind, run, chain);
+			if ((entry.timeouts ?? 0) >= MAX_TIMEOUTS) {
+				this.#listen(slot, kind, Promise.resolve(failedReport), chain);
+				return;
+			}
+			try {
+				const run = await this.#begin(slot, kind, {
+					id: entry.jobId,
+					via: entry.via,
+					speaker: { ...speaker },
+					...(provenance ? { provenance } : {}),
+					knight: { name: entry.sender, displayName: entry.knightDisplayName },
+					task: entry.text,
+					...(entry.on !== undefined ? { on: entry.on } : {}),
+				});
+				if (this.#closed || slot.ending) return;
+				if (run) {
+					await this.#evict(slot, run);
+					this.#listen(slot, kind, run.report, chain);
+				} else if ((entry.timeouts ?? 0) >= MAX_TIMEOUTS)
+					this.#listen(slot, kind, Promise.resolve(failedReport), chain);
+			} catch (err) {
+				this.host.options.logger.error(
+					{ id: entry.id, err },
+					"helper reattachment failed",
+				);
+				this.#listen(slot, kind, Promise.resolve(failedReport), chain);
+			}
 		} catch (error) {
 			this.#slots.delete(entry.jobId);
 			if (error instanceof AgentError) await this.#drop(slot);
@@ -235,10 +314,15 @@ export class HelperJobs {
 		});
 	}
 
-	#listen(slot: Slot, kind: HelperKind, run: HelperRun, chain: Chain) {
+	#listen(
+		slot: Slot,
+		kind: HelperKind,
+		report: HelperRun["report"],
+		chain: Chain,
+	) {
 		const { queue, store, logger } = this.host.options;
 		const { channel, sender, jobId } = slot.entry;
-		void run.report
+		void report
 			.then(async (result) => {
 				if (this.#closed || slot.ending) return;
 				slot.finished = true;

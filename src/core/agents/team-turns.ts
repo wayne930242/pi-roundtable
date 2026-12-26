@@ -9,7 +9,6 @@ import { AgentError } from "../domain/errors.ts";
 import type { AgentTurnScope } from "../domain/ports.ts";
 import type { TurnCause } from "../domain/turn.ts";
 import { attributed, type Speaker } from "../identity/speakers.ts";
-import type { HelperKind } from "../plugin-api/helper-kind.ts";
 import type { ManagedOrigin } from "../plugin-api/managed-approvals.ts";
 import { isQuiet, replyBody } from "../presentation/reply-body.ts";
 import type { GuardedDelivery } from "../routing/guarded-message.ts";
@@ -38,6 +37,7 @@ import {
 	settleApproval,
 	uncertainReply,
 } from "./team-approvals.ts";
+import type { TeamContext } from "./team-options.ts";
 import { TeamPosts } from "./team-posts.ts";
 import {
 	type Chain,
@@ -78,10 +78,7 @@ export class TeamTurns {
 	readonly #messages: AgentMessages;
 	readonly #groups: GroupTurns;
 
-	constructor(
-		options: TeamTurnsOptions,
-		kinds: () => readonly HelperKind[] = () => [],
-	) {
+	constructor(options: TeamTurnsOptions, context?: () => TeamContext) {
 		this.#options = options;
 		this.routes = routesOf(options);
 		this.#posts = new TeamPosts(options);
@@ -108,7 +105,7 @@ export class TeamTurns {
 			chunks: (channel, text) => this.#posts.chunks(channel, text),
 		};
 		this.#messages = new AgentMessages(host);
-		this.jobs = new HelperJobs(host, this.#messages, kinds);
+		this.jobs = new HelperJobs(host, this.#messages, context);
 		this.#groups = new GroupTurns(host);
 	}
 

@@ -2,7 +2,6 @@ import { AgentError } from "../domain/errors.ts";
 import type { AgentTurnScope } from "../domain/ports.ts";
 import type { Speaker } from "../identity/speakers.ts";
 import type { HelperJob, HelperKind } from "../plugin-api/helper-kind.ts";
-import { ToolRefusal } from "../plugin-api/tool-turn.ts";
 import type { Agent } from "./agent-rules.ts";
 import type { HelperFields } from "./helper-preset-ops.ts";
 import type { AgentTeamOptions, TeamContext } from "./team-options.ts";
@@ -42,7 +41,7 @@ export function kindLine(kind: HelperKind) {
 	return `${kind.name} [built in]: "${kind.displayName}": ${kind.about}`;
 }
 
-export function checkKindInput(name: string, input: object) {
+function checkKindInput(name: string, input: object) {
 	if (Object.keys(input).some((key) => !["preset", "task", "on"].includes(key)))
 		throw new AgentError(`${name} is built in: give only task and on.`);
 }
@@ -80,13 +79,4 @@ export function dispatch(
 		...(input.on !== undefined ? { on: input.on } : {}),
 	};
 	return { kind, job };
-}
-
-export async function startKind(kind: HelperKind, job: HelperJob) {
-	try {
-		return await kind.start(job);
-	} catch (error) {
-		if (error instanceof ToolRefusal) throw new AgentError(error.message);
-		throw error;
-	}
 }

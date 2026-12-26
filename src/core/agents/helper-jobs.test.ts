@@ -68,7 +68,7 @@ async function answer() {
 	run.resolve({ ok: true, text: "Checked." });
 	// The report listener enqueues the turn in a microtask. Join behind it rather than
 	// checking an idle queue before the listener has run.
-	await run.promise;
+	await new Promise<void>((resolve) => setImmediate(resolve));
 	await fx.queue.run(agentChannel("coordinator"), async () => {});
 }
 

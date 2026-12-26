@@ -373,7 +373,7 @@ export class AgentMessages {
 				(entry.chainId && chains.get(entry.chainId)) || savedChain(entry);
 			if (entry.chainId) chains.set(entry.chainId, chain);
 			if (entry.kind === "job") {
-				await jobs
+				void jobs
 					.replay(entry, chain)
 					.catch((err: unknown) =>
 						logger.error({ id: entry.id, err }, "helper job not replayed"),

@@ -39,6 +39,8 @@ export interface JobEntry extends OutboxFields {
 	via: "room";
 	knightDisplayName: string;
 	on?: string;
+	timeouts?: number;
+	replaces?: { name: string; finishedAt: number };
 }
 
 export type OutboxEntry =
@@ -96,6 +98,16 @@ export class AgentOutbox {
 			VALUES (${this.#guild}, ${entry.channel}, ${JSON.stringify(entry)}::text::jsonb)
 			RETURNING id`;
 		return Number(rows[0]?.id);
+	}
+
+	/** Count only start timeouts, never successful reattachments to a long-running job. */
+	async timedOut(id: number): Promise<number | undefined> {
+		const rows: { timeouts: number }[] = await this.#sql`
+			UPDATE agent_outbox SET payload = jsonb_set(payload, '{timeouts}',
+				to_jsonb(COALESCE((payload->>'timeouts')::int, 0) + 1))
+			WHERE guild_id = ${this.#guild} AND id = ${id}
+			RETURNING (payload->>'timeouts')::int AS timeouts`;
+		return rows[0]?.timeouts;
 	}
 
 	/** Every kept entry, oldest first. */
