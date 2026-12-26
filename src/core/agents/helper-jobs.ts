@@ -44,6 +44,7 @@ interface Slot {
 	ready: PromiseWithResolvers<HelperRun | undefined>;
 	finished: boolean;
 	ending?: Promise<void>;
+	posting?: Promise<void>;
 }
 
 const handle = (slot: Slot) => `${slot.entry.target}#${slot.row}`;
@@ -159,8 +160,29 @@ export class HelperJobs {
 
 	async #drop(slot: Slot) {
 		this.#slots.delete(slot.entry.jobId);
-		if (slot.row !== undefined)
-			await this.host.options.store.outbox.claim(slot.row, this.#holder);
+		await this.#finish(slot, false);
+	}
+
+	/** Cancellation and a queued answer can race. Only the caller that claims the job posts. */
+	async #finish(slot: Slot, report: boolean) {
+		if (slot.row === undefined) return;
+		if (slot.posting) await slot.posting;
+		const { store } = this.host.options;
+		const { sender, channel } = slot.entry;
+		const card = await store.outbox.finishJob(slot.row, this.#holder);
+		if (!card) return;
+		if (report && !slot.ending) return this.#sender(channel, sender);
+		if (!card.name) return;
+		await store.refreshSender(sender);
+		const agent = this.#sender(channel, sender);
+		if (agent)
+			await this.#card(
+				slot,
+				agent,
+				{ displayName: card.name, private: card.private === true },
+				"failed",
+				"The job was ended.",
+			);
 	}
 
 	#open(entry: JobEntry, row?: number): Slot {
@@ -245,7 +267,10 @@ export class HelperJobs {
 			if (!slot.ending && !this.#closed) {
 				said = await this.#evict(slot, run);
 				delete slot.replaces;
-				await this.#card(slot, parent, kind, "sent", job.task, caller.session);
+			}
+			if (!slot.ending && !this.#closed) {
+				slot.posting = this.#card(slot, parent, kind, "sent", job.task, caller);
+				await slot.posting;
 				underHop(origin, () => this.#listen(slot, kind, run.report, chain));
 			}
 			return `Working on it (${handle(slot)}). Its answer comes back here as a new turn; end your turn.${said}`;
@@ -386,24 +411,26 @@ export class HelperJobs {
 		kind: Pick<HelperKind, "displayName" | "private">,
 		status: "sent" | "answered" | "failed",
 		text: string,
-		session?: ChannelKey,
+		caller?: AgentTurnScope,
 	) {
 		const { speaker } = slot.entry;
-		const { privateReader, logger } = this.host.options;
+		const { privateReader, logger, store } = this.host.options;
 		let stateOnly = kind.private === true;
 		if (
 			kind.private &&
 			status === "sent" &&
-			session &&
+			caller &&
 			speaker.tier === "owner"
 		) {
-			const reader = await privateReader?.(session).catch((err) => {
-				logger.warn({ err }, "helper card reader unavailable");
-				return undefined;
-			});
+			const reader = await privateReader?.(caller, slot.entry.channel).catch(
+				(err) => {
+					logger.warn({ err }, "helper card reader unavailable");
+					return undefined;
+				},
+			);
 			stateOnly = reader === undefined || reader !== speaker.principalId;
 		}
-		return this.messages.card(slot.entry.channel, sender, {
+		const posted = await this.messages.card(slot.entry.channel, sender, {
 			kind: status,
 			peer: { name: handle(slot), displayName: kind.displayName },
 			...(stateOnly
@@ -415,6 +442,13 @@ export class HelperJobs {
 					}
 				: { text }),
 		});
+		if (posted && status === "sent" && slot.row !== undefined) {
+			await store.outbox
+				.sent(slot.row, this.#holder, kind)
+				.catch((err) =>
+					logger.warn({ row: slot.row, err }, "helper card not recorded"),
+				);
+		}
 	}
 
 	#listen(
@@ -423,7 +457,7 @@ export class HelperJobs {
 		report: HelperRun["report"],
 		chain: Chain,
 	) {
-		const { queue, store, logger } = this.host.options;
+		const { queue, logger } = this.host.options;
 		const { channel, sender, jobId } = slot.entry;
 		void report
 			.then(async (result) => {
@@ -432,9 +466,8 @@ export class HelperJobs {
 				await queue.run(channel, async () => {
 					if (this.#closed || slot.ending || slot.row === undefined) return;
 					// Only the winner posts a card and wakes the knight. A closed queue leaves the row intact.
-					if (!(await store.outbox.claim(slot.row, this.#holder))) return;
-					const agent = this.#sender(channel, sender);
-					if (!agent || slot.ending) return;
+					const agent = await this.#finish(slot, true);
+					if (!agent) return;
 					await this.#card(
 						slot,
 						agent,

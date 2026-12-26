@@ -68,8 +68,11 @@ export interface TeamTurnsOptions {
 	/** Who the agents work for, as their prompts and group history name them. */
 	owner: OwnerIdentity;
 	store: PgAgentStore;
-	/** Who alone can read the session, if anyone, by the runtime's conversation record. */
-	privateReader?(session: ChannelKey): Promise<string | undefined>;
+	/** Who alone can read a card posted in this place, if anyone. */
+	privateReader?(
+		scope: AgentTurnScope,
+		place: ChannelKey,
+	): Promise<string | undefined>;
 	/** Where the agents and groups are: their keys, and who owns a key, through the host's place providers. */
 	places: TeamPlaces;
 	/**
@@ -180,7 +183,7 @@ export interface TurnHost {
 			threadId?: string;
 			intercom?: IntercomCard;
 		},
-	): Promise<void>;
+	): Promise<boolean>;
 	/** The messages that carry an agent's text to the channel, cut for the surface that serves it. */
 	chunks(channel: ChannelKey, text: string): string[];
 	/** The agent's latest row. */

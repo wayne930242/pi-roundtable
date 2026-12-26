@@ -125,6 +125,7 @@ div.intercom-card {
 	content: "";
 	grid-area: 1 / 4 / 3 / 5;
 	align-self: center;
+	translate: 0 -3px;
 	width: 7px;
 	height: 7px;
 	border: solid var(--muted);

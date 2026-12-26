@@ -3,7 +3,9 @@ import {
 	AGENTS,
 	type AgentTurnScope,
 	BACKGROUND_TURNS,
+	type ChannelKey,
 	IDENTITY,
+	type IntercomCard,
 	PERSONAL_TARGET,
 	SCHEDULES,
 	type SessionToolSnapshot,
@@ -13,6 +15,7 @@ import {
 } from "pi-roundtable";
 import { describeDb, partial, type TestHost } from "pi-roundtable/testing";
 import { builtInMessages } from "../i18n/index.ts";
+import type { MessagesView } from "../room-types.ts";
 import { until } from "../testing/app-fixture.ts";
 import {
 	answerFor,
@@ -152,7 +155,7 @@ describeDb("the Space Builder as a built-in helper", () => {
 		run: Act<T>,
 		who = OWNER,
 		provenance?: "handoff",
-		destination: `app:${string}` = channel,
+		destination: ChannelKey = channel,
 	): Promise<T> {
 		let reply: T | undefined;
 		act = async (tools, turn) => {
@@ -305,6 +308,72 @@ describeDb("the Space Builder as a built-in helper", () => {
 			expect(answer).toContain("unavailable");
 			expect(host.model.calls).toHaveLength(0);
 		}, 15000);
+	for (const sole of [true, false]) {
+		test(`the real web room shows the request only to a sole owner (sole: ${sole})`, async () => {
+			await boot();
+			const ask = request("new", "Make a private water log");
+			if (sole)
+				await host.sql`UPDATE principals SET disabled_at=now() WHERE id=${OTHER}`;
+			try {
+				const path = `rooms/${encodeURIComponent(channel)}/messages`;
+				const cards = async () =>
+					(
+						await host.ok<MessagesView>(host.call(path, "GET", "owner"))
+					).messages.filter((m) => m.intercom);
+				// The room retains cards posted under an earlier owner list.
+				const earlier = new Set((await cards()).map((m) => m.id));
+				await dispatch(ask);
+				await answer(answerFor(sheet()));
+				const posted = (await cards()).filter((m) => !earlier.has(m.id));
+				expect(posted.map((m) => m.text)).toEqual([
+					sole ? ask.task : "At work.",
+					"Done.",
+				]);
+				expect((await host.call(path, "GET", "member")).status).toBe(404);
+			} finally {
+				if (sole)
+					await host.sql`UPDATE principals SET disabled_at=NULL WHERE id=${OTHER}`;
+			}
+		}, 15000);
+	}
+	test("the same knight on a surface without an owner-only claim shows only state", async () => {
+		const cards: IntercomCard[] = [];
+		await boot({
+			plugins: [
+				{
+					name: "open-rooms",
+					setup: () => ({
+						surfaces: [
+							{
+								surface: "lobby",
+								agentRooms: true,
+								start: async () => {},
+								async sendReply(_channel, reply) {
+									if (reply.intercom) cards.push(reply.intercom);
+								},
+							},
+						],
+					}),
+				},
+			],
+		});
+		await host.sql`UPDATE principals SET disabled_at=now() WHERE id=${OTHER}`;
+		try {
+			expect(
+				await room(
+					({ call }) => call("helper_create", request()),
+					OWNER,
+					undefined,
+					"lobby:agent.guide",
+				),
+			).toContain("Working on it");
+			await answer(answerFor(sheet()));
+			expect(cards.map((c) => c.text)).toEqual(["At work.", "Done."]);
+			expect(cards.every((c) => c.stateOnly)).toBe(true);
+		} finally {
+			await host.sql`UPDATE principals SET disabled_at=NULL WHERE id=${OTHER}`;
+		}
+	}, 15000);
 	test("a room report names the draft; a second dispatch answers it and returns the live link", async () => {
 		await boot();
 		await dispatch();
@@ -423,6 +492,36 @@ describeDb("the Space Builder as a built-in helper", () => {
 		expect(lastPlan(talk)).toMatchObject({ state: "open", waiting: "button" });
 	}, 15000);
 
+	test("two hosts show one state-only failure for a stopped job and never wake the knight", async () => {
+		const team = uuid();
+		await boot({ team });
+		const peer = await startPeer(import.meta.path, team);
+		try {
+			const said = await room(({ call }) => call("helper_create", request()));
+			const handle = said.match(/space-builder#\d+/)?.[0];
+			if (!handle) throw new Error("missing handle");
+			await host.model.next();
+			await peer.sweep();
+			expect(
+				await room(({ call }) => call("helper_end", { names: [handle] })),
+			).toContain("to stop");
+			await peer.sweep();
+			const path = `rooms/${encodeURIComponent(channel)}/messages`;
+			const { messages } = await host.ok<MessagesView>(
+				host.call(path, "GET", "owner"),
+			);
+			const cards = messages.filter((m) => m.intercom?.peer.name === handle);
+			expect(cards.map((m) => m.intercom?.kind)).toEqual(["sent", "failed"]);
+			expect(cards[1]).toMatchObject({
+				text: "Not done.",
+				intercom: { stateOnly: true },
+			});
+			expect(reports()).toHaveLength(0);
+			expect(await peer.reports()).toBe(0);
+		} finally {
+			await peer.stop();
+		}
+	}, 20000);
 	for (const scenario of ["unknown knight", "no kind", "busy room"]) {
 		test(`a second host leaves a live helper with its holder: ${scenario}`, async () => {
 			const team = uuid();

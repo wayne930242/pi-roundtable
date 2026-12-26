@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { BareTextArea } from "../../components/bare-fields.tsx";
 import { Icon } from "../../components/icons.tsx";
 import { useGrowing } from "../../lib/growing-box.ts";
@@ -12,6 +12,8 @@ import { unheard } from "./wording.ts";
 /** The words he is writing to the Helper. They stay until they are taken, wherever he goes meanwhile. */
 export function TalkBox({ talk, onSend }: { talk: Talk; onSend(): void }) {
 	useFollow(talk);
+	// A box unmounted during input need not receive compositionend.
+	useEffect(() => () => talk.compose(false), [talk]);
 	const area = useRef<HTMLTextAreaElement>(null);
 	const touch = useMedia("(pointer: coarse)");
 	useGrowing(area, talk.text, 160);

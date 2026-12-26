@@ -191,18 +191,19 @@ export class AgentMessages {
 	 * Posts a card of the exchange in the channel under `as`'s name: the card where the channel's
 	 * surface shows cards, and its heading and text where it shows none. Never rejects.
 	 */
-	card(channel: ChannelKey, as: Agent, card: IntercomCard): Promise<void> {
+	card(channel: ChannelKey, as: Agent, card: IntercomCard): Promise<boolean> {
 		return this.#host
 			.post(channel, this.#host.current(as), {
 				chunks: this.#host.chunks(channel, intercomPlain(card)),
 				intercom: card,
 			})
-			.catch((error: unknown) =>
+			.catch((error: unknown) => {
 				this.#host.options.logger.warn(
 					{ channel, kind: card.kind, err: error },
 					"agent message card not posted",
-				),
-			);
+				);
+				return false;
+			});
 	}
 
 	/** Runs the target's turn, then shows its answer in the sender's channel and wakes the sender. */

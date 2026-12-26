@@ -31,6 +31,8 @@ export class SpacesBook {
 	came = false;
 	/** The Space he was in last; none when he left from the shelf. */
 	last: string | undefined;
+	/** The book that should take focus on return from a draft. */
+	focusDraft: string | undefined;
 	readonly #open = new Map<string, OpenSpace>();
 	readonly #told = new Set<string>();
 	/** Notices about who sees a Space, by the Space. */

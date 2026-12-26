@@ -496,6 +496,13 @@ button.space-new:hover:not(:disabled) {
 	font-weight: 400;
 }
 
+a.space-new .space-cloth {
+	padding: 12px;
+	text-align: center;
+	overflow-wrap: anywhere;
+	color: var(--text);
+}
+
 /* The cover's own rule lays its drawing along the lower edge; this is a sign in the middle. */
 .space-new .space-cloth > svg {
 	position: static;

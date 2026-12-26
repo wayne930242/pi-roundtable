@@ -174,6 +174,10 @@ test("jobs pair by handle in the room, not by kind or proximity, without ever dr
 	expect(rows()[0]?.querySelector("details")?.open).toBe(true);
 	expect(rows()[0]?.textContent).toContain("Full description");
 	expect(rows()[1]?.textContent).toContain("Not done");
+	await say(job(107, 4, "failed", "Not done.", true));
+	expect(rows()).toHaveLength(4);
+	expect(rows()[3]?.textContent?.match(/Not done/g)).toHaveLength(1);
+	expect(rows()[3]?.querySelector(".job-state i")).toBeNull();
 	expect(rows()[2]?.textContent).toContain("Done");
 	expect(page.container.textContent).not.toContain("hidden");
 });
