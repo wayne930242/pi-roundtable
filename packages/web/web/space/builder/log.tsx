@@ -6,6 +6,7 @@ import { translate as t } from "../../lib/messages.ts";
 import type { SpacesBook } from "../book.ts";
 import { useEnd } from "./end.ts";
 import { Examples } from "./examples.tsx";
+import { Face, requested } from "./knight.tsx";
 import { PlanView } from "./plan.tsx";
 import type { Talk } from "./talk.ts";
 
@@ -60,7 +61,12 @@ export function TalkLog({ book, talk, onWords }: LogProps) {
 				{turns.length ? (
 					<ol className="space-turns">
 						{turns.map((turn) => (
-							<li key={turn.id} data-kind={turn.kind}>
+							<li
+								key={turn.id}
+								data-kind={
+									turn.kind === "me" && turn.from ? "knight" : turn.kind
+								}
+							>
 								<Turn book={book} talk={talk} turn={turn} onWords={onWords} />
 							</li>
 						))}
@@ -114,6 +120,16 @@ function Turn({
 	turn: TalkTurn;
 }) {
 	const answer = useRef<HTMLDivElement>(null);
+	if (turn.kind === "me" && turn.from)
+		return (
+			<>
+				<p className="space-by">
+					<Face from={turn.from} size={24} />
+					{requested(turn.from)}
+				</p>
+				<p className="space-me">{turn.text}</p>
+			</>
+		);
 	if (turn.kind === "me")
 		return (
 			<p className="space-me">

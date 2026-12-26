@@ -1,5 +1,6 @@
 import type { TalkAsk } from "../../../src/api-types.ts";
 import { type Device, type Followed, KeptWords } from "../device.ts";
+import { address } from "./address.ts";
 import { beyond, isHeld, join, type Kept, without } from "./box-words.ts";
 
 /** The words he is typing to the Builder in one talk, and those sent of which no answer is known. */
@@ -75,8 +76,10 @@ export class TalkWords {
 		return this.#here(this.doubts).find(({ body }) => body.text === text)?.body;
 	}
 	#here(doubts: NonNullable<Kept["doubts"]>) {
-		const space = this.space ?? undefined;
-		return doubts.filter(({ body }) => body.space === space);
+		const { space, draft } = address(this.space);
+		return doubts.filter(
+			({ body }) => body.space === space && body.draft === draft,
+		);
 	}
 	/** What went out from other pages, and no page knows yet whether it arrived. */
 	get elsewhere(): NonNullable<Kept["doubts"]> {

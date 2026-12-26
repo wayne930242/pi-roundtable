@@ -3,6 +3,7 @@ import type { RoomMessage } from "../../src/api-types.ts";
 import { messageOf } from "../lib/api.ts";
 import { useCharacters } from "../lib/characters.ts";
 import { useConfig } from "../lib/config.ts";
+import { helperCards } from "../lib/helper-cards.ts";
 import { installStyle } from "../lib/lazy-style.ts";
 import {
 	archivedApi,
@@ -100,8 +101,8 @@ function ArchivedLog(props: { room: string; until: number }) {
 				</button>
 			) : null}
 			<ol className="messages">
-				{messages.map((message, index) => {
-					const before = messages[index - 1];
+				{helperCards(messages).map((message, index, shown) => {
+					const before = shown[index - 1];
 					const header =
 						!before ||
 						before.kind !== message.kind ||

@@ -66,6 +66,7 @@ export interface PresetOverviewView extends SharedPresetView {
 
 /** `GET api/presets`: every active knight's presets, by knight and then name. */
 export interface PresetsOverview {
+	builtIn?: { name: string; displayName: string; about: string }[];
 	presets: PresetOverviewView[];
 	max: number;
 }

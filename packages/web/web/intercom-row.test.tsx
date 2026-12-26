@@ -3,7 +3,10 @@ import type { RoomMessage } from "../src/api-types.ts";
 import { ZH_TW } from "../src/i18n/zh-tw.ts";
 import { intercomSummary } from "./components/intercom-row.tsx";
 import { MessageRow } from "./components/message-row.tsx";
+import { RoomLog } from "./components/room-log.tsx";
 import { openPage, releaseDom, type TestPage } from "./dom.ts";
+import { store } from "./lib/app-store.ts";
+import { ConfigContext } from "./lib/config.ts";
 import { loadBuiltInMessages, setPresentation } from "./lib/messages.ts";
 
 const base = { title: "Console", panes: [] as never[], timeZone: "UTC" };
@@ -110,6 +113,69 @@ test("the headings read in Traditional Chinese on a zh-TW page", async () => {
 	expect(ZH_TW["No answer from {name}"]).toBe(
 		"{name} \u6c92\u6709\u56de\u8986",
 	);
+});
+
+test("jobs pair by handle in the room, not by kind or proximity, without ever drawing a report", async () => {
+	const job = (
+		id: number,
+		n: number,
+		kind: "sent" | "answered" | "failed",
+		text: string,
+		stateOnly?: true,
+	) =>
+		card(
+			id,
+			{
+				kind,
+				...(stateOnly && { stateOnly }),
+				peer: { name: `desk#${n}`, displayName: "Desk" },
+			},
+			text,
+		);
+	const say = async (...messages: RoomMessage[]) =>
+		page.act(async () => {
+			for (const message of messages)
+				store.dispatch({ type: "message", room: message.room, message });
+			await settle();
+		});
+	await say(
+		job(101, 1, "sent", "One line\nFull description"),
+		job(102, 2, "sent", "hidden status", true),
+	);
+	await page.render(
+		<ConfigContext.Provider value={base}>
+			<RoomLog
+				roomKey="app:agent.guide"
+				enterAfter={undefined}
+				quotable={false}
+			/>
+		</ConfigContext.Provider>,
+	);
+	await page.act(() => settle());
+	const rows = () => [...page.container.querySelectorAll(".intercom")];
+	expect(rows()).toHaveLength(2);
+	expect(rows()[0]?.textContent).toContain("At work");
+	expect(rows()[0]?.querySelector("summary")?.textContent).toContain(
+		"One line",
+	);
+	expect(rows()[1]?.querySelector("summary,button")).toBeNull();
+	await page.click(rows()[0]?.querySelector("summary") ?? null);
+	await say(
+		job(103, 2, "failed", "hidden reason"),
+		job(104, 1, "answered", "hidden report"),
+		job(105, 3, "answered", "hidden earlier report"),
+		job(106, 4, "sent", "At work."),
+	);
+	expect(rows()).toHaveLength(4);
+	expect(rows()[3]?.querySelector("summary")?.textContent).toContain(
+		"At work.",
+	);
+	expect(rows()[0]?.textContent).toContain("Done");
+	expect(rows()[0]?.querySelector("details")?.open).toBe(true);
+	expect(rows()[0]?.textContent).toContain("Full description");
+	expect(rows()[1]?.textContent).toContain("Not done");
+	expect(rows()[2]?.textContent).toContain("Done");
+	expect(page.container.textContent).not.toContain("hidden");
 });
 
 test("a card's summary is the first line with words, cut with an ellipsis", () => {

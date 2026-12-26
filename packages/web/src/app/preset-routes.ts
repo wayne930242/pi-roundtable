@@ -26,16 +26,18 @@ export type PresetTeam = Pick<
 	| "savePreset"
 	| "deletePreset"
 	| "allPresets"
+	| "builtInHelpers"
 	| "transferPreset"
 >;
 
 /** `GET api/presets`, for owners: every knight's presets with who recruited from them. */
 export async function allPresetsRoute(
 	owner: () => Promise<unknown>,
-	team: Pick<PresetTeam, "allPresets">,
+	team: Pick<PresetTeam, "allPresets" | "builtInHelpers">,
 ): Promise<Response> {
 	await owner();
 	return json({
+		builtIn: team.builtInHelpers(),
 		presets: await team.allPresets(),
 		max: MAX_HELPER_PRESETS,
 	} satisfies PresetsOverview);

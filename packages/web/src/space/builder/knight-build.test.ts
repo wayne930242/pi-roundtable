@@ -156,6 +156,7 @@ describeDb("a knight asks the Builder", () => {
 			id: draft,
 			from,
 			state: "thinking",
+			topic: request.task,
 		});
 		expect(
 			(await host.request(`/talk?draft=${draft}`, "GET", undefined, "other"))
@@ -173,10 +174,20 @@ describeDb("a knight asks the Builder", () => {
 		const question = await work.report;
 		expect(question.ok).toBe(true);
 		expect(question.text).toContain(on);
+		expect((await host.shelf()).drafts).toContainEqual({
+			id: draft,
+			from,
+			state: "say",
+			question: "Which day?",
+			topic: request.task,
+		});
 		expect((await row(request.id)).body.grant).toBeUndefined();
 		const next = { ...job(on), task: "Today" };
 		const [a, b] = await Promise.all([ask(next), ask(next)]);
 		const second = await host.model.next();
+		expect(
+			(await host.shelf()).drafts?.find((one) => one.id === draft),
+		).toMatchObject({ topic: request.task, state: "thinking" });
 		expect(JSON.parse(second.text).talk).toEqual([
 			{ who: "knight", said: request.task },
 			{ who: "you", said: "Which day?" },
@@ -282,6 +293,10 @@ describeDb("a knight asks the Builder", () => {
 			} as Press);
 			const { plan, report } = await run("new", answer(def));
 			expect(plan.state).toBe("open");
+			expect(
+				(await host.shelf()).drafts?.find((one) => one.id === plan.draft)
+					?.title,
+			).toBe("Health");
 			expect(report.text).toContain("button");
 			expect(await host.turn(plan.id)).toMatchObject({
 				may: "build",

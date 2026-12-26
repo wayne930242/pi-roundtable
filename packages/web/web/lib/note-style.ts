@@ -98,6 +98,66 @@ div.intercom-card {
 	white-space: nowrap;
 }
 
+.job-card {
+	box-sizing: border-box;
+	width: min(calc(100% - 40px), 432px);
+	min-width: 0;
+	margin-inline-start: 40px;
+	padding-inline: 13px;
+	border-radius: 14px;
+	background: var(--surface);
+	color: var(--text);
+}
+.job-card > summary, div.job-card {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto auto;
+	align-items: center;
+	gap: 2px 10px;
+	min-height: var(--touch);
+	padding-block: 9px;
+	list-style: none;
+	overflow-wrap: anywhere;
+}
+.job-card > summary { cursor: pointer; }
+.job-card strong { font-size: .9375rem; font-weight: 600; }
+.job-card > summary::-webkit-details-marker { display: none; }
+.job-card > summary::after {
+	content: "";
+	grid-area: 1 / 4 / 3 / 5;
+	align-self: center;
+	width: 7px;
+	height: 7px;
+	border: solid var(--muted);
+	border-width: 0 2px 2px 0;
+	transform: rotate(45deg);
+}
+.job-card[open] > summary::after { transform: rotate(225deg); }
+.job-tool {
+	display: grid;
+	grid-row: 1 / 3;
+	place-items: center;
+	width: 30px;
+	height: 30px;
+	border-radius: 8px;
+	color: var(--on-accent);
+	background: var(--accent);
+}
+.job-state { display: flex; align-items: center; gap: 5px; font-size: var(--text-sm); }
+.job-state svg { color: var(--success); }
+[data-intercom="failed"] .job-state, [data-intercom="failed"] .job-state svg { color: var(--danger); }
+.job-state i {
+	width: 14px;
+	height: 14px;
+	border: 2px solid var(--accent);
+	border-right-color: transparent;
+	border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+	.job-state i { animation: spin .8s linear infinite; }
+}
+.job-card .intercom-summary { grid-column: 2 / 4; color: var(--muted); font-size: var(--text-xs); }
+.job-card .intercom-body { white-space: pre-wrap; overflow-wrap: anywhere; padding-bottom: 12px; }
+
 .intercom-body {
 	margin-top: var(--space-2);
 	color: var(--text);

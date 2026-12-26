@@ -1,5 +1,6 @@
 import type { RoomFile, RoomMessage, RoomMode } from "../../src/api-types.ts";
 import { waitingIndex } from "./approval-index.ts";
+import { helperCards } from "./helper-cards.ts";
 import { type RoomCard, roomCards } from "./room-surface.ts";
 import type { CardState, PendingSend, RoomsState } from "./rooms-types.ts";
 
@@ -118,7 +119,7 @@ export function timeline(
 			placed += 1;
 		}
 	};
-	const shown = room.messages;
+	const shown = helperCards(room.messages);
 	cardsBefore(shown[0]);
 	shown.forEach((message, index) => {
 		items.push({ kind: "message", message });

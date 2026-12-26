@@ -2,6 +2,24 @@
 export const ZH_TW_HELPER: Readonly<Record<string, string>> = {
 	Helper: "小幫手",
 	"Space Builder": "空間小幫手",
+	"Built in": "內建",
+	"All knights can ask this helper.": "所有騎士都能派工",
+	"Makes a new Space or changes an existing one for its owner.":
+		"做空間、改空間，先畫圖再動手",
+	"Done!": "做好了",
+	"Not done": "沒做成",
+	"Requested by {knight}": "{knight} 交代的",
+	"Made by {knight}": "{knight} 做的",
+	"{knight} asked the Helper to make this": "{knight} 請小幫手做的",
+	"{knight} is making one": "{knight} 正在做一個",
+	"A drawing is waiting for you": "有一張圖等你看",
+	"Just a drawing so far": "還沒做，只有圖",
+	"A question for you": "有事問你",
+	"This draft is no longer here.": "這份草稿已經不在了。",
+	"This button speaks in your name, so I’ll wait for your press before building it.":
+		"這顆按鈕用你的名義說話，所以等你按了才做。",
+	"Others can see this, so I’ll wait for your press before putting it up.":
+		"別人也看得到，所以等你按了才換上。",
 	Adjust: "調整",
 	"Adjust {name}": "調整「{name}」",
 	"At work": "正在做",

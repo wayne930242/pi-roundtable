@@ -81,7 +81,7 @@ export class Talks implements TalkHost {
 	}
 	/** What the Space of a talk is called; none while it is not made. */
 	nameOf({ space }: Talk): string | undefined {
-		if (space === null) return undefined;
+		if (space === null || space.startsWith("new:")) return undefined;
 		const card = this.book.cards?.find(({ id }) => id === space);
 		return card?.name ?? this.book.space(space).view?.name ?? "";
 	}
@@ -111,7 +111,25 @@ export class Talks implements TalkHost {
 	changed(names: readonly string[]): void {
 		for (const name of names) {
 			this.stamps.set(name, (this.stamps.get(name) ?? 0) + 1);
-			void this.#all.get(name)?.load();
+			const talk = this.#all.get(name);
+			const read = talk?.load();
+			// A frame names the talk, not the change. A draft or an unopened book can change the shelf.
+			if (name === NEW) continue;
+			if (
+				!talk ||
+				name.startsWith("new:") ||
+				this.book.cards?.find((card) => card.id === name)?.waiting
+			)
+				this.book.changed([]);
+			else
+				void read?.then(() => {
+					if (
+						!this.ended.aborted &&
+						talk.drawn &&
+						talk.turns.some((turn) => turn.kind === "me" && turn.from)
+					)
+						this.book.changed([]);
+				});
 		}
 		this.#emit();
 	}
@@ -158,7 +176,7 @@ export class Talks implements TalkHost {
 	made(talk: Talk, { live }: PlanTurn): void {
 		if (!live) return;
 		const other = this.#all.get(live.space);
-		this.#all.delete(NEW);
+		this.#all.delete(talk.space ?? NEW);
 		this.#all.set(live.space, talk);
 		talk.moveTo(live.space, other);
 		if (other && this.open?.talk === other) this.open = { ...this.open, talk };
@@ -200,6 +218,10 @@ export class Talks implements TalkHost {
 	#live(talk: Talk, turn: PlanTurn, seen: Seen | undefined): void {
 		const fresh = turn.live?.before === null;
 		// A new Space opens on a page of its own, which would take the box from under his words.
+		if (seen && this.open?.at?.startsWith("new:")) {
+			void this.look(turn, true);
+			return;
+		}
 		if (seen === "beside" && !typing() && !(fresh && talk.text)) {
 			void this.look(turn, true);
 			return;
@@ -224,7 +246,9 @@ export class Talks implements TalkHost {
 			this.open = { ...this.open, at: live.space };
 		const route = currentRoute();
 		if (route.pane !== "space" || route.key !== live.space)
-			navigate("space", live.space);
+			navigate("space", live.space, {
+				replace: route.pane === "space" && !!route.key?.startsWith("new:"),
+			});
 		this.#emit();
 		const space = this.book.space(live.space);
 		await space.load();
