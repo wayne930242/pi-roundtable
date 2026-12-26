@@ -407,14 +407,16 @@ export class OnPage {
 					{ ...askedBy(asks), days: 0 },
 					{ ...askedBy(asked), days: 0 },
 				);
-				if (only && asks.days !== undefined)
-					days.push(
-						fill(say("Days that “{part}” covers now: {count}"), {
-							part,
-							count: asks.days,
-						}),
-					);
-				else if (
+				if (only && asks.days !== undefined) {
+					// Numbers and bound paths read today's value, not the series.
+					if (!asks.daily || (el.type !== "Numbers" && !place.includes("#")))
+						days.push(
+							fill(say("Days that “{part}” covers now: {count}"), {
+								part,
+								count: asks.days,
+							}),
+						);
+				} else if (
 					!told ||
 					asks.pick !== asked.pick ||
 					(asks.from === asked.from && asks.of === asked.of)

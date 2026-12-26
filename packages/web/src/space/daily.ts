@@ -45,6 +45,7 @@ export function dailyAnswer(
 	});
 	return {
 		...rowsAnswer(head, query, rows),
+		...(!values.size && { at: null, when: "" }),
 		value: rows[0]?.value ?? null,
 		text: rows[0]?.text ?? NOTHING,
 	};

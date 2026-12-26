@@ -206,10 +206,14 @@ export class CheckServer extends PocketServer {
 		const kind = this.#kind(id);
 		const vals = this.#fitting(kind, given);
 		this.acts.push({ do: "add", kind: id, vals });
+		// Before the first sample hour the check still lives on yesterday's
+		// UTC date. Ties stay newest first because each add goes at the front.
+		const stamp = at ?? new Date().toISOString();
+		const sample = this.#now.toISOString();
 		const record: Kept = {
 			id: crypto.randomUUID(),
 			kind: id,
-			at: at ?? new Date().toISOString(),
+			at: stamp.slice(0, 10) > sample.slice(0, 10) ? sample : stamp,
 			vals,
 			version: 1,
 		};

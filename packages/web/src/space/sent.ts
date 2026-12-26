@@ -85,7 +85,10 @@ export function sentBy(
 					kind.flag.any.map((c) => c.f),
 				);
 		}
-		if (answer.at && !query.daily) facts.set("newest", []);
+		// Unlike a calendar row's date, a daily answer's date is blank until
+		// the first matching record, even if a part reads only /when.
+		if (answer.at)
+			facts.set("newest", query.daily && query.of ? [query.of] : []);
 		if (pick === "last") {
 			if (answer.text) facts.set(`text:${text.join()}`, text);
 			if (answer.value !== null && number)

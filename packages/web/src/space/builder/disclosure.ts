@@ -130,7 +130,14 @@ function sameReading(a: Query, b: Query): boolean {
 }
 
 /** This describes the range, never decides whether to disclose it. */
-function span(q: Query, prior: Sent[], now: Sent[], say: Say): string {
+function span(
+	q: Query,
+	prior: Sent[],
+	now: Sent[],
+	say: Say,
+	today: boolean,
+): string {
+	if (today) return say("today only");
 	if (q.daily)
 		return fill(say("up to {count} days back"), { count: dayCount(q) });
 	// An undated count must not hide a date restriction lifted from the rows.
@@ -191,7 +198,12 @@ export function readings(
 		);
 		return [...new Set(kinds)].map(name);
 	}
-	const lines: { query: Query; ids: Id[]; details: Set<string> }[] = [];
+	const lines: {
+		query: Query;
+		ids: Id[];
+		details: Set<string>;
+		today: boolean;
+	}[] = [];
 	for (const { query: q, facts } of now) {
 		const prior = before.filter((a) => a.query.from === q.from);
 		const covering = prior.filter(({ query: a }) => {
@@ -221,19 +233,24 @@ export function readings(
 				),
 		);
 		if (!added.length) continue;
+		const today =
+			!!q.daily &&
+			![...facts.keys()].some((key) => key.startsWith("daily:rows:"));
 		let group = lines.find(
-			({ query }) =>
-				query.from === q.from && (mode !== "shared" || sameReading(query, q)),
+			({ query, today: wasToday }) =>
+				query.from === q.from &&
+				today === wasToday &&
+				(mode !== "shared" || sameReading(query, q)),
 		);
 		if (!group) {
-			group = { query: q, ids: [], details: new Set() };
+			group = { query: q, ids: [], details: new Set(), today };
 			lines.push(group);
 		}
 		group.ids.push(...added.flatMap(([, ids]) => ids));
 		const parts =
 			mode !== "shared" && q.pick === "last" ? [] : [measure(q, say)];
-		if (mode === "shared")
-			parts.push(span(q, covering.length ? [] : prior, now, say));
+		if (mode === "shared" || q.daily)
+			parts.push(span(q, covering.length ? [] : prior, now, say, today));
 		const by = (one: Query) => {
 			const filters = [...(one.all ?? []), ...(one.any ?? [])].map((c) => c.f);
 			const other = one.onDays;

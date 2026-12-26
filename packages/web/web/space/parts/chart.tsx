@@ -94,9 +94,10 @@ function emptyChart(space: ReturnType<typeof useSpace>, source?: string) {
 	if (!source)
 		return t("Nothing recorded yet. The chart starts with the first one.");
 	const copy = space.sources[source];
-	const name = copy?.name ?? source;
-	if (copy?.busy) return t("Asking {name} for numbers", { name });
-	if (copy?.failed) return t("{name} could not be reached.", { name });
+	if (!space.owner || !copy) return t("No numbers yet");
+	const { name } = copy;
+	if (copy.busy) return t("Asking {name} for numbers", { name });
+	if (copy.failed) return t("{name} could not be reached.", { name });
 	if (partial(space, source, "filling"))
 		return t("Asking {name} for numbers", { name });
 	return t("Nothing from {name} yet", { name });
