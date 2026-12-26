@@ -92,7 +92,7 @@ export class AgentOutbox {
 				WHERE guild_id = ${this.#guild} AND payload->>'chainId' = ${entry.chainId ?? null}::text
 			)
 			INSERT INTO agent_outbox (guild_id, channel, payload)
-			VALUES (${this.#guild}, ${entry.channel}, ${JSON.stringify(entry)}::jsonb)
+			VALUES (${this.#guild}, ${entry.channel}, ${JSON.stringify(entry)}::text::jsonb)
 			RETURNING id`;
 		return Number(rows[0]?.id);
 	}
