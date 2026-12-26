@@ -78,6 +78,9 @@ export interface Query {
 	/** Counted back from today in the host's zone. */
 	days?: number;
 	pick: QueryPick;
+	/** For `rows` of a kind with `days`: one read-only row per local day. `limit` counts days.
+	 * Missing days are null, except sum/count are zero from the first matching record onward. */
+	daily?: Exclude<QueryPick, "rows">;
 	/** The number read: required for `sum`, `avg`, `min` and `max`; for `rows` and `last` the first number of the kind unless named. */
 	of?: Id;
 	/** `order` and `limit` are for `rows`; the newest come first unless told. */
@@ -221,11 +224,11 @@ export type PartType = keyof PartProps;
 export type Vals = Record<Id, Literal>;
 
 export interface QueryRow {
-	/** A record's id, or the day of a source's number. */
+	/** A record's id, or the day of a source or daily query. */
 	id: string;
-	/** Null for a source. */
+	/** Null for a source or daily query. */
 	kind: Id | null;
-	/** ISO time; for a source its day, `YYYY-MM-DD`. */
+	/** ISO time; for a source or daily query its day, `YYYY-MM-DD`. */
 	at: string;
 	/** `at` in words, in the host's zone. */
 	when: string;
@@ -238,7 +241,7 @@ export interface QueryRow {
 	flag?: true;
 	/** Who wrote it, when that was not the owner. */
 	by?: string;
-	/** Null for a source, which nobody changes here. */
+	/** Null for a source or daily query, which nobody changes here. */
 	version: number | null;
 }
 
@@ -247,7 +250,7 @@ export interface QueryAnswer {
 	name: string;
 	unit?: string;
 	as?: NumberLook;
-	/** Null when there is nothing to work out. */
+	/** Today's value for a daily query. Null when there is nothing to work out. */
 	value: number | null;
 	/** Ready to stand in a sentence, without the unit; a dash when there is nothing. */
 	text: string;
@@ -282,11 +285,19 @@ export interface SourceInfo {
 export interface SpaceSource extends SourceInfo {
 	id: Id;
 	/**
+	 * Maximum days per read, a whole number from 3 to 366. A refresh reads the last three days
+	 * first, then fills gaps newest first, pausing 30 seconds between calls. It goes back as far
+	 * as the owner's live queries need, at least 14 days. Omit to read up to 366 days at once.
+	 */
+	days?: number;
+	/**
 	 * One number a day. Read-only; called for the owner alone, never with a page's words.
 	 *
-	 * A day left out means that it has no number; it is asked for again a day later. The same goes for
-	 * a series left out. When a series cannot be read, throw, also if the others could be: the page then
-	 * says that the source was not reached, and keeps the numbers it has.
+	 * A day or series left out has no number. The host asks again daily, or weekly for batched
+	 * days more than a week old. It rechecks provisional numbers after the three open days.
+	 * If a series cannot be read, throw even if the others could be. The host keeps the last
+	 * good copy and narrows a failed batch on the next refresh. A day refused twice on its own
+	 * is marked unavailable and tried again a week later.
 	 *
 	 * It must heed `signal`: when that is aborted, after 20 seconds or as the host stops, it ends its
 	 * own work and settles. Nobody waits for its answer any more, and until it settles the source is

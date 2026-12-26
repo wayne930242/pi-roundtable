@@ -12,6 +12,7 @@ import {
 	titled,
 	usual,
 } from "./draw-kit.ts";
+import { worded } from "./draw-samples.ts";
 import { dot, line, path, rect } from "./svg.ts";
 
 /** The parts of a drawing that show records, or take one. */
@@ -35,7 +36,14 @@ export function chart(
 			)
 		: { svg: "", h: 0 };
 	const top = y + head.h + choice.h + 2;
-	const rows = state.data[props.query]?.rows ?? [];
+	const query = def.queries[props.query];
+	const answer = state.data[props.query]?.rows ?? [];
+	const ordered =
+		query?.daily && query.order !== "old" ? answer.toReversed() : answer;
+	const first = query?.daily
+		? ordered.findIndex((row) => row.value !== null)
+		: 0;
+	const rows = first < 0 ? [] : ordered.slice(first);
 	const kind = def.kinds.find(
 		({ id }) => id === def.queries[props.query]?.from,
 	);
@@ -50,14 +58,21 @@ export function chart(
 		props.form === "pair"
 			? pair.map(({ id }) => rows.map(({ vals }) => Number(vals[id])))
 			: [rows.map(({ value }) => Number(value))];
-	const shown = series.map((one, index) =>
-		mostlyUnder(usualRange(one.filter(Number.isFinite)), props.limit?.[index]),
-	);
+	const shown = query?.daily
+		? [rows.map((row) => row.value)]
+		: series.map((one, index) =>
+				crossing(
+					usualRange(one.filter(Number.isFinite)),
+					props.limit?.[index] ?? props.goal,
+				),
+			);
 	const marks = [
 		...(props.goal === undefined ? [] : [props.goal]),
 		...(props.limit ?? []),
 	];
-	const all = [...shown.flat(), ...marks];
+	const all = [...shown.flat(), ...marks].filter((value) => value !== null);
+	if (!all.length)
+		return { svg: head.svg + choice.svg, h: head.h + choice.h + H + 6 };
 	const low = props.form === "bars" ? Math.min(0, ...all) : Math.min(...all);
 	const span = Math.max(...all, low + 1) - low;
 	const up = (value: number) => top + H - ((value - low) / span) * (H - 4) - 2;
@@ -68,26 +83,33 @@ export function chart(
 		if (props.form === "bars")
 			svg += values
 				.map((value, i) =>
-					rect(
-						x + i * each + each * 0.14,
-						up(value),
-						each * 0.72,
-						top + H - up(value),
-						value >= (props.goal ?? 0) ? "gold" : "fill",
-						1,
-					),
+					value === null
+						? ""
+						: rect(
+								x + i * each + each * 0.14,
+								up(value),
+								each * 0.72,
+								top + H - up(value),
+								value >= (props.goal ?? 0) ? "gold" : "fill",
+								1,
+							),
 				)
 				.join("");
 		else {
-			const points = values.map(
-				(value, i) => [x + (i + 0.5) * each, up(value)] as const,
-			);
-			svg += path(points, "ln");
-			if (over !== undefined)
-				svg += points
-					.filter((_, i) => (values[i] ?? 0) > over)
-					.map(([px, py]) => dot(px, py, 3, "red"))
-					.join("");
+			let points: [number, number][] = [];
+			for (const [i, value] of values.entries()) {
+				if (value === null) continue;
+				const px = x + (i + 0.5) * each,
+					py = up(value);
+				points.push([px, py]);
+				const high = over !== undefined && value > over;
+				if (high) svg += dot(px, py, 3, "red");
+				if (values[i + 1] == null) {
+					if (points.length > 1) svg += path(points, "ln");
+					else if (!high) svg += dot(px, py, 2, "ink");
+					points = [];
+				}
+			}
 		}
 	}
 	svg += marks
@@ -95,19 +117,24 @@ export function chart(
 		.join("");
 	return { svg, h: head.h + choice.h + H + 6 };
 }
-/** Moves samples so that one of them is over the limit: that is what the line is for, and no finding. */
-function mostlyUnder(values: number[], limit: number | undefined): number[] {
-	const second = values.toSorted((a, b) => b - a)[1];
-	return limit === undefined || second === undefined
-		? values
-		: values.map((value) => value + limit - second);
+/** Keep the table's samples if they already cross the line. A short selection or
+ * a flat series can miss it: give one peak enough clearance to see the crossing. */
+function crossing(values: number[], mark: number | undefined): number[] {
+	if (mark === undefined || !values.length) return values;
+	const peak = Math.max(...values);
+	if (peak > mark && Math.min(...values) <= mark) return values;
+	const rise = Math.max(1, Math.abs(mark) * 0.1);
+	const at = values.indexOf(peak);
+	return values.map((value, i) =>
+		i === at ? mark + rise : Math.min(value, mark),
+	);
 }
-/** Samples hold both limits of a field, which would flatten the rest: a drawing leaves them out. */
+/** Clamp extreme test samples without dropping their days from the drawing. */
 function usualRange(values: number[]): number[] {
 	if (values.length < 6) return values;
 	const sorted = values.toSorted((a, b) => a - b);
 	const [least, most] = [sorted[1] ?? 0, sorted.at(-2) ?? 0];
-	return values.filter((value) => value >= least && value <= most);
+	return values.map((value) => Math.max(least, Math.min(value, most)));
 }
 
 export function table(
@@ -128,8 +155,14 @@ export function table(
 					w,
 				)
 			: { svg: "", h: 0 };
-	const kind = def.kinds.find(({ id }) => id === def.queries[first]?.from);
-	const rows = usual(state.data[first]?.rows ?? [], 3, kind?.fields);
+	const query = def.queries[first];
+	const kind = query?.daily
+		? undefined
+		: def.kinds.find(({ id }) => id === query?.from);
+	const rows = worded(
+		kind,
+		usual(state.data[first]?.rows ?? [], 3, kind?.fields),
+	);
 	const each = w / props.columns.length;
 	const cell = (row: QueryRow, column: string): string => {
 		if (column === "when") return row.when.split(" ")[0] ?? "";
@@ -188,9 +221,13 @@ export function entry(
 			small(x + 3, y + 17, props.title, w - 6, "b") +
 			choice.svg +
 			rows
-				.map(({ name, unit }, i) =>
-					field(name, x + 3, top + i * 24, w - 6, unit),
-				)
+				.map(({ name, unit, type }, i) => {
+					const at = top + i * 24;
+					return type === "check"
+						? rect(x + 3, at + 4, 12, 12, "field", 2) +
+								small(x + 21, at + 15, name, w - 24)
+						: field(name, x + 3, at, w - 6, unit);
+				})
 				.join("") +
 			button(say("Save it"), x + w - 1, top + rows.length * 24),
 		h,

@@ -117,6 +117,63 @@ describe.skipIf(!enabled)("the check of a page in a browser", () => {
 		expect(report.loads).toBe(12);
 	}, 250_000);
 
+	test("a part below the fold records once, and the form below its late growth still works", async () => {
+		const code = {
+			html: '<button id="add">Weigh</button>',
+			css: "body { margin: 0; padding: 100px 8px 0 } button { width: 204px; height: 204px }",
+			js: `document.getElementById("add").addEventListener("click", () => space.add("kg", { kg: 75 }));
+setTimeout(() => { document.body.style.height = "620px"; }, 250);
+setTimeout(() => { document.body.append("Ready"); }, 1000);`,
+		};
+		const hash = hashOfCode(code);
+		const def = structuredClone(health);
+		const [page] = def.pages;
+		if (!page) throw new Error("missing page");
+		page.els.nums = {
+			type: "Numbers",
+			props: { lead: "sleep_last", rest: ["hrv_last", "rhr_last"] },
+		};
+		page.side.unshift("scale");
+		page.els.scale = {
+			type: "Custom",
+			props: {
+				title: "Scale",
+				code: hash,
+				height: 320,
+				reads: [],
+				adds: ["kg"],
+			},
+		};
+		const report = await checkPage(
+			{
+				space: {
+					id: crypto.randomUUID(),
+					name: "Health",
+					cloth: "pine",
+					def,
+					page: page.id,
+					sources: healthHost.sources ?? {},
+					locale: "zh-TW",
+				},
+				parts: [
+					{
+						el: "scale",
+						steps: [
+							// The scroll itself moves the frame after its height has settled.
+							{ see: "Ready" },
+							{ press: { role: "button", name: "Weigh" } },
+							{ recorded: { do: "add", kind: "kg", vals: { kg: 75 } } },
+						],
+					},
+				],
+				codes: new Map([[hash, code]]),
+			},
+			{ checker, built, signal: AbortSignal.timeout(200_000) },
+		);
+		expect(report.failures).toEqual([]);
+		expect(report.loads).toBe(12);
+	}, 250_000);
+
 	test("one that records something else fails the step that says so, with a picture", async () => {
 		const report = await check("wrong", wrong, balconySteps);
 		expect(checksOf(report)).toEqual(["step"]);

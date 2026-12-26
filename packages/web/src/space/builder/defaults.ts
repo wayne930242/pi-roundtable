@@ -30,7 +30,8 @@ function queryOf(query: Query, kinds: Kind[]): Query {
 	const { of: _of, ...rest } = query;
 	const kind = kinds.find(({ id }) => id === query.from);
 	const first = kind ? numberField(rest, kind)?.id : SERIES_FIELD;
-	const reads = query.pick === "rows" || query.pick === "last";
+	const reads =
+		!query.daily && (query.pick === "rows" || query.pick === "last");
 	const isFirst = reads && first !== undefined && query.of === first;
 	const all = { order: "new", limit: LIMITS.rows };
 	if (!isFirst) return withoutAny(query, all);

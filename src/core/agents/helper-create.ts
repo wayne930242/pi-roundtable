@@ -4,6 +4,7 @@ import type { AgentTurnScope } from "../domain/ports.ts";
 import type { Speaker } from "../identity/speakers.ts";
 import { isHelper } from "./agent-rules.ts";
 import type { Agent } from "./agent-store.ts";
+import { dispatch } from "./helper-kinds.ts";
 import { followOrigin } from "./helper-modes.ts";
 import {
 	checkHelperGrant,
@@ -47,9 +48,22 @@ export async function createHelper(
 	make: MakeAgent,
 	caller: AgentTurnScope,
 	input: HelperFields & { name?: string; task: string },
-): Promise<string> {
+): Promise<{ report: string | Promise<string> }> {
 	const { store, logger } = ctx.options;
 	const { speaker, parent, limits } = helperMaker(ctx, caller, "helper_create");
+	const builtIn = dispatch(ctx, caller, parent, speaker, input);
+	if (builtIn) {
+		const oldest = roomFor(ctx, parent, limits);
+		return {
+			report: ctx.turns.jobs.start(
+				caller,
+				parent,
+				builtIn.kind,
+				builtIn.job,
+				oldest,
+			),
+		};
+	}
 	// A preset saved earlier is checked again now, merged with the call.
 	const merged = await withPreset(ctx, parent, input);
 	const { task, name: given, model, thinking, preset, ...rest } = merged;
@@ -62,7 +76,7 @@ export async function createHelper(
 	const name = given ?? nextName(ctx, parent.name);
 	// Everything that can be refused is checked before anything is made or archived.
 	store.checkNewName(name);
-	const said = await makeRoom(ctx, parent, limits);
+	const said = await makeRoom(ctx, roomFor(ctx, parent, limits));
 	const made = await make(
 		{
 			speaker,
@@ -89,7 +103,9 @@ export async function createHelper(
 		{ agent: helper.name, parent: parent.name },
 		"temp knight created",
 	);
-	return `Created "${helper.displayName}" (${helper.name}); it is working on the task and will answer here.${said}`;
+	return {
+		report: `Created "${helper.displayName}" (${helper.name}); it is working on the task and will answer here.${said}`,
+	};
 }
 
 /** The next `<parent>-<n>` no agent or group holds, with the parent cut to leave room for the number. */
@@ -106,26 +122,36 @@ function nextName(ctx: TeamContext, parent: string): string {
 /** The limits cover both stored temp knights and helpers still running inside task calls. */
 export function helperCounts(ctx: TeamContext, parent: string) {
 	const { store } = ctx.options;
-	const mine = store.helpersOf(parent, "active");
+	// A pending replacement occupies the finished knight's slot, not two slots.
+	const freeOfReservation = (agent: Agent) =>
+		!ctx.turns.jobs.replacing(agent.name);
+	const mine = store.helpersOf(parent, "active").filter(freeOfReservation);
 	const onHost = store
 		.agents()
-		.filter((agent) => isHelper(agent) && agent.status === "active").length;
+		.filter(
+			(agent) =>
+				isHelper(agent) &&
+				agent.status === "active" &&
+				freeOfReservation(agent),
+		).length;
 	return {
 		mine,
-		parentCount: mine.length + ctx.turns.taskHelpers.count(parent),
-		hostCount: onHost + ctx.turns.taskHelpers.count(),
+		parentCount:
+			mine.length +
+			ctx.turns.taskHelpers.count(parent) +
+			ctx.turns.jobs.count(parent),
+		hostCount: onHost + ctx.turns.taskHelpers.count() + ctx.turns.jobs.count(),
 	};
 }
 
 /**
- * Holds the caps: when the parent or the host is full, archives the parent's oldest finished temp
- * knight and says so; with none finished, refuses and says what to wait for.
+ * Select a slot on the shared creation queue. A built-in must start before we evict anyone.
  */
-async function makeRoom(
+function roomFor(
 	ctx: TeamContext,
 	parent: Agent,
 	limits: { perParent: number; perHost: number },
-): Promise<string> {
+): Agent | undefined {
 	const { mine, parentCount, hostCount } = helperCounts(ctx, parent.name);
 	const full =
 		parentCount >= limits.perParent
@@ -133,7 +159,7 @@ async function makeRoom(
 			: hostCount >= limits.perHost
 				? `The host's ${hostCount} temp knights are all in use`
 				: undefined;
-	if (!full) return "";
+	if (!full) return;
 	const oldest = mine
 		.filter((agent) => agent.finishedAt !== undefined)
 		.sort(
@@ -144,6 +170,11 @@ async function makeRoom(
 		throw new AgentError(
 			`${full}, and none is finished; end one with helper_end or wait for one to finish.`,
 		);
+	return oldest;
+}
+
+export async function makeRoom(ctx: TeamContext, oldest?: Agent) {
+	if (!oldest) return "";
 	await ctx.archiveHelpers([oldest.name]);
 	return ` To make room, "${oldest.displayName}" (${oldest.name}), your oldest finished temp knight, was archived.`;
 }

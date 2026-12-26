@@ -108,6 +108,7 @@ export class ConversationBackgroundTurns implements BackgroundTurns {
 			turnId: `delegate-${job.id}-${job.startedAt.getTime()}`,
 			text: delegatedTurnText(job, result, zonedStamp(job.startedAt)),
 			...(handoff && { provenance: "handoff" }),
+			...(job.helperHandoff && { helperHandoff: true }),
 			report: true,
 			cause: { kind: "report", name: job.title },
 		};

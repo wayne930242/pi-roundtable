@@ -122,6 +122,7 @@ export class Tab {
 	static async open(chromium: Chromium, at: string, view: View): Promise<Tab> {
 		const page = await chromium.open("about:blank");
 		const tab = new Tab(chromium, view, page);
+		await tab.send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
 		await tab.send("Emulation.setDeviceMetricsOverride", {
 			width: view.width,
 			height: HEIGHT,

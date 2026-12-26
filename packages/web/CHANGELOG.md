@@ -5,6 +5,41 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.66.1] - 2026-12-26
+
+### Fixed
+
+- 0.66.0 was tagged but never published: its release run stopped on a test of the browser check for custom parts before any package was published. 0.66.1 carries 0.66.0's changes.
+- The browser check of a custom part starts counting how long the page has stood still when the part opens. It could press while the part was still moving, and then refuse a part whose button works.
+
+## [0.66.0] - 2026-12-26
+
+### Added
+
+- Spaces, behind the new option `spaces`: each owner keeps small tools made of parts, such as a log of readings with a chart, on a shelf in the task workspace. It needs `appearance.openCoordinator` with `taskLedger()`, and legacy navigation off. Pages hold text, numbers, charts, tables, forms, lists, buttons and schedules, and can be laid out in grids, tabs, folds or dialogs; what is typed or chosen in a page's filters is neither sent nor kept. An owner adds, changes, removes and restores records, and typed words stay on the device until they are saved. A button starts a task with a knight and follows it in place (if the knight never came, it can be started again after two minutes), or sends its words to the coordinator as the owner's own message. A schedule of the owner's own can be paused, resumed and run once now. Limits: 30 unarchived Spaces per owner; per Space, 8 pages, 3 custom parts and 20,000 records.
+- A built-in helper, the Builder, makes and changes Spaces: an owner says one sentence, sees a drawing of the page that changes most with an account of what else would change, and agrees. The version is live at once, earlier ones can be used again, and records stay. The model, `spaces.builder.model` or else the coordinator's, reads the Space's definition, the last lines said to the Builder, and the names of sources, active agents and the owner's schedules, but no record, number, note, conversation or other person's name. A build takes at most 18 model calls and ten minutes of work, or 30 minutes including the wait for checks.
+- `spaces.checker` takes a sealed browser, such as `sealedBrowser()` of `pi-roundtable-browser`; only with one are custom parts added or changed. A custom part is a small program in a sealed frame, fed with the answers it names. It adds an entry by one press, confirmed by a notice with Undo, and changes one only after the owner agrees in the page's dialog. It runs only in a browser that proves it holds the frame (Chromium 152 or later, never on an iPhone); elsewhere the page says to open it in Chrome on a computer. The Builder says beforehand what it reads and records, writes its code after the owner agrees, from its purpose, the names of what it reads and invented records, and tries it in the sealed browser with up to three repairs; it goes live only if it passes. A change to the data it reads or writes needs another check. Pages of ready parts are tried too, but a timeout alone does not stop them. A checker of your own gets an `owner` and `onQueue`; without its calls, waiting counts as work.
+- `spaces.sources` lists daily numbers a Space may show, each `{ id, name, series, read }`. `read` is called only for the owner, with their id, series ids, a range of days and a `signal`, when they open a Space whose copy is over an hour old or press "Fetch again". Set a source's `days` (3 to 366) to limit one call: the newest three days come first and older ones in batches, and the page says which are missing. A call has 20 seconds; a failure keeps the last good copy. A day or series left out has no number, so throw when a series cannot be read. Heed `signal`: the source is not asked again until the call settles, for two minutes at most.
+- With `spaces` on, knights have the tools `space_list`, `space_read` and `space_add`. In a turn for an owner, every knight reads all of that owner's Spaces and can add entries under its own name, at most 20 in a turn; none changes or removes one. What the tools take and answer is hidden from other people's turns. Rename any tool of your own with one of these names, or the host does not start.
+- With `admission: "access"`, an owner can share a Space with people who sign in to the same app and are not owners. A reader sees every page, uses the controls that open content, and adds entries where a form or custom part offers it, at most 200 a day in that Space, removed ones included. Readers see a schedule's title, next run and last status, not the knight's name or the result. Only the owner changes entries, asks a knight, starts a task, fetches a source, manages schedules, uses the Builder, sees earlier versions or shares. What a reader is sent covers each value their controls can set, taken separately, so it can include a part that no order of presses opens; a filter only the owner can set gives readers neither its condition nor its field.
+- `spaces.guests` lets an owner invite a Google account that has no console account; it needs its own hostname, listener and Google client (see the README). The app sends no mail: the owner copies the message. A guest has 14 days to sign in with a verified Gmail or Google Workspace address, then reads the shared pages and adds entries where a form offers it. A team can have 20 guests, unused and expired invitations included until ended. Stopping a share removes one Space; ending the invitation removes them all and signs the guest out everywhere.
+- Before the owner builds a change, restores a version or undoes a build, the page says who would see more records, calculations or schedules, including guests by name and email, and asks again if that has grown. Stopping a share takes effect on the next request, and an owner who is disabled or loses the role shares nothing until restored. Archiving a Space ends its sharing and pauses the schedules only it shows. The undo beside the notice brings both back, except what changed since; restoring it later from the archive brings back neither.
+- Rollback note for `spaces`: unsaved words stay in the browser under keys that begin with `rt-space:`. An older version does not know them, so a logout after a rollback leaves them on the device until this version runs again and someone signs in with another login. Before a rollback, ask people on shared devices to save or discard what they typed and to log out.
+
+### Fixed
+
+- In the Vellum look a switch is a pill again, and not a circle; what can be pressed stays as large as a finger.
+- Undoing a knight's change of a note no longer puts a line back beside your own later version of it where the knight had put another line in its place, nor into another section where you had moved the line above it and written on it. The card says that the note was changed since and offers the line instead.
+- Where an undo of several changes is not possible, the card also offers what you had written between two of them and the knight then took out.
+- On a wide screen the menu of the main conversation opens under its button at the top right, no longer in the bottom left corner of the window.
+- The conversation's place in the bar of the task workspace leads back to the entry that was open last; it led to an address the page does not know when that was not the coordinator.
+- The clock beside the schedules of a conversation stands level with its text, and the line has the page's own arrow instead of the browser's triangle.
+
+### Security
+
+- The web page's server answers a request for a frame (`sec-fetch-dest: iframe`, `frame`, `embed` or `object`) with 404, except on the routes that are meant for one, such as a PDF of the files pane. An answer that brings `referrer-policy: no-referrer` keeps it; any other value is overwritten as before.
+- `sealedBrowser()` of `pi-roundtable-browser` names every proxy variable as empty, so that its container gets none from the machine's own Docker settings.
+
 ## [0.65.0] - 2026-12-24
 
 ### Added

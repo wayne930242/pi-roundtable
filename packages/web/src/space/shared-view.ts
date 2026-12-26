@@ -279,7 +279,9 @@ function drawnBy(def: SpaceDef, pages: readonly Page[]) {
 		values: new Set(),
 	};
 	const kindFrom = (query: Id) =>
-		def.kinds.find(({ id }) => id === def.queries[query]?.from);
+		def.queries[query]?.daily
+			? undefined
+			: def.kinds.find(({ id }) => id === def.queries[query]?.from);
 	/** Marks what is drawn of an answer. */
 	const mark = (query: Id, what: Omit<Drawn, "rows">) => {
 		const now = drawn.get(query) ?? {};
@@ -311,6 +313,7 @@ function drawnBy(def: SpaceDef, pages: readonly Page[]) {
 			if (kind) kinds.fields.add(`${kind.id}/${field}`);
 	};
 
+	const reading = { value: true, text: true, when: true } as const;
 	for (const el of pages.flatMap(placed)) {
 		for (const path of pathsOf(el)) {
 			const [, query = "", whole, field] = PATH.exec(path) ?? [];
@@ -322,12 +325,12 @@ function drawnBy(def: SpaceDef, pages: readonly Page[]) {
 		if (el.repeat) filter(el.repeat.query, el.repeat.where);
 		if (isPart("Numbers")(el))
 			for (const query of [el.props.lead, ...el.props.rest])
-				mark(query, { name: true, value: true, text: true, when: true });
+				mark(query, { name: true, ...reading });
 		else if (isPart("Chart")(el)) {
 			const { query, form } = el.props;
 			const pair = form === "pair" ? pairOf(kindFrom(query)) : [];
 			mark(query, { name: true });
-			rows(query, { value: true, text: true, when: true, fields: pair });
+			rows(query, { ...reading, fields: pair });
 			named(query, pair);
 		} else if (isPart("Table")(el)) {
 			const { queries, columns, where } = el.props;
@@ -356,15 +359,11 @@ function drawnBy(def: SpaceDef, pages: readonly Page[]) {
 		} else if (isPart("Custom")(el))
 			// Its code gets the answers whole, but for who wrote what.
 			for (const query of el.props.reads) {
-				const fields = liveIn(kindFrom(query));
-				mark(query, { name: true, value: true, text: true, when: true });
-				rows(query, {
-					value: true,
-					text: true,
-					when: true,
-					flag: true,
-					fields,
-				});
+				const fields = def.queries[query]?.daily
+					? ["value"]
+					: liveIn(kindFrom(query));
+				mark(query, { name: true, ...reading });
+				rows(query, { ...reading, flag: true, fields });
 				named(query, fields);
 			}
 	}
@@ -423,8 +422,9 @@ function kindOf(
 }
 
 /** What the page has to know of a query; its conditions are not among it. */
-const queryOf = ({ from, days, pick }: Query): Query => ({
+const queryOf = ({ from, days, pick, daily }: Query): Query => ({
 	from,
+	...(daily && { daily }),
 	...(days !== undefined && { days }),
 	pick,
 });

@@ -1,6 +1,6 @@
 import type { Id } from "../../types.ts";
 import { type CheckFailure, REPORT } from "../types.ts";
-import { Frozen, type Tab } from "./tab.ts";
+import { Frozen, type Tab, until } from "./tab.ts";
 
 type Found = Pick<CheckFailure, "check" | "said"> & {
 	part?: Id | undefined;
@@ -41,7 +41,7 @@ export class Findings {
 	async take(tab: Tab): Promise<void> {
 		for (const fault of await tab.ask("faults")) await this.add(tab, fault);
 	}
-	/** Does something on the page; that it froze is a finding, and any other error is the check's own. */
+	/** A page can close a failed frame while Chromium is still inspecting it. */
 	async during(
 		tab: Tab,
 		part: Id | undefined,
@@ -50,8 +50,27 @@ export class Findings {
 		try {
 			await work();
 		} catch (error) {
-			if (!(error instanceof Frozen)) throw error;
-			await this.add(tab, { check: "slow", part, said: error.message });
+			if (error instanceof Frozen)
+				return this.add(tab, { check: "slow", part, said: error.message });
+			if (
+				part &&
+				error instanceof Error &&
+				error.message.endsWith(": Session with given id not found.")
+			) {
+				// The browser's detach and the host's onEnd can arrive in either order.
+				// Without a failure of this very part the checker itself is still broken.
+				const fault = await until(async () => {
+					const ended = (await tab.ask("faults")).find(
+						(one) =>
+							one.part === part &&
+							(one.check === "reaches_out" || one.check === "opens"),
+					);
+					if (!ended || (await tab.frameOf(part))) return undefined;
+					return ended;
+				}, 1_000);
+				if (fault) return this.add(tab, fault);
+			}
+			throw error;
 		}
 	}
 }

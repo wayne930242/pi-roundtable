@@ -10,6 +10,7 @@ import type {
 	SpaceView,
 } from "./api-types.ts";
 import { around } from "./around.ts";
+import { bylines, draftsOf } from "./builder/drafts.ts";
 import { coverOf } from "./cover.ts";
 import { isGuest } from "./guests/store.ts";
 import type { DataAsked } from "./input.ts";
@@ -59,7 +60,10 @@ export class SpaceViews {
 			if (isGuest(me) && !archived)
 				for (const space of shared)
 					guestCovers.push(await this.#cover(ask, access, space));
+			const scope = { team, owner: me };
 			return {
+				byline: access.owns ? await bylines(tx, scope, archived) : undefined,
+				drafts: access.owns && !archived ? await draftsOf(tx, scope) : [],
 				shown,
 				covers,
 				guestCovers,
@@ -77,6 +81,7 @@ export class SpaceViews {
 		const own = shown.map(
 			async (space, at): Promise<SpaceCard> => ({
 				...cardOf(space),
+				...found.byline?.get(space.id),
 				people: await this.#names(
 					seen.flatMap((one) =>
 						one.space === space.id && active.has(one.person) ? one.person : [],
@@ -97,6 +102,7 @@ export class SpaceViews {
 		);
 		return {
 			spaces: await Promise.all([...own, ...theirs]),
+			...(found.drafts.length && { drafts: found.drafts }),
 			archived: found.archived,
 		};
 	}
@@ -212,17 +218,18 @@ export class SpaceViews {
 	): Promise<SpaceData> {
 		const { sources, definitions } = this.desk;
 		const whose = { team: access.team, owner: access.me };
-		const { data, mine } = await readAtOnce(
+		const { data, mine, chosen } = await readAtOnce(
 			this.host.database,
 			async (tx, ask) => {
 				const space = await this.#find(tx, access, id, seen);
-				const { version, def } = await definitions.live(tx, space);
+				const { version, def, older } = await definitions.live(tx, space);
 				const own = space.right === "owner";
 				const shown = own ? undefined : sharedView(def);
 				const at = this.#reading(access, space);
 				const answers: [Id, QueryAnswer][] = [];
 				const failed: Id[] = [];
-				for (const [query, wanted] of queriesOf(def, shown?.def ?? def, asked))
+				const queries = queriesOf(def, shown?.def ?? def, asked);
+				for (const [query, wanted] of queries)
 					try {
 						const answer = await ask((part) =>
 							answerQuery(part, at, def, wanted),
@@ -240,14 +247,28 @@ export class SpaceViews {
 					rev: revFor(space),
 					answers: Object.fromEntries(answers),
 					failed,
-					sources: own ? await sources.copies(tx, whose, sourcesOf(def)) : {},
+					sources: own
+						? await sources.copies(
+								tx,
+								whose,
+								sourcesOf(def),
+								space.archivedAt || older ? [] : queries.map(([, q]) => q),
+							)
+						: {},
 				};
-				return { data, mine: own && !space.archivedAt };
+				const chosen =
+					asked.days === undefined
+						? undefined
+						: { space: id, version, queries };
+				return { data, mine: own && !space.archivedAt, chosen };
 			},
 		);
 		// Only its owner's visit asks a source, and he has his answer before the source has.
 		return mine
-			? { ...data, sources: await sources.refreshOld(whose, data.sources) }
+			? {
+					...data,
+					sources: await sources.refreshOld(whose, data.sources, chosen),
+				}
 			: data;
 	}
 

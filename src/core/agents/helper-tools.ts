@@ -26,10 +26,13 @@ export function helperToolDefs(
 	},
 	scope: AgentTurnScope,
 	skillsOn: boolean,
+	builtIns: readonly string[] = [],
+	seal?: TextToolDef["seal"],
 ): TextToolDef<(typeof HELPER_TOOLS)[number]>[] {
 	return [
 		{
 			name: "helper_create",
+			seal,
 			label: "Create temp knight",
 			description: scope.task
 				? "Ask a temporary helper for one self-contained part of your work. Check helper_preset_list first. Its text comes back in this call; it has no room or continuing session. It cannot approve actions or take over this task."
@@ -41,6 +44,17 @@ export function helperToolDefs(
 							"The preset to recruit it from, from helper_preset_list: your own by its name, or a shared one as <agent>/<name>; it gives what you leave out here.",
 					}),
 				),
+				...(builtIns.length
+					? {
+							on: Type.Optional(
+								Type.String({
+									maxLength: 200,
+									description:
+										"Only for a built-in helper whose guide asks for it",
+								}),
+							),
+						}
+					: {}),
 				display_name: Type.Optional(
 					Type.String({
 						minLength: 1,
@@ -90,18 +104,27 @@ export function helperToolDefs(
 					: {}),
 			}),
 			run: (i, signal) => {
+				const preset = optionalString(i, "preset");
+				// Preserve every extra key for dispatch, which checks admission before naming a kind.
+				if (preset && builtIns.includes(preset))
+					return ops.helperCreate(
+						scope,
+						{ ...i, preset, task: requiredString(i, "task") },
+						signal,
+					);
 				const name = optionalString(i, "name");
 				const model = optionalString(i, "model");
 				const thinking = optionalString(i, "thinking");
 				const skills = stringList(i, "skills");
 				const look = lookOf(i);
-				const preset = optionalString(i, "preset");
+				const on = optionalString(i, "on");
 				const displayName = optionalString(i, "display_name");
 				const prompt = optionalString(i, "prompt");
 				return ops.helperCreate(
 					scope,
 					{
 						...(preset ? { preset } : {}),
+						...(on !== undefined ? { on } : {}),
 						...(displayName ? { displayName } : {}),
 						...(prompt ? { prompt } : {}),
 						task: requiredString(i, "task"),

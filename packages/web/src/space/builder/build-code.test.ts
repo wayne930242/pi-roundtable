@@ -124,8 +124,16 @@ describeDb("a build with a custom part", () => {
 		expect(plan.also.here.join()).toContain(`“${declared.title}” now reads:`);
 		expect(plan.seenBy.people.toSorted()).toEqual(["guest", "member"]);
 		expect(plan.also.disclosures).toBe(1);
-		for (const word of ["guest", "member", "100"])
+		const water = balcony.kinds[0]!;
+		for (const word of [
+			"guest",
+			"member",
+			water.name,
+			...water.fields.map((f) => f.name),
+			"more records",
+		])
 			expect(plan.also.here[0]).toContain(word);
+		expect(plan.also.here[0]).not.toContain("100");
 		await host.sql`UPDATE principals SET disabled_at=now() WHERE id=${guest}`;
 		ahead += 31_000;
 		try {
@@ -134,12 +142,48 @@ describeDb("a build with a custom part", () => {
 				seenBy: { people: ["member"], entry: true },
 			});
 			if (later.kind !== "plan") throw new Error("not a plan");
-			expect(later.also.here[0]).toMatch(/member.*100/);
+			expect(later.also.here[0]).toMatch(/member.*more records/);
+			expect(later.also.here[0]).not.toContain("100");
 			expect(later.also.here.join()).not.toContain("guest");
 		} finally {
 			await host.sql`UPDATE principals SET disabled_at=NULL WHERE id=${guest}`;
 			ahead += 31_000;
 		}
+	});
+
+	test("a share during the build holds the checked result for another press without another build", async () => {
+		const space = await seeded();
+		const guest = await personOf(host, "guest");
+		const { id } = await pressed(
+			planned(
+				{ reads: ["waters", "week"] },
+				{
+					queries: {
+						...balcony.queries,
+						waters: { ...balcony.queries.waters, limit: 100 },
+					},
+				},
+			),
+			space,
+		);
+		const call = await model.next();
+		await shareWith(host.sql, { team, space, person: guest });
+		call.answer(written(mended));
+		const held = await host.settled(id, "open", "failed", "live");
+		expect([held.state, held.why, held.may]).toEqual([
+			"open",
+			"changed",
+			"build",
+		]);
+		expect(held.also.here[0]).toMatch(/guest.*more records/);
+		expect((await partOf(space)).version).toBe(1);
+		const jobs = checker.jobs.length;
+		expect(jobs).toBeGreaterThan(0);
+		await host.press("build", id);
+		const live = await host.settled(id, "live", "failed");
+		expect(live.live?.version).toBe(2);
+		expect((await partOf(space)).part.props.code).toBe(hashOfCode(mended));
+		expect(checker.jobs).toHaveLength(jobs);
 	});
 
 	test("an archive or a disabled owner in the checker queue prevents the swap", async () => {

@@ -17,7 +17,13 @@ interface TurnHead {
 	at: string;
 	when: string;
 }
+/** The knight that asked, by stable agent name and display name at the time. */
+export interface BuildSource {
+	agent: string;
+	name: string;
+}
 export interface MeTurn extends TurnHead {
+	from?: BuildSource;
 	kind: "me";
 	text: string;
 }
@@ -60,6 +66,8 @@ export type BuildStep = (typeof BUILD_STEPS)[number];
 
 /** Why a plan `failed`, or was `replaced` without another one (`moved`). Nothing was changed by it. */
 export type PlanFault =
+	/** Checked, but the owner needs to see the new readers or readings first. */
+	| "changed"
 	/** No drawing came of it, or no code for a part of it. Trying again seldom helps: other words do. */
 	| "no_idea"
 	/** The model gave no answer, or not in time. */
@@ -78,6 +86,8 @@ export type PlanFault =
 	| "archived"
 	/** The login that pressed has ended, or its person is no owner now. */
 	| "signed_out"
+	/** The knight who asked is no longer active. */
+	| "knight_off"
 	/** Something it names is gone since it was drawn. */
 	| "knight_gone"
 	| "schedule_gone"
@@ -96,9 +106,11 @@ export type PlanFault =
 export interface PlanTurn extends TurnHead {
 	kind: "plan";
 	state: PlanState;
+	/** Why a knight's drawing needs the owner's press. */
+	waiting?: "readers" | "button";
 	/** What `POST plans/:plan/…` it takes now; none is left out. */
 	may?: "build" | "stop";
-	/** Which drawing this is: opaque, and another one with each drawing. Absent without a drawing. */
+	/** Opaque: which drawing and what was disclosed. Absent without a drawing. */
 	mark?: string;
 	/** One sentence: what will be true. Absent as long as there is no drawing, and when none came. */
 	will?: string;
@@ -160,6 +172,7 @@ export interface PlanDrawing {
 	parts: string[];
 }
 export interface PlanLive {
+	undoMark?: string;
 	/** Additional shared readings if he undoes this build. */
 	undoDisclosure?: string[];
 	space: string;
@@ -182,6 +195,8 @@ export interface PlanSeen {
 export interface PlanPress extends OnceInput, PlanSeen {}
 
 export interface TalkView {
+	/** A knight's new Space has a talk of its own until it is made. */
+	draft?: string;
 	/** Null for the Space not made yet. */
 	space: string | null;
 	/** The oldest first, at most the newest 40 before the turn asked for. */
@@ -194,6 +209,8 @@ export interface TalkView {
 	last?: PlanSeen & { plan: string };
 }
 export interface TalkAsk extends OnceInput {
+	/** Instead of `space`, to answer in a knight's draft. */
+	draft?: string;
 	/** Which Space it is about; without it, one not made yet. */
 	space?: string;
 	/** His words, at most `LIMITS.talk` characters. With a drawing still open they are about that. */
@@ -215,6 +232,9 @@ export interface VersionsView {
 	versions: SpaceVersion[];
 }
 export interface SpaceVersion {
+	from?: BuildSource;
+	/** Echo this opaque mark when returning to this version. */
+	mark?: string;
 	/** Additional shared readings if he returns to this version. */
 	disclosure?: string[];
 	n: number;
@@ -226,6 +246,7 @@ export interface SpaceVersion {
 	shut?: true;
 }
 export interface VersionUse extends OnceInput {
+	mark?: string;
 	/** The version that was live on the page. */
 	from: number;
 }
@@ -234,6 +255,7 @@ export interface VersionUse extends OnceInput {
  * Space by hand stays with every version that was there by then. Read the Space again for both.
  */
 export interface VersionUsed {
+	undoMark?: string;
 	/** Additional shared readings if he takes the return back. */
 	undoDisclosure?: string[];
 	version: number;

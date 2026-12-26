@@ -62,7 +62,7 @@ export class KeptParts {
 	}
 	keep(el: Id, text: string): void {
 		const kept = this.#of(el);
-		if (text !== kept.text) this.device.onEdit?.();
+		if (text !== kept.text) this.device.onEdit?.("custom");
 		this.#put(el, { ...kept, text });
 	}
 	/** The parts something is kept for. */

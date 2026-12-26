@@ -134,7 +134,7 @@ export class Paths {
 			}
 			return true;
 		}
-		if (known?.query.pick === "rows")
+		if (known?.query.pick === "rows" && !known.query.daily)
 			return fault(
 				"wrong_query",
 				path,

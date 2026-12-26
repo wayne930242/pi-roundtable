@@ -252,8 +252,12 @@ function customOf(
 	const read = pages.map((page) => {
 		if (kept.has(page) || !isObject(page.els)) return page;
 		const els = Object.entries(page.els).map(([id, el]) => {
-			if (!isObject(el) || el.type !== "Custom" || !isObject(el.props))
+			if (!isObject(el) || !isObject(el.props)) return [id, el];
+			if (el.type !== "Custom") {
+				if (el.type === "Text" || el.type === "Badge" || el.type === "Notice")
+					el.props.text = written(el.props.text);
 				return [id, el];
+			}
 			const code = codeOf(id, el.props.code);
 			return [id, { ...el, props: { ...el.props, ...(code && { code }) } }];
 		});
@@ -265,6 +269,25 @@ function customOf(
 				`\`custom\` names ${JSON.stringify(id.slice(0, 64))}, which is no Custom part on a page that you wrote out`,
 			);
 	return { pages: read, custom };
+}
+
+/** Only text bindings on pages supplied by the answer. The checker still owns every path,
+ * including whether the query exists and whether a row can be read here. */
+function written(value: unknown): unknown {
+	const path = (from: string) =>
+		from.replace(/^(\/data\/[a-z][a-z0-9_]{0,31}\/(?:row\/)?)value$/, "$1text");
+	const words = (template: string) =>
+		template.replace(
+			/\$\{([^}]*)\}/g,
+			(_, from: string) => `\${${path(from)}}`,
+		);
+	if (typeof value === "string" && value.includes("${"))
+		return { $template: words(value) };
+	if (!isObject(value)) return value;
+	if (typeof value.$state === "string") value.$state = path(value.$state);
+	if (typeof value.$template === "string")
+		value.$template = words(value.$template);
+	return value;
 }
 
 /** The live kinds, with those of the answer in their places and the new ones behind. */

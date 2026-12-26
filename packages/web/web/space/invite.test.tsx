@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import type { GuestInvited, SharesView } from "../../src/space/share-types.ts";
 import { Notices } from "../components/notices.tsx";
 import { ConfigContext } from "../lib/config.ts";
@@ -32,11 +32,15 @@ function person(
 		},
 	};
 }
-async function setup(guest?: GuestInvited["person"]) {
+async function setup(
+	guest?: GuestInvited["person"],
+	loadInvitations?: () => Promise<typeof import("./sheets/invitations.tsx")>,
+) {
 	const server = spaceServer();
 	const answer: SharesView = {
 		people: [
 			{ id: "member", name: "Member", sees: true },
+			{ id: "colleague", name: "Colleague" },
 			...(guest ? [guest] : []),
 		],
 		guests: { link, limit: 20, count: guest ? 1 : 0 },
@@ -64,7 +68,9 @@ async function setup(guest?: GuestInvited["person"]) {
 		<ConfigContext.Provider
 			value={{ title: "App", panes: [], timeZone: "UTC" }}
 		>
+			{loadInvitations && <input data-draft="" />}
 			<ShareSheet
+				{...(loadInvitations && { loadInvitations })}
 				open
 				book={book}
 				space={space}
@@ -74,11 +80,83 @@ async function setup(guest?: GuestInvited["person"]) {
 			<Notices />
 		</ConfigContext.Provider>,
 	);
-	await f.settle();
-	expect(f.text()).toContain("Member");
+	if (!loadInvitations) {
+		await f.until(
+			() => f.find(".space-sharing.invite"),
+			"the invitation sheet",
+		);
+		expect(f.text()).toContain("Member");
+	}
 	return server;
 }
 const press = (name: string) => f.page.click(f.button(name));
+for (const state of ["loading", "failed"]) {
+	test(`colleagues can still be chosen and stopped while invitations are ${state}`, async () => {
+		const chunk =
+			Promise.withResolvers<typeof import("./sheets/invitations.tsx")>();
+		const server = await setup(person(), () => chunk.promise);
+		await f.until(() => f.find('[aria-busy="true"]'), "loading");
+		if (state === "failed") {
+			await f.page.act(() => chunk.reject(new Error("offline")));
+			expect(f.text()).toContain("Try again");
+		}
+		await press("Colleague");
+		expect(f.text()).toContain("Share with Colleague");
+		await press("Stop sharing with Member");
+		expect(server.writes()).toMatchObject([
+			{ method: "DELETE", path: `spaces/${uuid(1)}/shares/member` },
+		]);
+	});
+}
+
+test("a second failed import offers a reload but only a click reloads the page", async () => {
+	const reload = spyOn(window.location, "reload").mockImplementation(() => {});
+	try {
+		let calls = 0;
+		await setup(person(), async () => {
+			calls++;
+			throw new Error("Failed to fetch dynamically imported module");
+		});
+		await f.until(() => f.text().includes("Try again"), "first failure");
+		expect(f.text()).not.toContain("Reload");
+		await f.type("[data-draft]", "still writing");
+		await press("Try again");
+		await f.until(() => calls === 2 && f.text().includes("Try again"), "retry");
+		expect(reload).not.toHaveBeenCalled();
+		expect(f.find<HTMLInputElement>("[data-draft]")?.value).toBe(
+			"still writing",
+		);
+		await press("Reload");
+		expect(reload).toHaveBeenCalledTimes(1);
+	} finally {
+		reload.mockRestore();
+	}
+});
+
+test("a failed invitation import retries the chunk without losing another draft", async () => {
+	let calls = 0;
+	const first =
+		Promise.withResolvers<typeof import("./sheets/invitations.tsx")>();
+	const server = await setup(person(), () =>
+		++calls === 1 ? first.promise : import("./sheets/invitations.tsx"),
+	);
+	await f.until(() => calls === 1, "load invitations");
+	await f.type("[data-draft]", "still writing");
+	await f.page.act(() =>
+		first.reject(new Error("Failed to fetch dynamically imported module")),
+	);
+	await f.until(
+		() => f.text().includes("This list could not be read."),
+		"retry in the sheet",
+	);
+	await press("Try again");
+	await f.until(() => f.find(".space-sharing.invite"), "invitations loaded");
+	expect(calls).toBe(2);
+	expect(
+		server.calls.filter(({ path }) => path.endsWith("/shares")),
+	).toHaveLength(1);
+	expect(f.find<HTMLInputElement>("[data-draft]")?.value).toBe("still writing");
+});
 test("a lost invitation reuses its request, and only the owner sends the address and common link", async () => {
 	const server = await setup();
 	if (!f.find("input[type=email]")) await press("Invite someone");

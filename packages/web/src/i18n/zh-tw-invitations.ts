@@ -26,6 +26,8 @@ export const ZH_TW_INVITATIONS = {
 	"All {count} Spaces": "{count} 個空間都停",
 	"They cannot sign in again": "他不能再登入",
 	"People already invited": "已經邀過的人",
+	"If the app was updated, reload the page. Copy any unsaved text first.":
+		"如果程式剛更新，請重新載入這一頁。還沒儲存的文字，記得先複製。",
 	"Choose Share to let them see every page here and add entries.":
 		"按「分享」，他就看得到這裡每一頁，也可以記一筆。",
 	"No Spaces shared with them now": "現在沒有分享給他的",

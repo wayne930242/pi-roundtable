@@ -44,6 +44,7 @@
 	color: var(--muted);
 }
 
+.space-sharing > .secondary,
 .space-sharing :is(li > .secondary, .space-allow button) {
 	min-height: var(--touch);
 }

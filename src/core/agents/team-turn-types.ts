@@ -40,10 +40,14 @@ export interface Chain {
 	messages: number;
 	/** Messages between an agent and its own temp knights, counted apart from `messages`. */
 	helperMessages?: number;
+	/** Shared budget for outbox entries of a chain with built-in jobs. */
+	chainId?: string;
 	/** Whoever started the run; the agents it wakes work for the same person. */
 	speaker: Speaker;
 	/** The initial request and every agent it wakes share the handoff's approval rules. */
 	provenance?: "handoff";
+	/** An opening task inherits the handoff for helper admission only, not approval. */
+	helperHandoff?: true;
 	/** What started the run when no person's message did; every agent it wakes acts because of it. */
 	cause?: TurnCause;
 	/** The id a task's history keeps the turn under; an agent it wakes elsewhere has none. */
@@ -112,6 +116,7 @@ export interface TeamTurnsOptions {
 
 /** How a turn runs, beyond its text. */
 export interface TurnExtra {
+	privateReport?: boolean;
 	/** One run's producer or a caller-owned task origin. Never inherited by agent messages. */
 	approval?: ApprovalPlan;
 	/** Task progress belongs to the initiating turn, never to a room or the shared chain. */
@@ -142,6 +147,7 @@ export function turnFlags(extra: TurnExtra, approvalOrigin?: ManagedOrigin) {
 		...(extra.steerable ? { steerable: true } : {}),
 		...(extra.byMessage ? { byMessage: true } : {}),
 		...(extra.interactive ? { interactive: true } : {}),
+		...(extra.privateReport ? { privateReport: true } : {}),
 		...(extra.unattended ? { unattended: true } : {}),
 		...(extra.timeLimitMs === undefined
 			? {}

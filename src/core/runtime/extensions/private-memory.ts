@@ -7,7 +7,6 @@ import type {
 import {
 	callSeal,
 	isPrivateTool,
-	type PrivateSeal,
 	readSeal,
 } from "../../domain/private-tools.ts";
 import { SYSTEM_PRINCIPAL } from "../../identity/principal-store.ts";
@@ -15,8 +14,10 @@ import { MEMORY_TOOLS } from "../../modules/memory/owner-memory.ts";
 import type { MemoryDraws } from "./memory-draws.ts";
 import {
 	asksSoleOwner,
+	opens,
 	type PrivateTurn,
 	readerTurn,
+	reportOf,
 	sealPrivateCalls,
 } from "./private-seals.ts";
 
@@ -65,7 +66,7 @@ export interface MemoryView {
 	soleOwner?: string;
 }
 
-interface GuardView extends MemoryView {
+export interface GuardView extends MemoryView {
 	/** Bridge guard only: untagged built-in results belong to this legacy/recorded reader. */
 	legacyOwner?: string;
 	/** The recorded reader owns even unanswered built-in memory calls of this turn. */
@@ -228,20 +229,6 @@ export function memoryProjection(
 
 type ToolResult = Extract<Messages[number], { role: "toolResult" }>;
 
-/** Whether the view may show what a private tool's seal closes. */
-function opens(seal: PrivateSeal, view: GuardView): boolean {
-	const lent =
-		seal.soleOwner === undefined || seal.soleOwner === view.soleOwner;
-	if (seal.host && view.host && lent) return true;
-	// A replayed history counts the host's turn as the primary owner, who may be one of several now.
-	if (view.host && view.shared && !lent) return false;
-	const whose =
-		seal.privateTo === SYSTEM_PRINCIPAL
-			? (view.hostOwner ?? seal.privateTo)
-			: seal.privateTo;
-	return whose !== undefined && whose === (view.own ?? view.reader);
-}
-
 /** What a result reads as in the view when it holds memory the view may not show; undefined when it shows. */
 function hiddenResult(result: ToolResult, view: GuardView): string | undefined {
 	const seal = readSeal(result.details);
@@ -271,6 +258,9 @@ function hiddenExchanges(
 ): Map<string, string> {
 	const hidden = new Map<string, string>();
 	for (const [index, message] of messages.entries()) {
+		const report = reportOf(message);
+		if (report && !opens(report.seal, view))
+			hidden.set(report.id, HIDDEN_MEMORY);
 		if (message.role !== "toolResult") continue;
 		const seal = index > asked ? readSeal(message.details) : undefined;
 		if (view.host && seal?.host && seal.privateTo === SYSTEM_PRINCIPAL)
@@ -340,6 +330,13 @@ function projectedMessage(
 	message: Messages[number],
 	{ hidden, unpaired, earlier }: Projection,
 ): Messages[number] | undefined {
+	const report = reportOf(message);
+	if (report && message.role === "user")
+		return {
+			role: "user",
+			timestamp: message.timestamp,
+			content: hidden.get(report.id) ?? report.content,
+		};
 	if (message.role === "assistant") {
 		const shown = withHiddenCalls(message, hidden);
 		const reasoned = earlier ? withoutReasoning(shown ?? message) : undefined;

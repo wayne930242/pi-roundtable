@@ -45,6 +45,9 @@ export const OTHER = "space-other";
 
 interface Options {
 	spaces?: SpaceOptions | null;
+	helpers?: false;
+	locale?: string;
+	routing?: "path" | "hash";
 	legacyNavigation?: boolean;
 	pocket?: boolean;
 	openCoordinator?: boolean;
@@ -66,6 +69,9 @@ interface Options {
 /** A real host of two owners and three members, each with a login of their own. */
 export async function spaceHost({
 	spaces = { sources: [watch] },
+	helpers,
+	locale,
+	routing,
 	legacyNavigation = false,
 	pocket = false,
 	openCoordinator = true,
@@ -108,6 +114,8 @@ export async function spaceHost({
 			member: ["profile"],
 		},
 		appearance: { openCoordinator, legacyNavigation, pocket },
+		...(locale && { presentation: { locale } }),
+		...(routing && { routing }),
 		...(spaces && { spaces }),
 		...(oidc
 			? { auth: oidc.auth }
@@ -144,6 +152,7 @@ export async function spaceHost({
 		config: {
 			dataDir,
 			team: { id: team },
+			...(helpers === false && { helpers }),
 			http: { publicUrl: ORIGIN, socketPath: socket },
 			access: {
 				owners: ["owner", "other"].map((name) => ({
@@ -253,6 +262,7 @@ export async function spaceHost({
 		return JSON.parse(text) as T;
 	}
 	return {
+		testHost: host,
 		team,
 		guestRoute,
 		state,

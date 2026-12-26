@@ -9,8 +9,7 @@ import type { Speaker } from "../identity/speakers.ts";
  * target; `reply` is the follow-up turn that carries the target's answer back to the sender. Each
  * is kept with the chain it belonged to, so the replayed turn counts against the same limit.
  */
-export interface OutboxEntry {
-	kind: "message" | "reply";
+interface OutboxFields {
 	/** The agent that asked. */
 	sender: string;
 	/** The agent whose turn the entry starts. */
@@ -24,16 +23,31 @@ export interface OutboxEntry {
 	speaker: Speaker;
 	/** A handoff remains one after a restart. Older entries have no provenance. */
 	provenance?: "handoff";
+	helperHandoff?: true;
 	/** What started the chain when no person did. Older entries have none. */
 	cause?: TurnCause;
 	/** The messages the chain had sent when the entry was stored. */
 	messages: number;
+	helperMessages?: number;
+	chainId?: string;
 }
 
-/** A stored entry and its id, which orders the replay and makes it happen once. */
-export interface StoredOutboxEntry extends OutboxEntry {
-	id: number;
+export interface JobEntry extends OutboxFields {
+	kind: "job";
+	/** Unlike the outbox row number, the plugin's UUID is known before insertion. */
+	jobId: string;
+	via: "room";
+	knightDisplayName: string;
+	on?: string;
+	timeouts?: number;
 }
+
+export type OutboxEntry =
+	| (OutboxFields & { kind: "message" | "reply" })
+	| JobEntry;
+
+/** A stored entry and its id, which orders the replay and makes it happen once. */
+export type StoredOutboxEntry = OutboxEntry & { id: number };
 
 interface OutboxRow {
 	id: string | number;
@@ -62,26 +76,44 @@ export const outboxMigration = (): Migration => ({
  */
 export class AgentOutbox {
 	readonly #sql: SQL;
-	readonly #guild: string;
+	readonly #team: string;
 
-	constructor(sql: SQL, guildId: string) {
+	constructor(sql: SQL, teamId: string) {
 		this.#sql = sql;
-		this.#guild = guildId;
+		this.#team = teamId;
 	}
 
 	/** Keeps the entry, returning its id. */
 	async keep(entry: OutboxEntry): Promise<number> {
+		// Siblings still waiting when this dispatch finishes must not regain its budget on restart.
 		const rows: { id: string | number }[] = await this.#sql`
+			WITH siblings AS (
+				UPDATE agent_outbox SET payload = payload || jsonb_build_object(
+					'helperMessages', GREATEST((payload->>'helperMessages')::int, ${entry.helperMessages ?? 0}::int),
+					'messages', GREATEST((payload->>'messages')::int, ${entry.messages}::int))
+				WHERE guild_id = ${this.#team} AND payload->>'chainId' = ${entry.chainId ?? null}::text
+			)
 			INSERT INTO agent_outbox (guild_id, channel, payload)
-			VALUES (${this.#guild}, ${entry.channel}, ${JSON.stringify(entry)}::jsonb)
+			VALUES (${this.#team}, ${entry.channel}, ${JSON.stringify(entry)}::text::jsonb)
 			RETURNING id`;
 		return Number(rows[0]?.id);
 	}
 
+	/** Count only start timeouts, never successful reattachments to a long-running job. */
+	async timedOut(id: number): Promise<number | undefined> {
+		const rows: { timeouts: number }[] = await this.#sql`
+			UPDATE agent_outbox SET payload = jsonb_set(payload, '{timeouts}',
+				to_jsonb(COALESCE((payload->>'timeouts')::int, 0) + 1))
+			WHERE guild_id = ${this.#team} AND id = ${id}
+			RETURNING (payload->>'timeouts')::int AS timeouts`;
+		return rows[0]?.timeouts;
+	}
+
 	/** Every kept entry, oldest first. */
-	async pending(): Promise<StoredOutboxEntry[]> {
+	async pending(jobsOnly = false): Promise<StoredOutboxEntry[]> {
 		const rows: OutboxRow[] = await this.#sql`
-			SELECT id, payload FROM agent_outbox WHERE guild_id = ${this.#guild} ORDER BY id`;
+			SELECT id, payload FROM agent_outbox WHERE guild_id = ${this.#team}
+			AND (NOT ${jobsOnly}::boolean OR payload->>'kind' = 'job') ORDER BY id`;
 		return rows.map((row) => ({
 			...(typeof row.payload === "string"
 				? (JSON.parse(row.payload) as OutboxEntry)
@@ -93,7 +125,7 @@ export class AgentOutbox {
 	/** Takes the entry out; false when another host or an earlier call already did. */
 	async claim(id: number): Promise<boolean> {
 		const rows: { id: string | number }[] = await this.#sql`
-			DELETE FROM agent_outbox WHERE guild_id = ${this.#guild} AND id = ${id} RETURNING id`;
+			DELETE FROM agent_outbox WHERE guild_id = ${this.#team} AND id = ${id} RETURNING id`;
 		return rows.length > 0;
 	}
 }

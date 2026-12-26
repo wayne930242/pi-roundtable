@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { SharePerson, SharesView } from "../../../src/api-types.ts";
 import { initialsOf } from "../../components/host-picture.tsx";
 import { Icon } from "../../components/icons.tsx";
@@ -7,9 +7,10 @@ import { translate as t } from "../../lib/messages.ts";
 import { listed, share } from "../acts.ts";
 import type { SpacesBook } from "../book.ts";
 import type { OpenSpace } from "../open-space.ts";
-import { Invitations } from "./invitations.tsx";
 import { useRead } from "./read.ts";
 import { Unread } from "./unread.tsx";
+
+const invitations = () => import("./invitations.tsx");
 
 /** Who sees a Space: giving it to someone, stopping that, and how it looks to him. */
 export function ShareSheet({
@@ -18,7 +19,9 @@ export function ShareSheet({
 	open,
 	onClose,
 	onLook,
+	loadInvitations = invitations,
 }: {
+	loadInvitations?: typeof invitations;
 	book: SpacesBook;
 	space: OpenSpace;
 	open: boolean;
@@ -33,6 +36,27 @@ export function ShareSheet({
 		`${space.view?.rev}`,
 		(previous) => !!previous.guests,
 	);
+	// A rejected lazy import would reach the page's reload boundary and lose drafts.
+	const [sheet, setSheet] = useState<Awaited<
+		ReturnType<typeof invitations>
+	> | null>();
+	const [retried, setRetried] = useState(false);
+	const needed = open && !!answer?.guests && sheet === undefined;
+	useEffect(() => {
+		if (!needed) return;
+		let closed = false;
+		loadInvitations().then(
+			(loaded) => {
+				if (!closed) setSheet(loaded);
+			},
+			() => {
+				if (!closed) setSheet(null);
+			},
+		);
+		return () => {
+			closed = true;
+		};
+	}, [needed, loadInvitations]);
 	const grants = (answer?.people ?? []).filter(
 		({ guest, sees, resting }) => !guest && (sees || resting),
 	);
@@ -98,9 +122,9 @@ export function ShareSheet({
 	const title = names.length
 		? t("You and {names} see it now", { names: listed(names) })
 		: t("Only you see it now");
-	if (answer?.guests)
+	if (answer?.guests && sheet)
 		return (
-			<Invitations
+			<sheet.Invitations
 				book={book}
 				space={space}
 				open={open}
@@ -118,7 +142,7 @@ export function ShareSheet({
 		<Sheet open={open} title={title} onClose={onClose}>
 			{answer ? (
 				<div className="space-sharing">
-					{answer.people.length ? (
+					{answer.guests ? null : answer.people.length ? (
 						<p className="space-small">
 							{grants.length
 								? t(
@@ -131,6 +155,34 @@ export function ShareSheet({
 					)}
 					{grants.length ? <ul>{principals}</ul> : null}
 					{remaining}
+					{answer.guests ? (
+						<>
+							<h3>{t("People already invited")}</h3>
+							<Unread
+								failed={sheet === null}
+								again={() => {
+									setRetried(true);
+									setSheet(undefined);
+								}}
+							/>
+							{sheet === null && retried ? (
+								<>
+									<p className="space-small">
+										{t(
+											"If the app was updated, reload the page. Copy any unsaved text first.",
+										)}
+									</p>
+									<button
+										type="button"
+										className="secondary"
+										onClick={() => location.reload()}
+									>
+										{t("Reload")}
+									</button>
+								</>
+							) : null}
+						</>
+					) : null}
 				</div>
 			) : (
 				<Unread failed={failed} again={again} />

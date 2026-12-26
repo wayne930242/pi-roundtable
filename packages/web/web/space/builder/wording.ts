@@ -109,6 +109,8 @@ export function faultText(why: PlanFault): string {
 			);
 		case "too_slow":
 			return t("It took too long. Try again, or ask for a little less.");
+		case "changed":
+			return pressRefused("changed");
 		case "moved":
 			return t(
 				"This Space looks different by now, so the drawing is out of date. Say it again and I draw it anew.",
@@ -117,6 +119,10 @@ export function faultText(why: PlanFault): string {
 			return t("This Space was archived meanwhile, so it cannot be changed.");
 		case "signed_out":
 			return t("The sign-in ended before it was done. Try again now.");
+		case "knight_off":
+			return t(
+				"The knight who asked is gone. Ask another knight or try again here.",
+			);
 		case "knight_gone":
 			return t("A knight in the drawing is gone. Tell me who takes over.");
 		case "schedule_gone":

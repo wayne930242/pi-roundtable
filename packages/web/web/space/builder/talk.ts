@@ -12,6 +12,7 @@ import type { PocketServer } from "../../lib/pocket-server.ts";
 import { signal } from "../../lib/signal.ts";
 import type { Device } from "../device.ts";
 import { newId } from "../writes.ts";
+import { address, latest } from "./address.ts";
 import { type Answer, askOnce } from "./asks.ts";
 import { beyond } from "./box-words.ts";
 import { atSwap, atWork, isAs, isPlan, seenOf } from "./plan-state.ts";
@@ -89,7 +90,7 @@ export class Talk {
 	#reached = false;
 
 	constructor(
-		/** Null for the Space not made yet. */
+		/** A Space id, new:<id> for a knight's draft, or null for the owner's new Space. */
 		public space: string | null,
 		private readonly host: TalkHost,
 	) {
@@ -129,7 +130,7 @@ export class Talk {
 	}
 	#path(before?: string): string {
 		const query = new URLSearchParams({
-			...(this.space !== null && { space: this.space }),
+			...address(this.space),
 			...(before !== undefined && { before }),
 		}).toString();
 		return `spaces/talk${query ? `?${query}` : ""}`;
@@ -139,8 +140,7 @@ export class Talk {
 		const { space } = this;
 		const writes = this.#writes;
 		try {
-			const view = await server.ask<TalkView>(this.#path());
-			const made = await this.#madeOf(view);
+			const view = await latest(server, this.#path(), space, this.turns);
 			if (ended.aborted) return;
 			if (space !== this.space || writes !== this.#writes) {
 				this.#more = true;
@@ -148,30 +148,14 @@ export class Talk {
 			}
 			this.#wait = AGAIN_MS;
 			this.#reached = true;
-			if (made) {
-				this.host.made(this, made);
+			if ("kind" in view) {
+				this.host.made(this, view);
 				this.#more = true;
-				this.#put([made]);
+				this.#put([view]);
 			} else this.#take(view);
 		} catch (failure) {
 			if (ended.aborted) return;
 			this.#missed(failure);
-		}
-	}
-	/** The plan whose Space took the rows of this talk with it, if they are there no more. */
-	async #madeOf(view: TalkView): Promise<PlanTurn | undefined> {
-		const last = this.turns.findLast((turn) => turn.kind === "plan");
-		if (this.space !== null || !last) return undefined;
-		if (view.turns.some(({ id }) => id === last.id)) return undefined;
-		try {
-			const turn = await this.host.server.ask<TalkTurn>(
-				`spaces/plans/${last.id}`,
-			);
-			return turn.kind === "plan" && turn.live ? turn : undefined;
-		} catch (failure) {
-			if (failure instanceof ApiFailure && failure.status === 404)
-				return undefined;
-			throw failure;
 		}
 	}
 	#take(view: TalkView): void {
@@ -192,14 +176,17 @@ export class Talk {
 	}
 	#missed(failure: unknown): void {
 		this.#reached = false;
-		const gone = failure instanceof ApiFailure && failure.status === 404;
+		const gone =
+			failure instanceof ApiFailure &&
+			(failure.status === 404 ||
+				(this.space?.startsWith("new:") && failure.status === 400));
 		if (gone) this.state = "gone";
 		else if (this.state !== "ready") this.state = "failed";
 		this.#emit();
 		this.host.told(this);
 		// A server that cannot check a login for a moment answers as if there were no talk; one that
 		// never had one is not asked again and again.
-		if (gone && !this.turns.length) return;
+		if (gone && (!this.turns.length || this.space?.startsWith("new:"))) return;
 		this.#again = setTimeout(() => void this.load(), this.#wait);
 		this.#wait = Math.min(this.#wait * 2, AGAIN_MOST_MS);
 	}
@@ -335,7 +322,6 @@ export class Talk {
 	}
 	/** The request that goes out, kept before it does; none when it must not, and `said` tells why. */
 	async #toSend(): Promise<TalkAsk | undefined> {
-		const space = this.space ?? undefined;
 		const text = this.text.trim();
 		const before = this.#words.outAs(text);
 		if (before) return before;
@@ -379,7 +365,7 @@ export class Talk {
 		const last = shown ? { plan: shown.id, ...seenOf(shown) } : this.#last;
 		const body: TalkAsk = {
 			requestId: newId(),
-			...(space !== undefined && { space }),
+			...address(this.space),
 			text,
 			...(last && { saw: last }),
 		};
@@ -413,7 +399,10 @@ export class Talk {
 				const at = this.turns.findIndex(({ id }) => id === after);
 				return this.turns
 					.slice(at + 1)
-					.some((turn) => turn.kind === "me" && turn.text === body.text)
+					.some(
+						(turn) =>
+							turn.kind === "me" && !turn.from && turn.text === body.text,
+					)
 					? body
 					: [];
 			});
@@ -435,10 +424,11 @@ export class Talk {
 	// ── His presses ──
 
 	/** Builds a plan, or stops it. Pressed again after no answer came, it is the same press. */
-	async press(plan: string, act: Act): Promise<void> {
+	async press(plan: string, act: Act, shown?: PlanTurn): Promise<void> {
 		const planNow = () =>
 			this.turns.filter(isPlan).find(({ id }) => id === plan);
-		const seen = planNow();
+		// A socket update may already be in memory but not painted yet.
+		const seen = shown ?? planNow();
 		if (this.pressing || !seen) return;
 		const key = `${plan} ${act}`;
 		const body = this.#lost.get(key) ?? { requestId: newId(), ...seenOf(seen) };

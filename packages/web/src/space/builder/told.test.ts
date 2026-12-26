@@ -76,10 +76,7 @@ describe("a request that is answered with what was asked", () => {
 					});
 				},
 			],
-			[
-				"“Mood” reads: Mood · How · up to 400 records, all dates, newest first",
-				"A new kind of record: “Mood”",
-			],
+			["A new kind of record: “Mood”"],
 		],
 		"another name for a page": [
 			"trend",
@@ -146,7 +143,7 @@ describe("what would go live beside it", () => {
 			},
 		]);
 		expect(here).toEqual([
-			"Only there at times: “To read”, “Book”, “Word”, “At least”, “Mood” and 2 more",
+			"Only there at times: “To read”, “Book”, “Word” and 4 more",
 			expect.stringMatching(
 				/^Going by other records or numbers than now: “.+”$/,
 			),
@@ -464,16 +461,13 @@ describe("what would go live beside it", () => {
 			},
 		]);
 		expect(said).toContain(
-			`“${sys?.name}” now reads: ${bp?.name} · ${dia?.name} · maximum, last 31 days`,
-		);
-		expect(said).toContain(
-			`“${sys?.name}” does not read any more: ${bp?.name} · ${dia?.name} · average, last 31 days`,
+			`“${sys?.name}” now reads: ${bp?.name} (${dia?.name}) · maximum instead of ${bp?.name} (${dia?.name}) · average`,
 		);
 		expect(said.join()).toContain(`filtered by ${sys?.name}, ${dia?.name}`);
 		expect(said).toContain(
 			`Going by other records or numbers than now: “${dia?.name}”, ${named("bp_high")}`,
 		);
-		expect(said).toHaveLength(4);
+		expect(said).toHaveLength(3);
 	});
 });
 

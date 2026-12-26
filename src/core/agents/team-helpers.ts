@@ -80,32 +80,52 @@ export class TeamHelpers {
 		if (isTaskScope(caller))
 			throw new AgentError("A task cannot archive room helpers.");
 		const mine = this.of(caller.name);
+		const jobs = this.#ctx.turns.jobs;
+		const handles = jobs.working(caller.name);
+		const stopping =
+			names === "finished"
+				? []
+				: handles.filter((name) => names.includes(name));
 		const wanted =
 			names === "finished"
 				? mine.filter((agent) => agent.finishedAt !== undefined)
-				: names.map((name) => {
-						const own = mine.find((agent) => agent.name === name);
-						if (!own)
-							throw new AgentError(
-								`"${name}" is not one of your temp knights; yours: ${mine.map((agent) => agent.name).join(", ") || "none"}.`,
-							);
-						return own;
-					});
+				: names
+						.filter((name) => !stopping.includes(name))
+						.map((name) => {
+							const own = mine.find((agent) => agent.name === name);
+							if (!own)
+								throw new AgentError(
+									`"${name}" is not one of your temp knights; yours: ${mine.map((agent) => agent.name).join(", ") || "none"}.`,
+								);
+							return own;
+						});
 		// "finished" passes over the ones still working; saying which keeps one from being forgotten.
 		const working =
 			names === "finished"
-				? mine.filter((agent) => agent.finishedAt === undefined)
+				? [
+						...mine
+							.filter((agent) => agent.finishedAt === undefined)
+							.map((agent) => agent.name),
+						...handles,
+					]
 				: [];
+		if (stopping.length) await jobs.end(caller.name, stopping);
+		const stopped = stopping.length
+			? `Asked ${stopping.join(", ")} to stop; a last step already begun may still finish.`
+			: "";
 		const left =
 			working.length === 0
 				? ""
-				: ` Still working, so not archived: ${working.map((agent) => agent.name).join(", ")}. A temp knight works while a turn runs, a message waits for it, or an action of its waits for the owner's approval; end one by name to archive it anyway.`;
+				: ` Still working, so not archived: ${working.join(", ")}. A temp knight works while a turn runs, a message waits for it, or an action of its waits for the owner's approval; end one by name to archive it anyway.`;
 		if (wanted.length === 0)
-			return `None of your temp knights is finished yet, so none was archived.${left}`;
+			return (
+				stopped ||
+				`None of your temp knights is finished yet, so none was archived.${left}`
+			);
 		const archived = await this.archive(wanted.map((agent) => agent.name));
 		for (const listener of this.#ended)
 			listener({ parent: caller.name, names: archived });
-		return `Archived ${archived.length} temp knight${archived.length === 1 ? "" : "s"}: ${archived.join(", ")}. Their history stays readable, and the owner can restore them.${left}`;
+		return `${stopped ? `${stopped} ` : ""}Archived ${archived.length} temp knight${archived.length === 1 ? "" : "s"}: ${archived.join(", ")}. Their history stays readable, and the owner can restore them.${left}`;
 	}
 
 	/**

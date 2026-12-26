@@ -9,18 +9,20 @@ import type {
 	SpaceView,
 } from "../../../src/api-types.ts";
 import { rowOf } from "../../../src/space/answers.ts";
-import type { CheckAct, CheckSpace } from "../../../src/space/check/types.ts";
-import { whenOf } from "../../../src/space/clock.ts";
-import { isPart, placed } from "../../../src/space/parts.ts";
 import {
-	type SampleRecord,
-	sampleAnswers,
-	sampleOf,
-} from "../../../src/space/sample.ts";
+	checkAnswers,
+	checkRecords,
+	sampleDay,
+} from "../../../src/space/check/samples.ts";
+import type { CheckAct, CheckSpace } from "../../../src/space/check/types.ts";
+import { dayOf, whenOf } from "../../../src/space/clock.ts";
+import { isPart, placed } from "../../../src/space/parts.ts";
+import type { SampleRecord } from "../../../src/space/sample.ts";
 import type { Id, Kind, SpaceDef, Vals } from "../../../src/space/types.ts";
 import { type Given, valuesOf } from "../../../src/space/values.ts";
 import { ApiFailure } from "../../lib/api.ts";
 import { PocketServer } from "../../lib/pocket-server.ts";
+import { time } from "../parts/bits.tsx";
 
 interface Kept extends SampleRecord {
 	version: number;
@@ -38,7 +40,8 @@ const nothing = () => new ApiFailure("Not found", undefined, 404, {});
 export class CheckServer extends PocketServer {
 	readonly acts: CheckAct[] = [];
 	readonly refused: string[] = [];
-	readonly #now = new Date();
+	readonly #now: Date;
+	readonly #today: string;
 	readonly #records: Kept[];
 	readonly #paused = new Set<string>();
 	#rev = 1;
@@ -46,12 +49,15 @@ export class CheckServer extends PocketServer {
 	constructor(
 		private readonly space: CheckSpace,
 		private readonly empty: boolean,
+		now = new Date(),
 	) {
 		super("check");
+		this.#now = sampleDay(now);
+		this.#today = now.toISOString().slice(0, 10);
 		this.#records = empty
 			? []
 			: space.def.kinds.flatMap((kind) =>
-					sampleOf(kind, { until: this.#now }).map((record) => ({
+					checkRecords(kind, this.#now).map((record) => ({
 						...record,
 						version: 1,
 					})),
@@ -132,12 +138,17 @@ export class CheckServer extends PocketServer {
 		return {
 			version: 1,
 			rev: this.#rev,
-			answers: sampleAnswers({ ...def, queries } satisfies SpaceDef, {
+			answers: checkAnswers({ ...def, queries } satisfies SpaceDef, {
 				sources,
+				time,
 				until: this.#now,
 				empty: this.empty && !this.#records.length,
+				// A date edit can change which entry is last. Stable ties keep the
+				// newest addition first, including writes at the sample hour.
 				records: ({ id }) =>
-					this.#records.filter((one) => one.kind === id && !one.gone),
+					this.#records
+						.filter((one) => one.kind === id && !one.gone)
+						.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
 			}),
 			failed: [],
 			sources: Object.fromEntries(
@@ -187,6 +198,7 @@ export class CheckServer extends PocketServer {
 					kind,
 					{ from: kind.id, pick: "rows" },
 					{ id, at, vals, version, when: whenOf(at, "UTC") },
+					{ time },
 				),
 				kind: kind.id,
 				version,
@@ -196,6 +208,14 @@ export class CheckServer extends PocketServer {
 		};
 	}
 
+	/** Until the first sample hour only today's writes belong on yesterday's
+	 * sample day. A date chosen for a future plan stays where it was put. */
+	#stamp(at: string): string {
+		const sample = this.#now.toISOString();
+		return this.#today > sample.slice(0, 10) && dayOf(at, "UTC") === this.#today
+			? sample
+			: at;
+	}
 	#add({ kind: id, at, vals: given }: RecordAdd) {
 		const kind = this.#kind(id);
 		const vals = this.#fitting(kind, given);
@@ -203,7 +223,7 @@ export class CheckServer extends PocketServer {
 		const record: Kept = {
 			id: crypto.randomUUID(),
 			kind: id,
-			at: at ?? new Date().toISOString(),
+			at: this.#stamp(at ?? new Date().toISOString()),
 			vals,
 			version: 1,
 		};
@@ -213,10 +233,11 @@ export class CheckServer extends PocketServer {
 	#isAt(old: Kept, version: number): void {
 		if (old.version !== version) throw this.#no("an old version", "stale");
 	}
-	#change(old: Kept, { version, vals = {} }: RecordChange) {
+	#change(old: Kept, { version, at, vals = {} }: RecordChange) {
 		this.#isAt(old, version);
 		const kind = this.#kind(old.kind);
 		old.vals = this.#fitting(kind, vals, old.vals);
+		if (at !== undefined) old.at = this.#stamp(at);
 		old.version += 1;
 		this.acts.push({ do: "change", kind: old.kind, vals });
 		return this.#saved(old);

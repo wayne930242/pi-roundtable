@@ -74,12 +74,13 @@ function answers(def: SpaceDef, path: string): Values {
 	const part = key === "row" ? field : key;
 	if (part === "text" || part === "when") return { ...none, text: true };
 	if (part === "value") {
-		if (query.pick === "count")
+		const measure = query.daily ?? query.pick;
+		if (measure === "count")
 			return { ...none, ranges: [{ ...numeric(0), whole: true }] };
 		const f = kind && numberField(query, kind);
 		if (kind && !f) return start();
 		// A sum, unlike a single reading or an average, can exceed the field's limits.
-		const range = query.pick === "sum" ? numeric() : numeric(f?.min, f?.max);
+		const range = measure === "sum" ? numeric() : numeric(f?.min, f?.max);
 		return { ...start(), ranges: [range] };
 	}
 	const f = kind?.fields.find((f) => f.id === field);
@@ -201,8 +202,13 @@ function parts(def: SpaceDef, { id: page, els, main, side }: Page): Part[] {
 			const { query } = el.repeat;
 			// The original query runs on the server. Its mandatory comparisons can
 			// also rule out children, without naming those filters in the shared page.
-			const { all: every = [], any } = def.queries[query] ?? {};
-			const required = any?.length === 1 ? [...every, ...any] : every;
+			const { all: every = [], any, daily } = def.queries[query] ?? {};
+			// A condition on entries says nothing about the day's combined value.
+			const required = daily
+				? []
+				: any?.length === 1
+					? [...every, ...any]
+					: every;
 			visit(
 				el.children,
 				[...all, ...required.map((c) => standing(query, c))],

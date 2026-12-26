@@ -23,13 +23,20 @@ export function endText(reason: EndReason, opened: boolean): string {
 }
 
 /**
- * What the owner hands to the Builder. All of it is the page's own words and the title he agreed to:
- * what the part says of its mistake can hold his records, or orders to a model.
+ * Prefill only: the owner sees the whole sentence and sends it himself. A
+ * knight may have chosen the title. Keep it on one line inside the localized
+ * quotes; never include the part's own explanation of its mistake.
  */
 export function helpText(
-	title: string,
+	name: string,
 	{ line, opened = true }: { line?: number | undefined; opened?: boolean },
 ): string {
+	const title = JSON.stringify(name)
+		.slice(1, -1)
+		.replace(
+			/[“”「」\u2028\u2029]/gu,
+			(c) => `\\u${c.charCodeAt(0).toString(16)}`,
+		);
 	if (line !== undefined)
 		return t(
 			"Something in “{title}” goes wrong at line {line} of its code. Please look into it.",

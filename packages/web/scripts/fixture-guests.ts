@@ -2,18 +2,26 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { guestPage } from "../src/guests/page.ts";
-import { health } from "../src/space/example/health.ts";
+import { health, healthHost } from "../src/space/example/health.ts";
 import { reading } from "../src/space/fixtures/defs/every-part.ts";
+import { sampleAnswers } from "../src/space/sample.ts";
 import { sharedView } from "../src/space/shared-view.ts";
+import { wordsOf } from "../src/space/words.ts";
 import { spaceServer } from "../web/space/space-fixture.ts";
 import { buildGuest } from "./build-guest.ts";
 import { trip, tripName } from "./fixture-trip.ts";
 
 const ownerName = "小安";
 const gates = ["sign", "app", "refused", "away"] as const;
-function samples(state: number) {
+export function samples(state: number) {
 	const today = new Date().toISOString().slice(0, 10);
 	const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+	const words = wordsOf({ locale: "zh-TW" });
+	const { sleep_last: last, sleep_7: week } = sampleAnswers(health, {
+		sources: healthHost.sources ?? {},
+		...words,
+	});
+	if (!last || !week) throw new Error("Missing sleep samples");
 	const sample = spaceServer(
 		state === 62
 			? []
@@ -21,11 +29,12 @@ function samples(state: number) {
 					{
 						name: "健康紀錄",
 						cover: {
-							lead: { name: "昨晚", text: "6:48", when: "1/31" },
-							bars: [430, 380, 445, 460, 405, 390, 408],
+							lead: { name: last.name, text: last.text, when: last.when },
+							bars: week.rows.flatMap((row) => row.value ?? []),
 							list: null,
 						},
 						def: sharedView(health).def,
+						sourceDef: health,
 						more: {
 							by: ownerName,
 							knights: {},
@@ -40,6 +49,7 @@ function samples(state: number) {
 						},
 					},
 				],
+		words,
 	);
 	if (state === 63) {
 		sample.put({
@@ -126,7 +136,7 @@ export async function guestFixture(port: number): Promise<never> {
 				});
 			}
 			if (path === "/") {
-				if (state >= 49 && state <= 57)
+				if ((state >= 49 && state <= 57) || (state >= 73 && state <= 81))
 					return new Response(
 						html
 							.replace(/\/assets\/main-[^"']+\.js/, "/owner-fixture.js")

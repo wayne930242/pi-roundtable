@@ -130,6 +130,37 @@ test("the talk goes back a version for as long as that one is live", async () =>
 	expect(f.said()).not.toContain("Have a look");
 });
 
+test("a change of readers on the page refreshes the open drawing and the way back", async () => {
+	b = builderServer();
+	await f.start({ over: b });
+	await f.enter();
+	await f.tell("A page for my walks");
+	b.draw();
+	await f.told();
+	const kept = b.server.space();
+	const change = async (name: string) => {
+		kept.view = { ...kept.view, people: [name], rev: kept.view.rev + 1 };
+		await f.page.act(() => f.book.space(uuid(1)).load());
+		await f.wait(`${name} will also see: Weight`);
+	};
+	const plan = b.plan();
+	b.put(plan.id, {
+		may: "build",
+		mark: "ann",
+		also: { ...plan.also, here: ["Ann will also see: Weight"], disclosures: 1 },
+	});
+	await change("Ann");
+	await f.press("Build it like this");
+	await f.until(() => b.presses().length, "the press");
+	expect(b.presses()[0]?.body.mark).toBe("ann");
+	await live();
+	await f.until(() => page() === "Walks", "the new page");
+	Object.assign(b.plan().live!, {
+		undoDisclosure: ["Bea will also see: Weight"],
+	});
+	await change("Bea");
+});
+
 test("a notice about one Space leaves the talk about another where it is", async () => {
 	b = builderServer([{ name: "Health" }, { name: "Reading" }]);
 	b.ask("A page for my walks", uuid(2));
@@ -162,7 +193,10 @@ test("the notice for undo and the earlier version both name the additional readi
 	await drawn();
 	const warning = "Ann will also see: Weight";
 	b.live();
-	Object.assign(b.plan().live!, { undoDisclosure: [warning] });
+	Object.assign(b.plan().live!, {
+		undoDisclosure: [warning],
+		undoMark: "undo-seen",
+	});
 	const earlier = b.history(uuid(1)).find((v) => v.n === 1)!;
 	earlier.disclosure = [warning];
 	const kept = b.server.space();
@@ -182,7 +216,33 @@ test("the notice for undo and the earlier version both name the additional readi
 		"the current readers",
 	);
 	expect(rows()[1]).toContain("Back to this one");
+	await f.page.click(f.button("Back to this one", "dialog[open]"));
+	await f.until(() => version() === 1, "back");
 });
+
+for (const via of ["notice", "talk", "sheet"])
+	test(`a return through the ${via} sends what was shown and reopens the sheet on changed`, async () => {
+		await drawn();
+		b.live();
+		Object.assign(b.plan().live!, { undoMark: "undo-seen" });
+		const earlier = b.history(uuid(1)).find((one) => one.n === 1)!;
+		Object.assign(earlier, { mark: "sheet-seen" });
+		await f.told();
+		await f.until(() => f.toast().includes("Undo"), "undo");
+		if (via === "sheet") await versions();
+		earlier.disclosure = ["Ann will also see: Weight"];
+		b.refuse("changed");
+		if (via === "sheet")
+			await f.page.click(f.button("Back to this one", "dialog[open]"));
+		else if (via === "notice") await undo();
+		else await f.press("Back to the version before");
+		await f.until(() => uses().length, "the press");
+		expect(uses()[0]?.body.mark).toBe(
+			via === "sheet" ? "sheet-seen" : "undo-seen",
+		);
+		await f.until(() => rows()[1]?.includes("Ann"), "the current disclosure");
+		expect(version()).toBe(2);
+	});
 
 test("the list has every version with the live one marked; one that does not open offers nothing", async () => {
 	b = builderServer();

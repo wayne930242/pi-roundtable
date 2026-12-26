@@ -240,7 +240,8 @@ test("the Spaces are a lazy chunk with json-render in it, which a host without t
 	// Spaces: no library came in with it, and what draws a person's picture stays in its own chunk.
 	const bytes = gzipSync(readFileSync(join(dir, space)), { level: 9 }).length;
 	console.info("Spaces chunk, gzip bytes:", bytes);
-	expect(bytes).toBeLessThanOrEqual(101 * 1024);
+	// Sharing, presses that carry what the owner was told and the Builder now share this chunk.
+	expect(bytes).toBeLessThanOrEqual(104 * 1024);
 	// What stands around a custom part is a chunk of its own, for the Spaces that hold one: neither the
 	// Spaces nor the first page carry the page's side of a frame.
 	const parts = scripts.filter((name) => name.startsWith("chunk-custompart-"));

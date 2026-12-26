@@ -343,16 +343,18 @@ export class Presses {
 		const { presentation, named } = this.desk;
 		const queries = reads.flatMap((query) => {
 			const asked = def.queries[query];
-			return asked ? `${query} (${answerHead(def, asked, named).name})` : [];
+			return asked
+				? `${query} (${JSON.stringify(answerHead(def, asked, named).name)})`
+				: [];
 		});
 		return [
 			text,
 			filled(
 				message(
 					presentation,
-					"Asked for in the Space “{name}” ({id}), on its page “{page}”.",
+					"Asked for in the Space {name} ({id}), on its page {page}.",
 				),
-				{ name, id, page },
+				{ name: JSON.stringify(name), id, page: JSON.stringify(page) },
 			),
 			...(queries.length
 				? [

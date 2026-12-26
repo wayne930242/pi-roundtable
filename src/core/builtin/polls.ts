@@ -1,3 +1,4 @@
+import { roomHandoff } from "../domain/sessions.ts";
 import type { Tier } from "../identity/speakers.ts";
 import type { PollRules } from "../modules/polls/poll-rules.ts";
 import { PollService, type PollTimer } from "../modules/polls/poll-service.ts";
@@ -56,6 +57,7 @@ export function pollsPlugin(options: PollsOptions = {}): RoundtablePlugin {
 							service,
 							() => session.turnChannel,
 							() => session.speaker(),
+							() => roomHandoff(session),
 						),
 					),
 				],

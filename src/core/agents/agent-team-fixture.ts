@@ -1,4 +1,4 @@
-import { beforeEach } from "bun:test";
+import { afterEach, beforeEach } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -222,9 +222,12 @@ export function useTeamFixture(
 		studio?: () => AgentTeamOptions["studio"];
 		/** The temp knights' limits the team is built with; left out, the defaults. */
 		helpers?: AgentTeamOptions["helpers"];
+		helperKinds?: AgentTeamOptions["helperKinds"];
 	} = {},
 ): void {
 	const { local = false } = options;
+	// A host with kinds owns a minute timer. Never let it read a later suite's outbox.
+	if (options.helperKinds) afterEach(() => team?.stop());
 	beforeEach(async () => {
 		// The expected texts are the neutral English catalog's.
 		useTestLocale();
@@ -353,6 +356,7 @@ export function useTeamFixture(
 				},
 				promptSections: () => script.prompt,
 				pluginTools: () => script.tools,
+				helperKinds: options.helperKinds,
 				pluginWithheldFromHelpers: () => script.withheld,
 				models: {
 					defaults: {
@@ -426,12 +430,14 @@ export function deleteChannel(channelId: string): void {
 /** The identity service the team's replay asks; none until a test sets one. */
 export const identity: { current?: Pick<IdentityService, "speakerFor"> } = {};
 
-export async function restart(): Promise<void> {
+export async function restart(during?: FakeRuntime["during"]): Promise<void> {
+	team.stop();
 	queue = channelQueue();
 	runtime = new FakeRuntime();
+	runtime.during = during;
 	team = build();
-	await team.start();
 	Object.assign(fx, { queue, runtime, team });
+	await team.start();
 	await settle();
 }
 

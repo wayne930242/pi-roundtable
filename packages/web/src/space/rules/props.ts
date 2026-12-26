@@ -168,8 +168,13 @@ export function readProp(
 					path,
 					`must be one of: ${[...w.queries.keys()].join(", ") || "no query yet"}`,
 				);
-			const pick = w.queries.get(value)?.query.pick;
-			if (pick && prop.needs && (pick === "rows") !== (prop.needs === "rows"))
+			const query = w.queries.get(value)?.query;
+			if (
+				query &&
+				prop.needs &&
+				!query.daily &&
+				(query.pick === "rows") !== (prop.needs === "rows")
+			)
 				return r.add(
 					"wrong_query",
 					path,

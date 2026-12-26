@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type {
 	PresetOverviewView,
+	PresetsOverview,
 	PresetView,
 	SessionView,
 } from "../../src/api-types.ts";
@@ -20,6 +21,7 @@ import { api } from "../lib/api.ts";
 import { useCharacters } from "../lib/characters.ts";
 import { installStyle } from "../lib/lazy-style.ts";
 import { plural, translate as t } from "../lib/messages.ts";
+import "../lib/space-icons.ts";
 import { teamApi } from "../lib/team-api.ts";
 import { useFetched } from "../lib/use-fetched.ts";
 
@@ -39,6 +41,9 @@ const sharingOf = (preset: PresetView, owner: string): string =>
  * with and who recruited from it. A row opens the same preset sheet as the knight's own sheet.
  */
 const PRESETS_CSS = `
+.preset-built-in { display: flex; align-items: flex-start; gap: 14px; overflow-wrap: anywhere; }
+.preset-built-in > svg { flex: none; padding: 8px; border-radius: 10px; background: var(--accent); color: var(--on-accent); box-sizing: content-box; }
+.preset-built-in small { display: block; margin-top: 3px; color: var(--muted); }
 .preset-owner {
 	display: flex;
 	align-items: center;
@@ -65,7 +70,7 @@ export default function PresetsPage() {
 		);
 	}, []);
 	const helpers = session?.helpers === true;
-	const { data, error } = useFetched(
+	const { data, error } = useFetched<PresetsOverview>(
 		() =>
 			helpers ? teamApi.allPresets() : Promise.resolve({ presets: [], max: 0 }),
 		`presets:${helpers}:${version}`,
@@ -108,7 +113,29 @@ export default function PresetsPage() {
 			) : null}
 			{error ? <Failure message={error} /> : null}
 			{helpers && !data && !error ? <Loading /> : null}
-			{helpers && data?.presets.length === 0 ? (
+			{helpers && data?.builtIn?.length ? (
+				<article className="card stack">
+					<strong>{t("Built in")}</strong>
+					{data.builtIn.map(({ name, displayName, about }) => (
+						<div className="preset-built-in" key={name}>
+							<Icon name="tool" size={20} />
+							<div>
+								<strong>{displayName}</strong>
+								<small>
+									{about ===
+									"Makes a new Space or changes an existing one for its owner."
+										? t(
+												"Makes a new Space or changes an existing one for its owner.",
+											)
+										: about}
+								</small>
+								<small>{t("All knights can ask this helper.")}</small>
+							</div>
+						</div>
+					))}
+				</article>
+			) : null}
+			{helpers && data?.presets.length === 0 && !data.builtIn?.length ? (
 				<Empty>{t("No presets yet.")}</Empty>
 			) : null}
 			{helpers && owners.length > 0 ? (

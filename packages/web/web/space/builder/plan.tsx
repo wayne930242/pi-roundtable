@@ -30,17 +30,23 @@ interface PlanProps {
 /** One request and what comes of it: the drawing, his yes, the steps, and how it ended. */
 export function PlanView({ book, talk, turn, onWords, onPress }: PlanProps) {
 	const { state, will, drawing, why, live } = turn;
-	const [more, only] = [useId(), useId()];
+	const [more, only, reason] = [useId(), useId(), useId()];
 	const press = (act: "build" | "stop") => {
 		onPress();
-		void talk.press(turn.id, act);
+		void talk.press(turn.id, act, turn);
 	};
 	const busy = talk.pressing?.plan === turn.id;
 	const buildable = turn.may === "build" && !talk.working;
 	const folded =
-		buildable && drawing ? foldedOf(turn.also.here, turn.also.disclosures) : 0;
+		buildable && drawing && !turn.waiting
+			? foldedOf(turn.also.here, turn.also.disclosures)
+			: 0;
 	const parts = (buildable && turn.custom?.parts) || [];
-	const about = [folded && more, parts.length && only].filter(Boolean);
+	const about = [
+		folded && more,
+		parts.length && only,
+		turn.waiting && reason,
+	].filter(Boolean);
 	const note = talk.note?.plan === turn.id ? talk.note.text : "";
 	const build = (label: string, main = true) =>
 		buildable ? (
@@ -80,6 +86,18 @@ export function PlanView({ book, talk, turn, onWords, onPress }: PlanProps) {
 		</button>
 	);
 
+	const stop =
+		turn.may === "stop" ? (
+			<button
+				type="button"
+				className="secondary"
+				disabled={busy}
+				aria-busy={busy || undefined}
+				onClick={() => press("stop")}
+			>
+				{t("Do not build it")}
+			</button>
+		) : null;
 	if (state === "thinking")
 		return (
 			<div className="space-plan">
@@ -91,6 +109,12 @@ export function PlanView({ book, talk, turn, onWords, onPress }: PlanProps) {
 						<i />
 					</span>
 				</p>
+				{stop ? (
+					<div className="space-stop">
+						<p role="status">{note}</p>
+						{stop}
+					</div>
+				) : null}
 			</div>
 		);
 	if (state === "replaced")
@@ -132,7 +156,9 @@ export function PlanView({ book, talk, turn, onWords, onPress }: PlanProps) {
 				<Drawing
 					drawing={drawing}
 					here={turn.also.here}
-					disclosures={turn.also.disclosures}
+					disclosures={
+						turn.waiting ? turn.also.here.length : turn.also.disclosures
+					}
 				/>
 			) : null}
 			{drawing && turn.custom?.drawn ? (
@@ -142,7 +168,19 @@ export function PlanView({ book, talk, turn, onWords, onPress }: PlanProps) {
 			) : null}
 			{state === "open" ? (
 				<Yes>
+					{why === "changed" ? <p>{faultText(why)}</p> : null}
 					{above}
+					{turn.waiting ? (
+						<p id={reason} className="space-reason">
+							{turn.waiting === "readers"
+								? t(
+										"Others can see this, so I’ll wait for your press before putting it up.",
+									)
+								: t(
+										"This button speaks in your name, so I’ll wait for your press before building it.",
+									)}
+						</p>
+					) : null}
 					{build(t("Build it like this"))}
 					{otherwise(t("Change something"))}
 				</Yes>
@@ -151,17 +189,7 @@ export function PlanView({ book, talk, turn, onWords, onPress }: PlanProps) {
 			{state === "building" ? (
 				<div className="space-stop">
 					<p>{t("It goes on when you leave this page.")}</p>
-					{turn.may === "stop" ? (
-						<button
-							type="button"
-							className="secondary"
-							disabled={busy}
-							aria-busy={busy || undefined}
-							onClick={() => press("stop")}
-						>
-							{t("Do not build it")}
-						</button>
-					) : null}
+					{stop}
 				</div>
 			) : null}
 			{state === "stopped" ? (
@@ -313,6 +341,7 @@ function Live({
 									before,
 									version,
 									wentBackOne(),
+									live.undoMark,
 								);
 							}}
 						>

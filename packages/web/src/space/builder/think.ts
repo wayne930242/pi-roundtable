@@ -1,21 +1,21 @@
 import type { SQL } from "bun";
 import { type ConsolePresentation, message } from "../../features.ts";
-import type { SpaceAccess } from "../access.ts";
 import type { Cloth } from "../api-types.ts";
 import type { Definitions } from "../definitions.ts";
 import { entryKinds } from "../parts.ts";
 import { readKinds } from "../rules/kinds.ts";
 import { Reader } from "../rules/reader.ts";
-import { sampleState } from "../sample.ts";
 import { sharedView } from "../shared-view.ts";
 import type { Id, SpaceDef } from "../types.ts";
 import { askModel, type ModelHost } from "./ask-model.ts";
 import { asLive, changesOf } from "./changes.ts";
 import { comparedWith } from "./disclosure.ts";
 import { draw } from "./draw.ts";
+import { drawingState } from "./draw-samples.ts";
 import { fitting, runQueries } from "./fitness.ts";
 import { hereOf } from "./here.ts";
 import { instructionsFor } from "./instructions.ts";
+import type { OwnerWay } from "./knight-way.ts";
 import { BUILDER } from "./limits.ts";
 import { bothIn } from "./on-page.ts";
 import { PlanError, type Planned } from "./plan.ts";
@@ -40,7 +40,7 @@ export interface Base {
 }
 export async function baseOf(
 	sql: SQL,
-	access: SpaceAccess,
+	access: OwnerWay,
 	definitions: Definitions,
 	id: string | null,
 ): Promise<Base | undefined> {
@@ -70,12 +70,14 @@ export async function askedOf(
 	id: string,
 	base: Base | undefined,
 	world: World,
+	knight = false,
 ): Promise<Asked> {
 	const me = await wordsBefore(sql, talk, id);
-	const drawn = await drawnIn(sql, talk);
+	const drawn = await drawnIn(sql, talk, knight);
 	return {
 		request: me.text,
-		talk: await saidBefore(sql, talk, me.id),
+		...(knight && { asked_by: "knight" as const }),
+		talk: await saidBefore(sql, talk, me.id, knight),
 		...(base && { space: base }),
 		...(drawn && { drawn }),
 		world,
@@ -101,7 +103,7 @@ export async function think(
 		const answer = await askModel(
 			{
 				system: instructionsFor(asked.world.checker === true),
-				text: messageOf(asked, retry),
+				text: messageOf(asked, retry, host.presentation),
 			},
 			host,
 		);
@@ -192,9 +194,7 @@ function planned(
 ): Planned {
 	const { name = base?.name ?? "", cloth = base?.cloth ?? CLOTH } = named;
 	const say = (words: string) => message(presentation, words);
-	const state = sampleState(bothIn(def, base?.def), {
-		sources: world.sources,
-	});
+	const state = drawingState(bothIn(def, base?.def), world);
 	const { fresh, ...drawing } = draw({
 		name,
 		def,

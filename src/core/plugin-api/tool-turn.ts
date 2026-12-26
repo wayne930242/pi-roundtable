@@ -66,6 +66,7 @@ export function toolTurn(
 	const turn: PrivateToolTurn = {
 		speaker: context.speaker(),
 		...(provenance ? { provenance } : {}),
+		...(context.helperHandoff?.() && { helperHandoff: true }),
 		...(handle ? { handle } : {}),
 		channel: context.turnChannel,
 		agent: context.agent,

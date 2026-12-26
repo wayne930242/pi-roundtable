@@ -99,6 +99,7 @@ function snapshot(context: SessionContext) {
 		conversation: context.conversation,
 		speaker: context.speaker(),
 		provenance: context.provenance?.(),
+		helperHandoff: context.helperHandoff?.(),
 		origin: context.origin?.(),
 		memory: context.memory,
 		workspace: context.workspace?.workspace,

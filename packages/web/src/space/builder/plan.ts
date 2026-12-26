@@ -12,7 +12,9 @@ import type {
 } from "../api-types.ts";
 import { whenOf } from "../clock.ts";
 import type { Id, SpaceDef } from "../types.ts";
+import type { TriedPart } from "./custom-build.ts";
 import { addressed, type Disclosure } from "./disclosure.ts";
+import type { Grant } from "./knight-way.ts";
 import type { Brief } from "./reply.ts";
 
 /** What `web_space_turns` holds of a plan, and what the page gets of it. */
@@ -67,12 +69,24 @@ export interface Planned {
 	from: number | null;
 }
 export interface PlanBody {
+	asked?: { knight: string; name: string; job: string };
+	/** The job's first answer survives a later press on this same row. */
+	outcome?: {
+		state: PlanState;
+		why: PlanFault | null;
+		waiting?: PlanTurn["waiting"];
+	};
+	grant?: Grant;
 	/** Only as long as a run goes on: its end takes both away. */
 	login?: HeldLogin;
 	run?: Lease;
 	/** When it was let think again, in seconds since 1970. */
 	again?: number[];
 	steps?: BuildStep[];
+	/** The mark seen when this build began, across a restart too. */
+	pressed?: string;
+	/** Only a swap that verified every part can leave this. */
+	ready?: { stamp: string; tried: readonly TriedPart[] };
 	plan?: Planned;
 	live?: PlanLive;
 }
@@ -80,6 +94,7 @@ export interface PlanBody {
 export interface TurnRow {
 	id: string;
 	space: string | null;
+	draft: string | null;
 	at: Date;
 	kind: "me" | "say" | "plan";
 	state: PlanState | null;
@@ -119,12 +134,15 @@ export function seenOf({ state, body: { plan } }: TurnRow): PlanSeen {
 /** Whether a plan still is what stood on the page. */
 export function isAs(row: TurnRow, saw: PlanSeen): boolean {
 	const { state, mark } = seenOf(row);
-	return state === saw.state && mark === saw.mark;
+	// Asking and stopping care only about the drawing. Building also checks
+	// its reader and disclosure tokens under the Space lock.
+	return state === saw.state && mark === saw.mark?.split(".", 1)[0];
 }
 
 function mayOf(row: TurnRow): PlanTurn["may"] {
 	const { state, step, body } = row;
 	if (state === "open") return "build";
+	if (state === "thinking" && body.grant) return "stop";
 	if (state === "building") return step === "swap" ? undefined : "stop";
 	if (state !== "failed" && state !== "stopped") return undefined;
 	return body.plan && outdated(row) ? undefined : "build";
@@ -143,6 +161,10 @@ export function toldTurn(
 			...head,
 			kind: row.kind === "me" ? "me" : "say",
 			text: body.text,
+			...(row.kind === "me" &&
+				body.asked && {
+					from: { agent: body.asked.knight, name: body.asked.name },
+				}),
 		};
 	const { plan, live, steps = [] } = body;
 	const may = mayOf(row);
@@ -152,6 +174,8 @@ export function toldTurn(
 		kind: "plan",
 		state,
 		...(may && { may }),
+		...(state === "open" &&
+			body.outcome?.waiting && { waiting: body.outcome.waiting }),
 		...(plan && {
 			will: plan.will,
 			did: plan.did,

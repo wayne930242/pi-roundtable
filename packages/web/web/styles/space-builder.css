@@ -136,6 +136,21 @@ button:not(.icon-button) {
 	white-space: pre-wrap;
 }
 
+.space-turns li[data-kind="knight"] {
+	align-self: flex-start;
+	max-width: 86%;
+}
+
+.space-turns [data-kind="knight"] .space-me {
+	border-radius: 5px 18px 18px;
+	background: var(--surface);
+}
+
+.space-reason {
+	flex-basis: 100%;
+	font-weight: var(--weight-medium);
+}
+
 .space-turns .space-by {
 	display: flex;
 	align-items: center;

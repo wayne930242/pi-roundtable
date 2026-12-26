@@ -25,7 +25,9 @@ export function sentBy(
 		const query = def.queries[id];
 		if (!query) return [];
 		const { from, pick } = query;
-		const kind = def.kinds.find((one) => one.id === from);
+		const kind = query.daily
+			? undefined
+			: def.kinds.find((one) => one.id === from);
 		const fields = kind
 			? kind.fields.filter((f) => !f.retired).map((f) => f.id)
 			: [SERIES_FIELD];
@@ -47,7 +49,20 @@ export function sentBy(
 		});
 		const facts = new Map<string, Id[]>();
 		const [full, empty] = answer.rows;
-		if (full) {
+		if (query.daily) {
+			// A calendar row supplies no record, show text, flag or author. The day
+			// itself is fixed; its value (even zero vs missing) can disclose entries.
+			const ids = query.of ? [query.of] : [];
+			const exact =
+				full && (full.value !== null || Object.hasOwn(full.vals, SERIES_FIELD));
+			if (exact || full?.text)
+				facts.set(`daily:rows:${exact ? "number" : "rounded"}`, ids);
+			if (!exact && (answer.value !== null || (!full?.text && answer.text)))
+				facts.set(
+					`daily:today:${answer.value !== null ? "number" : "rounded"}`,
+					ids,
+				);
+		} else if (full) {
 			facts.set("record", []);
 			for (const f of Object.keys(full.vals)) facts.set(`field:${f}`, [f]);
 			if (full.at) facts.set("when", []);
@@ -70,7 +85,10 @@ export function sentBy(
 					kind.flag.any.map((c) => c.f),
 				);
 		}
-		if (answer.at) facts.set("newest", []);
+		// Unlike a calendar row's date, a daily answer's date is blank until
+		// the first matching record, even if a part reads only /when.
+		if (answer.at)
+			facts.set("newest", query.daily && query.of ? [query.of] : []);
 		if (pick === "last") {
 			if (answer.text) facts.set(`text:${text.join()}`, text);
 			if (answer.value !== null && number)

@@ -34,6 +34,7 @@ const told = (plan: Planned, people = ["Ann", "Ben"]) => {
 		{
 			id: "p",
 			space: "s",
+			draft: null,
 			at: new Date(0),
 			kind: "plan",
 			state: "open",
@@ -133,9 +134,10 @@ test("adding rows behind a count names every new field, including names before a
 		"Words",
 		"Plant",
 		"Score",
-		"50",
+		"more records",
 	])
 		expect(first).toContain(word);
+	expect(first).not.toMatch(/50|newest first|oldest first/);
 	expect(first).not.toContain("Watering days");
 	expect(lines(plan, [])).toEqual(plan.also.here);
 	expect(lines(plan, []).join()).toContain("Words");
@@ -165,7 +167,12 @@ test("a ready text binds an extra last record, not the model's alias", async () 
 });
 
 for (const [name, from, to, want] of [
-	["limit", { pick: "rows", limit: 1 }, { pick: "rows", limit: 50 }, "50"],
+	[
+		"limit",
+		{ pick: "rows", limit: 1 },
+		{ pick: "rows", limit: 50 },
+		"more records",
+	],
 	["days", { pick: "rows", days: 1 }, { pick: "rows" }, "all dates"],
 	["last", { pick: "last" }, { pick: "rows" }, "records"],
 	[
@@ -205,11 +212,17 @@ for (const [name, from, to, want] of [
 		next.pages[0]!.els.hello = { type: "Text", props: { text: "Hi" } };
 		next.pages[0]!.main.push("hello");
 		const plan = await draw(live, next);
-		for (const words of [lines(plan)[0]!, lines(plan, []).join()]) {
-			expect(words).toContain("Diary");
-			expect(words).toContain(want);
-		}
-		expect(lines(plan)[0]).toContain("Ann");
+		const shared = lines(plan)[0]!;
+		for (const word of ["Ann", "Diary", want]) expect(shared).toContain(word);
+		expect(shared).not.toMatch(/50|newest first|oldest first/);
+		const own = lines(plan, []).join();
+		expect(own).toContain("On “Other”");
+		expect(own).toContain(
+			name === "last"
+				? "Another kind of part"
+				: "Going by other records or numbers",
+		);
+		expect(own).not.toMatch(/50|newest first|oldest first/);
 	});
 
 test("no new disclosure for fewer rows or another name for the same reading", async () => {
@@ -333,20 +346,20 @@ test("a schedule and new readings both reach the named readers", async () => {
 	expect(turn.seenBy.people).toEqual(["Ann", "Ben"]);
 	expect(turn.also.here.join()).toContain("Every week");
 });
-test("each kind gets a separate disclosure, with all its readings", async () => {
+test("a dated count and undated rows of the same kind have separate disclosures", async () => {
 	const live = before(),
 		next = before();
 	next.queries.waters!.limit = 100;
 	added(next, { from: "diary", pick: "rows" });
-	next.queries.entries!.days = 1;
+	next.queries.entries!.days = 7;
 	const turn = told(await draw(live, next));
-	expect(turn.also).toMatchObject({ disclosures: 2 });
-	const first = turn.also.here.slice(0, 2);
+	expect(turn.also).toMatchObject({ disclosures: 3 });
+	const first = turn.also.here.slice(0, 3);
 	expect(first.every((line) => line.includes("Ann"))).toBe(true);
 	const diary = first.filter((line) => line.includes("Diary"));
-	expect(diary).toHaveLength(1);
-	expect(diary[0]).toContain("count");
-	expect(diary[0]).toContain("Words");
+	expect(diary).toHaveLength(2);
+	expect(diary.find((line) => line.includes("count"))).toContain("7 days back");
+	expect(diary.find((line) => line.includes("Words"))).toContain("all dates");
 });
 
 test("seed 699: every newly sent record or value has its kind in the first sentence", async () => {

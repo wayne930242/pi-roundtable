@@ -13,6 +13,7 @@ import type { HttpRoute } from "../http/listeners.ts";
 import { TIERS } from "../identity/speakers.ts";
 import { NotLinkedError, PluginError } from "../kernel/errors.ts";
 import type { ToolContribution } from "../plugin-api/define.ts";
+import type { HelperKind } from "../plugin-api/helper-kind.ts";
 import { type HoldRule, holdChain } from "../plugin-api/holds.ts";
 import {
 	CONTRIBUTION_KEYS,
@@ -79,6 +80,7 @@ export interface Registry {
 	chatCommandSources: ChatCommandSources;
 	tools: ToolContribution[];
 	seeds: AgentSeed[];
+	helperKinds: HelperKind[];
 	prompt: PromptSection[];
 	agentSelections: Pick<
 		Contribution,
@@ -106,6 +108,7 @@ export const emptyRegistry = (): Registry => ({
 	chatCommandSources: new ChatCommandSources(),
 	tools: [],
 	seeds: [],
+	helperKinds: [],
 	prompt: [],
 	agentSelections: [],
 	requiredTools: [],
@@ -230,6 +233,7 @@ export async function collectContributions(
 	const serviceNames = new Names("service");
 	const sessionTools = new Names("session tool");
 	const holds = new Names("hold rule");
+	const kindNames = new Names("helper kind");
 	const surfaces = new Names("surface");
 	const placeClaims = new PlaceClaims();
 	const directChannelNames = new Names("direct channel");
@@ -278,6 +282,7 @@ export async function collectContributions(
 			chatCommands = [],
 			tools = [],
 			seeds = [],
+			helperKinds = [],
 			prompt = [],
 			agentSelection,
 			fixedEntrySelection,
@@ -299,6 +304,7 @@ export async function collectContributions(
 			chatCommands,
 			tools,
 			seeds,
+			helperKinds,
 			prompt,
 			requiredTools,
 			agentSelection || fixedEntrySelection ? [contribution] : [],
@@ -393,6 +399,14 @@ export async function collectContributions(
 			});
 		}
 		registry.chatCommands.push(...chatCommands);
+		for (const kind of helperKinds) {
+			if (typeof kind.name !== "string" || !/^[a-z0-9-]{1,32}$/.test(kind.name))
+				throw new PluginError(
+					`plugin ${plugin.name}: a helper kind needs a name of 1 to 32 lowercase letters, digits or dashes.`,
+				);
+			kindNames.claim(plugin.name, kind.name);
+			registry.helperKinds.push(kind);
+		}
 		checkSeedCharacters(plugin.name, seeds);
 		registry.seeds.push(...seeds);
 		registry.prompt.push(...prompt);
@@ -415,6 +429,7 @@ export function linkSessions(registry: Registry): LinkedSessions {
 		piPackages: [...new Set(registry.piPackages)],
 		plan: compileSessionPlan(registry.sessionTools),
 		seeds: registry.seeds,
+		helperKinds: registry.helperKinds,
 		prompt: registry.prompt,
 		persona: (kind) => personas.get(kind)?.prompt(),
 		personaMemory: (kind) => personas.get(kind)?.memory ?? "speaker",

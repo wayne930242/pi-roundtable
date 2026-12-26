@@ -23,6 +23,7 @@ export class SpacesBook {
 	readonly ended = this.#ended.signal;
 	/** The live Spaces, the one changed last first; none before the first answer. */
 	cards: SpaceCard[] | undefined;
+	drafts: NonNullable<SpacesView["drafts"]> = [];
 	archived = 0;
 	/** The shelf could not be read last time. */
 	failed = false;
@@ -48,9 +49,14 @@ export class SpacesBook {
 		this.#serial += 1;
 		const serial = this.#serial;
 		try {
-			const { spaces, archived } = await this.server.ask<SpacesView>("spaces");
+			const {
+				spaces,
+				archived,
+				drafts = [],
+			} = await this.server.ask<SpacesView>("spaces");
 			if (this.ended.aborted || serial !== this.#serial) return;
 			this.cards = spaces;
+			this.drafts = drafts;
 			for (const id of [...this.#shares.keys()])
 				if (!spaces.some((one) => one.id === id)) this.putAway(id);
 			this.archived = archived;
@@ -61,6 +67,7 @@ export class SpacesBook {
 			// There is nothing here for him any more, so nothing of it stays in view.
 			if (failure instanceof ApiFailure && failure.status === 404) {
 				this.cards = [];
+				this.drafts = [];
 				this.archived = 0;
 			}
 		}
@@ -69,17 +76,26 @@ export class SpacesBook {
 
 	/** A Space, read when it is first asked for. */
 	space(id: string): OpenSpace {
-		let space = this.#open.get(id);
-		if (!space) {
-			space = new OpenSpace(id, this);
-			this.#open.set(id, space);
-			void space.load();
-		}
+		const known = this.#open.get(id);
+		if (known) return known;
+		const space = new OpenSpace(id, this);
+		this.#open.set(id, space);
+		// A local share or return can arrive before (or without) a socket frame.
+		let previous: string | undefined;
+		space.subscribe(() => {
+			const view = space.view;
+			if (!view || view.by !== null) return;
+			const stamp = JSON.stringify([view.version, view.people]);
+			const changed = previous !== undefined && stamp !== previous;
+			previous = stamp;
+			if (changed) this.talks.changed([id]);
+		});
+		void space.load();
 		return space;
 	}
 	/** The only Space he has, if he has not been here yet: it opens without its shelf. */
 	get only(): string | undefined {
-		return !this.came && this.cards?.length === 1
+		return !this.came && !this.drafts.length && this.cards?.length === 1
 			? this.cards[0]?.id
 			: undefined;
 	}

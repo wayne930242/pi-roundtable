@@ -4,7 +4,13 @@ import { ApiFailure } from "../lib/api-failure.ts";
 import { signal } from "../lib/signal.ts";
 import type { Device } from "../space/device.ts";
 import { OpenSpace } from "../space/open-space.ts";
-import { discard, openDevice, remaining } from "./drafts.ts";
+import {
+	discard,
+	endOnDevice,
+	hasEnded,
+	openDevice,
+	remaining,
+} from "./drafts.ts";
 
 export type RequestPage = (
 	path: string,
@@ -29,7 +35,7 @@ export class Visit {
 	endedBy?: string;
 	endedLook?: Pick<GuestMe, "look" | "locale">;
 	unsaved = "";
-	#discarding = false;
+	#discarding: { pending: boolean } | undefined;
 	expired = false;
 	resumed = false;
 	away = false;
@@ -52,7 +58,7 @@ export class Visit {
 	#drop(clear = false) {
 		this.#device?.close();
 		if (clear && this.me) discard(this.me.id);
-		this.#discarding = false;
+		this.#discarding = undefined;
 		this.#generation++;
 		this.#session.abort();
 		this.#session = new AbortController();
@@ -66,8 +72,19 @@ export class Visit {
 		this.away = false;
 		this.stopped = false;
 	}
+	#end(id: string, ownerName: string) {
+		this.endedBy = ownerName;
+		// A fresh page has no open drafts to show. Never open another account's copies here.
+		if (this.me?.id === id)
+			this.unsaved = remaining(this.#open.values(), this.#device);
+		this.#drop();
+		mark();
+	}
 	async #read<T>(path: string, method = "GET", body?: unknown): Promise<T> {
 		const me = this.me;
+		// A late answer to an earlier request cannot settle a newer sign-out.
+		const failed =
+			this.#discarding?.pending === false ? this.#discarding : undefined;
 		const signal = this.#session.signal;
 		const response = await this.request(path, {
 			method,
@@ -82,25 +99,30 @@ export class Visit {
 		});
 		const answer = await response.json().catch(() => undefined);
 		signal.throwIfAborted();
+		if (
+			response.status === 200 &&
+			failed &&
+			this.#discarding === failed &&
+			(path !== "/api/me" || (answer as GuestMe | undefined)?.id === me?.id)
+		)
+			this.stay();
 		if (response.status === 401) {
 			const notice = answer as GuestSignedOut | undefined;
 			if (notice?.code === "ended") {
-				this.endedBy = notice.ownerName ?? me?.ownerName ?? "";
 				if (notice.look && notice.locale)
 					this.endedLook = { look: notice.look, locale: notice.locale };
-				// A fresh page has no open drafts to show. Never open another account's copies here.
-				if (me && me.id === notice.id)
-					this.unsaved = remaining(this.#open.values(), this.#device);
-				this.#drop();
-				if (notice.id) discard(notice.id);
-				mark();
+				this.#end(notice.id, notice.ownerName);
+				endOnDevice(notice.id);
+			} else if (notice?.code === "signed_out" && me && hasEnded(me.id)) {
+				// This tab still has its own words, even after another tab erased storage.
+				this.#end(me.id, me.ownerName);
 			} else if (notice?.code === "expired" && me) {
 				this.#identifying = false;
 				this.expired = true;
 				this.#device?.share("resume", true);
 				this.away = false;
 			} else if (path === "/api/me" && !this.expired) {
-				this.#drop(this.#discarding);
+				this.#drop(!!this.#discarding);
 				this.left = true;
 				mark();
 			} else if (!this.expired) {
@@ -139,7 +161,7 @@ export class Visit {
 			if (this.endedBy !== undefined || (this.expired && reason !== "return"))
 				return;
 			if (replacing && this.me?.id !== me.id) {
-				this.#drop(this.#discarding);
+				this.#drop(!!this.#discarding);
 				mark();
 			}
 			this.#identifying = false;
@@ -148,7 +170,8 @@ export class Visit {
 			if (!this.#device) {
 				const device = openDevice(me.id);
 				this.#device = device;
-				device.onEdit = () => {
+				device.onEdit = (source) => {
+					if (source === "custom" && this.#discarding?.pending) return;
 					if (device === this.#device) this.stay();
 				};
 			}
@@ -267,15 +290,21 @@ export class Visit {
 		);
 	}
 	stay() {
-		this.#discarding = false;
+		this.#discarding = undefined;
 	}
 	async logout() {
 		const me = this.me;
 		if (!me) return;
-		this.#discarding = true;
-		await this.#read("/auth/logout", "POST");
+		const attempt = { pending: true };
+		this.#discarding = attempt;
+		try {
+			await this.#read("/auth/logout", "POST");
+		} catch (error) {
+			attempt.pending = false;
+			throw error;
+		}
 		if (me !== this.me) return;
-		this.#drop(this.#discarding);
+		this.#drop(this.#discarding === attempt);
 		this.left = true;
 		mark();
 		this.#emit();
@@ -301,11 +330,19 @@ export class Visit {
 		};
 		poll();
 		const stop = this.subscribe(poll);
+		const storage = () => {
+			const me = this.me;
+			if (!me || !hasEnded(me.id)) return;
+			this.#end(me.id, me.ownerName);
+			this.#emit();
+		};
+		window.addEventListener("storage", storage);
 		document.addEventListener("visibilitychange", returned);
 		window.addEventListener("hashchange", check);
 		window.addEventListener("pageshow", returned);
 		return () => {
 			stop();
+			window.removeEventListener("storage", storage);
 			clearInterval(timer);
 			document.removeEventListener("visibilitychange", returned);
 			window.removeEventListener("hashchange", check);

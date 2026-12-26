@@ -13,9 +13,23 @@ import type { OpenSpace } from "../space/open-space.ts";
 import type { Typed } from "../space/typed.ts";
 import { unreadDrafts } from "../space/words.ts";
 
+const endingKey = (id: string) => `rt-guest-ended:${encodeURIComponent(id)}`;
+export function hasEnded(id: string) {
+	return local()?.getItem(endingKey(id)) === "";
+}
+/** The server tells only one tab. Leave the id alone for the others, never a name or any words. */
+export function endOnDevice(id: string) {
+	discard(id);
+	try {
+		local()?.setItem(endingKey(id), "");
+	} catch {
+		/* A full device can still show this tab's words. */
+	}
+}
 /** Share a login mark across this guest's tabs, never touching another guest's drafts. */
 export function openDevice(id: string) {
 	const storage = local();
+	storage?.removeItem(endingKey(id));
 	const mark = loginKey(id);
 	if (storage && storage.getItem(mark) === null) {
 		try {

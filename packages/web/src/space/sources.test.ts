@@ -85,15 +85,15 @@ describeDb("the numbers a host reads elsewhere", () => {
 			day: string;
 			value: number;
 		}[];
-	/** Makes the copy so many minutes older. */
-	async function age(minutes: number) {
+	/** Age the refresh and optionally the empty-day ledger. Backdating a number itself would
+	 * turn a final reading into a provisional one without moving its calendar day. */
+	async function age(minutes: number, empty = true) {
 		const whose = host.sql`team_id = ${host.team} AND owner_id = ${OWNER}`;
 		await host.sql`UPDATE web_space_sources SET
 			asked_at = asked_at - make_interval(mins => ${minutes}),
 			answered_at = answered_at - make_interval(mins => ${minutes}) WHERE ${whose}`;
-		for (const table of ["web_space_series", "web_space_source_asks"])
-			await host.sql`UPDATE ${host.sql(table)} SET at = at - make_interval(mins => ${minutes})
-				WHERE ${whose}`;
+		if (empty)
+			await host.sql`UPDATE web_space_source_asks SET at = at - make_interval(mins => ${minutes}) WHERE ${whose}`;
 	}
 	/** Every series has a number for each day it was asked for, but for these days back from today. */
 	const without =
@@ -174,10 +174,10 @@ describeDb("the numbers a host reads elsewhere", () => {
 		const space = await seeded();
 		await copyOf(space);
 		await settled(space);
-		await age(59);
+		await age(59, false);
 		expect(await copyOf(space)).not.toHaveProperty("busy");
 		expect(asked).toHaveLength(1);
-		await age(2);
+		await age(2, false);
 		expect(await copyOf(space)).toMatchObject({ busy: true });
 		await settled(space);
 		expect(asked).toHaveLength(2);

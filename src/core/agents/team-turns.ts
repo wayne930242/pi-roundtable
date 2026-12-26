@@ -21,12 +21,14 @@ import { AgentMessages } from "./agent-messages.ts";
 import { taskHandoffText } from "./agent-prompt.ts";
 import type { Agent } from "./agent-store.ts";
 import { GroupTurns } from "./group-turns.ts";
+import { HelperJobs } from "./helper-jobs.ts";
 import { HelperWork } from "./helper-work.ts";
 import { roomProgress } from "./room-progress.ts";
 import { type Routes, routesOf } from "./routes.ts";
 import { TaskHelpers } from "./task-helpers.ts";
 import { TaskInvocations } from "./task-invocations.ts";
 import { forTaskToolTurn } from "./task-tool-scope.ts";
+import { announce } from "./team-announce.ts";
 import { mayApprove } from "./team-approval.ts";
 import {
 	beginApproval,
@@ -35,7 +37,7 @@ import {
 	settleApproval,
 	uncertainReply,
 } from "./team-approvals.ts";
-import { coordinatorOf, entryChannelOf } from "./team-keys.ts";
+import type { TeamContext } from "./team-options.ts";
 import { TeamPosts } from "./team-posts.ts";
 import {
 	type Chain,
@@ -59,6 +61,7 @@ export class TeamTurns {
 	readonly routes: Routes;
 	/** What keeps each temp knight working, and so when it is finished. */
 	readonly helpers: HelperWork;
+	readonly jobs: HelperJobs;
 	readonly taskHelpers = new TaskHelpers();
 	readonly taskInvocations = new TaskInvocations();
 	/** The chain of each running turn, by session key, read by message_agent. */
@@ -75,7 +78,7 @@ export class TeamTurns {
 	readonly #messages: AgentMessages;
 	readonly #groups: GroupTurns;
 
-	constructor(options: TeamTurnsOptions) {
+	constructor(options: TeamTurnsOptions, context?: () => TeamContext) {
 		this.#options = options;
 		this.routes = routesOf(options);
 		this.#posts = new TeamPosts(options);
@@ -102,6 +105,7 @@ export class TeamTurns {
 			chunks: (channel, text) => this.#posts.chunks(channel, text),
 		};
 		this.#messages = new AgentMessages(host);
+		this.jobs = new HelperJobs(host, this.#messages, context);
 		this.#groups = new GroupTurns(host);
 	}
 
@@ -116,6 +120,11 @@ export class TeamTurns {
 	/** Whoever started the run the agent's session is in; undefined outside a turn. */
 	speakerOf(scope: AgentTurnScope): Speaker | undefined {
 		return this.#chains.get(scope.session)?.speaker;
+	}
+
+	helperProvenance(scope: AgentTurnScope): Chain["provenance"] {
+		const chain = this.#chains.get(scope.session);
+		return chain?.helperHandoff ? "handoff" : chain?.provenance;
 	}
 
 	/** What started that run, when no person's message did. */
@@ -247,6 +256,7 @@ export class TeamTurns {
 		provenance?: Chain["provenance"],
 		approval?: ScheduledApproval,
 		cause?: TurnCause,
+		helperHandoff?: true,
 	): Promise<TurnResult> {
 		const agent = this.#agentOf(channel);
 		return this.#turn(
@@ -254,7 +264,7 @@ export class TeamTurns {
 			this.#options.places.scopeOf(agent, channel),
 			channel,
 			text,
-			{ messages: 0, speaker, provenance, cause },
+			{ messages: 0, speaker, provenance, helperHandoff, cause },
 			{
 				approval: approval && { kind: "schedule", ...approval },
 				...(interactive ? { interactive: true } : { unattended: true }),
@@ -353,6 +363,9 @@ export class TeamTurns {
 							agent: scope,
 							speaker: chain.speaker,
 							...(chain.provenance ? { provenance: chain.provenance } : {}),
+							...(chain.helperHandoff || (chain.provenance && !scope.task)
+								? { helperHandoff: true as const }
+								: {}),
 							handle: own.handle,
 							...(interim ? { interim } : {}),
 							...(progress ? { progress } : {}),
@@ -455,25 +468,8 @@ export class TeamTurns {
 	 * The assistant's own notice, such as a new release, posted in the coordinator's channel under
 	 * its name: the entry channel, or, without one, its place on the first surface that has one.
 	 */
-	async announce(text: string): Promise<void> {
-		const { store, places } = this.#options;
-		const entryChannel = entryChannelOf(places, this.#options);
-		const coordinator = coordinatorOf(store, places, this.#options);
-		if (!coordinator)
-			throw new AgentError(
-				entryChannel === undefined
-					? "no active coordinator"
-					: "no active agent in the entry channel",
-			);
-		const home =
-			entryChannel !== undefined
-				? entryChannel
-				: this.routes.primary(coordinator.name);
-		if (!home)
-			throw new AgentError(`${coordinator.name} has no room to post in`);
-		await this.#posts.post(home, coordinator, {
-			chunks: this.#posts.chunks(home, text),
-		});
+	announce(text: string): Promise<void> {
+		return announce(this.#options, this.routes, this.#posts, text);
 	}
 
 	message(...args: Parameters<AgentMessages["message"]>): string {
@@ -482,7 +478,7 @@ export class TeamTurns {
 
 	/** Delivers the agent messages the last run kept while it stopped; never rejects. */
 	replayMessages(): Promise<void> {
-		return this.#messages.replay();
+		return this.#messages.replay(this.jobs);
 	}
 
 	/** What the team still writes that a shutdown must wait for. */

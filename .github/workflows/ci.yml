@@ -22,7 +22,7 @@ jobs:
       - name: Stills of the fixture pages
         working-directory: packages/web
         env:
-          STATES: "58 64 65 66 67 68 69 70 71 72"
+          STATES: "73 74 75 76 77 78 79 80 81"
         run: |
           FIXTURE_GUESTS=1 PORT=4180 bun scripts/fixture-app.ts > "$RUNNER_TEMP/app.log" 2>&1 &
           for i in $(seq 60); do curl -sf -o /dev/null "http://127.0.0.1:4180/?state=58" && break; sleep 1; done

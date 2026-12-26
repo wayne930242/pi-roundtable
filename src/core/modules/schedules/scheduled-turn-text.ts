@@ -15,6 +15,7 @@ export function scheduledTurn(
 	return keepWithdrawal(schedule, {
 		channel: schedule.channel,
 		target: schedule.target,
+		...(schedule.helperHandoff && { helperHandoff: true }),
 		author: {
 			principalId,
 			id: schedule.createdById,

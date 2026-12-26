@@ -268,6 +268,7 @@ export function agentClaim(options: AgentClaimOptions): ChannelClaim {
 					: undefined,
 				// A plugin's turn that does not say is a report of its author's.
 				turn.cause ?? { kind: "report", name: turn.author.name },
+				turn.helperHandoff,
 			),
 		);
 	};

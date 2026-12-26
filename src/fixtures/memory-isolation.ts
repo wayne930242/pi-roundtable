@@ -378,6 +378,7 @@ export async function isolationHost(
 				conversation?: TurnConversation;
 				kind?: string;
 				text?: string;
+				privateReport?: boolean;
 				/** The turn approves what is held for the conversation. */
 				confirmed?: boolean;
 				/** The turn takes further messages while it runs. */
@@ -389,6 +390,7 @@ export async function isolationHost(
 				channel,
 				kind: turn.kind ?? "study",
 				text: turn.text ?? "Hello.",
+				privateReport: turn.privateReport,
 				speaker,
 				selection: {
 					id: "study",

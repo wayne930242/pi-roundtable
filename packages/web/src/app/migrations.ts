@@ -11,7 +11,12 @@ import { PersonCharacters } from "../profile/characters.ts";
 import { PushMutes } from "../push/mutes.ts";
 import { PushSubscriptions } from "../push/subscriptions.ts";
 import { guestsMigration } from "../space/guests/migration.ts";
-import { spaceActsMigration, spacesMigration } from "../space/migration.ts";
+import {
+	spaceActsMigration,
+	spaceDraftsMigration,
+	spaceMarksMigration,
+	spacesMigration,
+} from "../space/migration.ts";
 import { CardLog } from "./card-log.ts";
 import { RoomLayout } from "./layout.ts";
 import { RoomLog } from "./room-log.ts";
@@ -51,5 +56,7 @@ export const APP_MIGRATIONS: readonly Migration[] = [
 	pocketActsMigration,
 	spacesMigration,
 	spaceActsMigration,
+	spaceMarksMigration,
+	spaceDraftsMigration,
 	guestsMigration,
 ];

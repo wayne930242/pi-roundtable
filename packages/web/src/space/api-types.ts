@@ -1,3 +1,4 @@
+import type { BuildSource, PlanState } from "./builder-types.ts";
 import type { Id, Literal, QueryAnswer, QueryRow, SpaceDef } from "./types.ts";
 
 export * from "./builder-types.ts";
@@ -26,7 +27,7 @@ export * from "./builder-types.ts";
  *
  * | Asked | Answered |
  * |---|---|
- * | `GET spaces/talk`, `GET spaces/talk?space=:id`, either with `before=:turn` | `TalkView` |
+ * | `GET spaces/talk`, `GET spaces/talk?space=:id`, `GET spaces/talk?draft=:id`, each with `before=:turn` | `TalkView` |
  * | `POST spaces/talk` `TalkAsk` | `TalkAsked`; also how to change a drawing or try another way |
  * | `GET spaces/plans/:plan` | `TalkTurn`: a plan that was thinking may have become a `say` |
  * | `POST spaces/plans/:plan/build` `PlanPress` | `PlanTurn`: build it, try again, build it after all |
@@ -43,7 +44,7 @@ export interface SpacesFrame {
 	type: "spaces";
 	/** Empty when only a talk changed. */
 	ids: string[];
-	/** The talks to read again, by their Space; `new` is the one about a Space not made yet. */
+	/** A Space id, `new` for the owner's new Space, or `new:<id>` for a knight's draft. */
 	talk?: string[];
 }
 
@@ -51,6 +52,9 @@ export const CLOTHS = ["pine", "wine", "ink", "bark"] as const;
 export type Cloth = (typeof CLOTHS)[number];
 
 export interface SpaceCard {
+	/** Only on the owner's shelf: who asked for the live version, and whether a drawing waits. */
+	from?: BuildSource;
+	waiting?: true;
 	id: string;
 	name: string;
 	cloth: Cloth;
@@ -71,7 +75,18 @@ export interface SpaceCover {
 	/** Its first `List`: the first 4 rows, ticked or not, and how many of all its rows are not. */
 	list: { ticks: boolean[]; left: number; total?: number } | null;
 }
+export interface SpaceDraft {
+	id: string;
+	/** The first knight's request, even after someone answers a question. */
+	topic: string;
+	question?: string;
+	title?: string;
+	from: BuildSource;
+	state: PlanState | "say";
+}
 export interface SpacesView {
+	/** Only on the owner's active shelf, newest first. */
+	drafts?: SpaceDraft[];
 	/** The one changed last comes first. */
 	spaces: SpaceCard[];
 	/** How many are archived, whichever were asked for. */
@@ -152,11 +167,15 @@ export interface SpaceData {
 }
 export interface SourceCopy {
 	name: string;
-	/** When the source last answered; null before the first time. */
+	/** Last successful refresh of the newest days, not a batch of older days. */
 	at: string | null;
 	when: string;
 	/** It is being asked now. A `spaces` frame tells when that is over. */
 	busy?: true;
+	/** Older days of a range the page reads are still missing. */
+	filling?: true;
+	/** Some days could not be read even on their own. */
+	incomplete?: true;
 	/** It gave no answer the last time, so the numbers are still those of `at`. */
 	failed?: true;
 }

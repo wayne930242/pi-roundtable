@@ -30,7 +30,7 @@ function Bars({ bars }: { bars: readonly number[] }) {
 		);
 	});
 }
-const Ticks = ({ ticks }: { ticks: readonly boolean[] }) =>
+export const Ticks = ({ ticks }: { ticks: readonly boolean[] }) =>
 	ticks.map((ticked, row) => (
 		// biome-ignore lint/suspicious/noArrayIndexKey: a line is its place and nothing else
 		<svg key={row} y={row * 21} overflow="visible" aria-hidden="true">

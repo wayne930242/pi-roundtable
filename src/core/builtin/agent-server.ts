@@ -294,6 +294,7 @@ export function agentServerPlugin(
 								options.coordinator ?? context.sessions().seeds[0]?.name,
 						}),
 				seeds: () => context.sessions().seeds,
+				helperKinds: () => context.sessions().helperKinds ?? [],
 				promptSections: () => context.sessions().prompt,
 				agentTools: context.env.agentTools,
 				...(context.env.runner
