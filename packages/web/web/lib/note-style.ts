@@ -100,9 +100,9 @@ div.intercom-card {
 
 .job-card {
 	box-sizing: border-box;
-	width: min(100%, 32rem);
+	width: min(calc(100% - 40px), 432px);
 	min-width: 0;
-	margin-inline-start: min(40px, 10%);
+	margin-inline-start: 40px;
 	padding-inline: 13px;
 	border-radius: 14px;
 	background: var(--surface);
@@ -119,10 +119,12 @@ div.intercom-card {
 	overflow-wrap: anywhere;
 }
 .job-card > summary { cursor: pointer; }
+.job-card strong { font-size: .9375rem; font-weight: 600; }
 .job-card > summary::-webkit-details-marker { display: none; }
 .job-card > summary::after {
 	content: "";
-	grid-area: 1 / 4 / 3;
+	grid-area: 1 / 4 / 3 / 5;
+	align-self: center;
 	width: 7px;
 	height: 7px;
 	border: solid var(--muted);

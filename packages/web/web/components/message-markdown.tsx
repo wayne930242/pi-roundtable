@@ -4,7 +4,7 @@ import remarkGfm from "remark-gfm";
 import { BLOCK_HINT } from "../lib/block-hint.ts";
 import { ConfigContext } from "../lib/config.ts";
 import { remarkChat } from "../lib/remark-chat.ts";
-import { hrefFor } from "../lib/router.ts";
+import { hrefFor, mountOf } from "../lib/router.ts";
 import { CodeBlock } from "./code-block.tsx";
 
 const escapeRegExp = (text: string): string =>
@@ -25,6 +25,18 @@ export const hasThreadLink = (
 	new RegExp(`\\]\\(${escapeRegExp(surface)}:thread\\.[0-9a-f-]{36}\\)`).test(
 		text,
 	);
+
+/** Only a Space or draft on this host and mount is a local link. The report uses an absolute URL. */
+function spaceLink(href: string) {
+	if (typeof window === "undefined") return undefined;
+	const mount = mountOf();
+	const prefix = `${window.location.origin}${mount ? `${mount}/` : `${window.location.pathname}#/`}space/`;
+	if (!href.startsWith(prefix)) return undefined;
+	const key = href.slice(prefix.length);
+	return /^(?:new:)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(key)
+		? hrefFor("space", key)
+		: undefined;
+}
 
 // Display blocks (cards, tables, diagrams, ...) are drawn by pi-better-show's elements, which a
 // message without a block never loads.
@@ -48,18 +60,26 @@ export const MarkdownContent = memo(function MarkdownContent({
 				threadLink.test(url) ? url : defaultUrlTransform(url)
 			}
 			components={{
-				a: ({ href, children }) =>
-					href && threadLink.test(href) ? (
-						<a className="thread-link" href={hrefFor("room", href)}>
-							{children}
-						</a>
-					) : href && /^https?:\/\//.test(href) ? (
-						<a href={href} target="_blank" rel="noreferrer noopener">
+				a: ({ href, children }) => {
+					if (href && threadLink.test(href))
+						return (
+							<a className="thread-link" href={hrefFor("room", href)}>
+								{children}
+							</a>
+						);
+					if (!href || !/^https?:\/\//.test(href))
+						return <span>{children}</span>;
+					const local = spaceLink(href);
+					return local ? (
+						<a className="space-link" href={local}>
 							{children}
 						</a>
 					) : (
-						<span>{children}</span>
-					),
+						<a href={href} target="_blank" rel="noreferrer noopener">
+							{children}
+						</a>
+					);
+				},
 				img: ({ alt }) => <span>{alt}</span>,
 				pre: CodeBlock,
 				table: ({ children }) => (
