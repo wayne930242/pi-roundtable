@@ -186,7 +186,7 @@ export class Talk {
 		this.host.told(this);
 		// A server that cannot check a login for a moment answers as if there were no talk; one that
 		// never had one is not asked again and again.
-		if (gone && (!this.turns.length || this.space?.startsWith("new:"))) return;
+		if (gone && !this.turns.length) return;
 		this.#again = setTimeout(() => void this.load(), this.#wait);
 		this.#wait = Math.min(this.#wait * 2, AGAIN_MOST_MS);
 	}

@@ -106,30 +106,41 @@ export function pageKey(pane: string, key: string | undefined, wide: boolean) {
 export function navigate(
 	pane: string,
 	key?: string,
-	options: { replace?: boolean; cardMarker?: string } = {},
+	options: { replace?: boolean; cardMarker?: string; fromShelf?: boolean } = {},
 ): void {
 	const href = hrefFor(pane, key);
 	const replace = options.replace === true;
+	const shelf =
+		options.fromShelf &&
+		window.location.href ===
+			new URL(hrefFor("space"), window.location.href).href
+			? key
+			: undefined;
 	if (blocker) {
 		blocker(() => {
 			releaseGuard?.();
-			go(href, replace, options.cardMarker);
+			go(href, replace, options.cardMarker, shelf);
 		});
 		return;
 	}
-	go(href, replace, options.cardMarker);
+	go(href, replace, options.cardMarker, shelf);
 }
 
-function go(href: string, replace: boolean, cardMarker?: string): void {
+function go(
+	href: string,
+	replace: boolean,
+	cardMarker?: string,
+	shelf?: string,
+): void {
 	// A step that only stands in for another leaves no history entry behind it, so Back does not return to it.
 	if (replace) {
 		window.history.replaceState(null, "", href);
 		window.dispatchEvent(new PopStateEvent("popstate"));
 		return;
 	}
-	if (mountPath || cardMarker) {
+	if (mountPath || cardMarker || shelf) {
 		window.history.pushState(
-			cardMarker ? { rtCard: cardMarker } : null,
+			cardMarker ? { rtCard: cardMarker } : shelf ? { rtShelf: shelf } : null,
 			"",
 			href,
 		);

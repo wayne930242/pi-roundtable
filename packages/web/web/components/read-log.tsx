@@ -6,6 +6,7 @@ import type {
 } from "../../src/api-types.ts";
 import { useSelector } from "../lib/app-store.ts";
 import type { ApprovalIndex } from "../lib/approval-index.ts";
+import { helperCards } from "../lib/helper-cards.ts";
 import { noReads, useHost } from "../lib/host-state.ts";
 import { installHostStyle } from "../lib/host-style.ts";
 import { translate as t } from "../lib/messages.ts";
@@ -91,7 +92,9 @@ export default function ReadLog(props: {
 
 	const decor = useMemo<RowDecor>(() => {
 		const list: readonly RoomMessage[] = messages ?? [];
-		const counted = list.filter((message) => message.kind !== "system");
+		const drawn = helperCards(list);
+		const counted = drawn.filter((message) => message.kind !== "system");
+		const newest = list.at(-1)?.id;
 		const first =
 			began.current === undefined
 				? undefined
@@ -107,6 +110,8 @@ export default function ReadLog(props: {
 			if (at) under.set(at.id, [...(under.get(at.id) ?? []), mark]);
 		}
 		return {
+			// A job's answer stays on the original request. At the end of the log it has no later row to carry its id.
+			through: newest !== drawn.at(-1)?.id ? newest : undefined,
 			before: (message) =>
 				message.id === first ? (
 					<li className="new-divider">

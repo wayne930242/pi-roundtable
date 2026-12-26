@@ -66,9 +66,10 @@ test("a shelf with only drafts shows all states in server order before the new b
 		title: state === "open" ? "Water log" : undefined,
 		question: state === "say" ? "How often?" : undefined,
 	}));
-	b.server.more = (_method, parts) =>
+	const more = b.server.more;
+	b.server.more = (method, parts, query, body) =>
 		parts.length
-			? undefined
+			? more?.(method, parts, query, body)
 			: Response.json({ spaces: [], archived: 0, drafts });
 	await f.start({ over: b, at: null });
 	const books = () => [...f.page.container.querySelectorAll(".space-book")];
