@@ -1,4 +1,4 @@
-import type { ChannelKey } from "../domain/conversation.ts";
+import type { ChannelKey, IntercomCard } from "../domain/conversation.ts";
 import { AgentError } from "../domain/errors.ts";
 import type { AgentTurnScope } from "../domain/ports.ts";
 import { addressee } from "../identity/speakers.ts";
@@ -34,6 +34,7 @@ import {
 
 // One retry at the next boot; after two timeouts even a broken plugin has a terminal answer.
 const MAX_TIMEOUTS = 2;
+const fallback = { sent: "At work.", answered: "Done.", failed: "Not done." };
 
 interface Slot {
 	cancel: AbortController;
@@ -412,6 +413,7 @@ export class HelperJobs {
 		status: "sent" | "answered" | "failed",
 		text: string,
 		caller?: AgentTurnScope,
+		outcome?: IntercomCard["outcome"],
 	) {
 		const { speaker } = slot.entry;
 		const { privateReader, logger, store } = this.host.options;
@@ -432,15 +434,14 @@ export class HelperJobs {
 		}
 		const posted = await this.messages.card(slot.entry.channel, sender, {
 			kind: status,
+			...(outcome === "stopped" ||
+			outcome === "waiting" ||
+			outcome === "question"
+				? { outcome }
+				: {}),
 			peer: { name: handle(slot), displayName: kind.displayName },
-			...(stateOnly
-				? {
-						stateOnly: true,
-						text: { sent: "At work.", answered: "Done.", failed: "Not done." }[
-							status
-						],
-					}
-				: { text }),
+			...(stateOnly && { stateOnly: true }),
+			text: stateOnly ? fallback[status] : text,
 		});
 		if (posted && status === "sent" && slot.row !== undefined) {
 			await store.outbox
@@ -474,6 +475,8 @@ export class HelperJobs {
 						kind,
 						result.ok ? "answered" : "failed",
 						result.text,
+						undefined,
+						result.outcome,
 					);
 					if (!slot.ending && this.#sender(channel, sender))
 						await this.messages.followUp(

@@ -1,3 +1,4 @@
+import type { IntercomCard } from "../domain/conversation.ts";
 import type { Speaker } from "../identity/speakers.ts";
 
 /** A built-in entry of helper_preset_list. The plugin does the work without creating an agent. */
@@ -30,7 +31,12 @@ export interface HelperJob {
 
 export interface HelperRun {
 	/** Resolves once, even on failure or cancellation. */
-	report: Promise<{ ok: boolean; text: string }>;
+	report: Promise<{
+		ok: boolean;
+		text: string;
+		/** Public even for a private kind. Use stopped only for the owner's own stop. */
+		outcome?: IntercomCard["outcome"];
+	}>;
 	/** The knight, its archive or its task ended the job. Host shutdown alone does not call this. */
 	stop(): Promise<void>;
 }

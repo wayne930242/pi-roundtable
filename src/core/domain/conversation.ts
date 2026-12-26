@@ -92,6 +92,8 @@ export interface PostAuthor {
 export interface IntercomCard {
 	/** Only a status label, with no request or report body. */
 	stateOnly?: true;
+	/** A more specific ending for a built-in helper, never the report's words. */
+	outcome?: "stopped" | "waiting" | "question";
 	/** `sent`: a request the author sent; `answered`: the answer that came back; `failed`: none came. */
 	kind: "sent" | "answered" | "failed";
 	/** The agent the request went to, which also gives the answer: its stable name and the name it shows. */

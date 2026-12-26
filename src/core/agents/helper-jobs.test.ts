@@ -67,11 +67,10 @@ const cards = () =>
 async function answer(outcome?: unknown) {
 	const run = runs.get(calls[0]?.id ?? "");
 	if (!run) throw new Error("not started");
-	run.resolve(
-		Object.assign({ ok: true, text: "Checked." }, { outcome }) as Awaited<
-			HelperRun["report"]
-		>,
-	);
+	// A plugin written in JavaScript need not respect the declared union.
+	run.resolve({ ok: true, text: "Checked.", outcome } as Awaited<
+		HelperRun["report"]
+	>);
 	// The report listener enqueues the turn in a microtask. Join behind it rather than
 	// checking an idle queue before the listener has run.
 	await new Promise<void>((resolve) => setImmediate(resolve));

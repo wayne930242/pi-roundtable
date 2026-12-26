@@ -1550,7 +1550,9 @@ export function deskPlugin(desk: Desk): RoundtablePlugin {
 | `private` | See [private reports](#private-reports) |
 
 `HelperJob` carries `id` (a UUID made by the core), `knight` (`name`, `displayName`), `speaker` (taken from the turn, never from a tool argument), `via`, `provenance?`, `task` (at most 4,000 characters) and `on?` (at most 200).
-`HelperRun` has `report`, which resolves once with `{ ok, text }`, also on failure or cancellation, and `stop()`.
+`HelperRun` has `report`, which resolves once with `{ ok, text, outcome? }`, also on failure or cancellation, and `stop()`.
+Set `outcome` to `"stopped"` when the owner stopped the job, `"waiting"` when the owner needs to review the result, or `"question"` when the helper has a question for the owner.
+The core passes only these three values to the room card, even for a private report.
 
 `start` has 4 seconds, so keep the work in `report`.
 The core can call `start` again with the same `job.id`: after a restart, or when another host takes over a job whose host stopped renewing it.
@@ -3786,6 +3788,7 @@ The agent server claims `discord:` keys, and, only on a surface that declares `a
 
 An `OutboundReply.intercom` is an `IntercomCard`: `kind` (`sent`, `answered` or `failed`), `peer` and `text`.
 With `stateOnly: true`, `text` is only a status label: show it as one, and do not treat it as the request or the answer.
+A helper’s final card can also carry the report’s `outcome` for a more specific label; use `kind` when it is absent or unknown.
 Cards of a [helper kind](#helperkinds-built-in-helpers-for-a-job) name the job's handle, such as `research-desk#3`, as `peer.name`; the same handle pairs a `sent` card with its end.
 
 #### Agent rooms on any surface
