@@ -5,7 +5,29 @@ import type { OpenSpace } from "./open-space.ts";
 /** Words whose field a new version took away. They stay in view until he has done something with them. */
 export function LeftStrip({ space }: { space: OpenSpace }) {
 	return space.left().map(({ key, text, ask, letGo }) => (
-		<div key={key} className="space-strip space-left" role="status">
+		<LeftWords
+			key={key}
+			text={text}
+			ask={ask}
+			letGo={() => {
+				letGo();
+				space.told();
+			}}
+		/>
+	));
+}
+
+export function LeftWords({
+	text,
+	ask,
+	letGo,
+}: {
+	text: string;
+	ask?: (() => void) | undefined;
+	letGo(): void;
+}) {
+	return (
+		<div className="space-strip space-left" role="status">
 			<p>
 				<b>{t("What you were writing is still here")}</b>
 				<span>{text}</span>
@@ -23,18 +45,11 @@ export function LeftStrip({ space }: { space: OpenSpace }) {
 			>
 				{t("Copy")}
 			</button>
-			<button
-				type="button"
-				className="secondary"
-				onClick={() => {
-					letGo();
-					space.told();
-				}}
-			>
+			<button type="button" className="secondary" onClick={letGo}>
 				{t("Throw away")}
 			</button>
 		</div>
-	));
+	);
 }
 
 /** For a Space that is not shown now: that he wrote something in it, without telling what. */

@@ -65,7 +65,15 @@ export function useReadReporting(
 				if (at.bottom > box.top && at.top < box.bottom - 4)
 					seen = Math.max(seen, Number(item.dataset.mid));
 			}
-			if (seen > 0) sender.offer(seen);
+			if (!seen) return;
+			const through = root.querySelector<HTMLElement>("[data-read-through]")
+				?.dataset.readThrough;
+			if (
+				through &&
+				root.scrollHeight - root.scrollTop <= root.clientHeight + 4
+			)
+				seen = Math.max(seen, Number(through));
+			sender.offer(seen);
 		};
 		const schedule = () => {
 			if (frame === undefined) frame = requestAnimationFrame(measure);
@@ -74,7 +82,11 @@ export function useReadReporting(
 		document.addEventListener("visibilitychange", schedule);
 		window.addEventListener("resize", schedule);
 		const watcher = new MutationObserver(schedule);
-		watcher.observe(root, { childList: true, subtree: true });
+		watcher.observe(root, {
+			childList: true,
+			subtree: true,
+			attributeFilter: ["data-read-through"],
+		});
 		const stop = pane?.subscribe(schedule);
 		schedule();
 		return () => {

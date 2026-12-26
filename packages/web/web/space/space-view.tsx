@@ -41,6 +41,13 @@ export function SpaceView({ id }: { id: string }) {
 /** His Space, or for a while what someone he shares it with sees. */
 function Room({ book, space }: { book: SpacesBook; space: OpenSpace }) {
 	const [person, setPerson] = useState<string>();
+	// The preview replaces Opened, but not this visit to the owner's Space.
+	useInView(() => {
+		const card = book.cards?.find((one) => one.id === space.id);
+		if (!person && card?.waiting && !card.by && !card.archivedAt)
+			book.talks.show(space.id);
+		return undefined;
+	}, `${space.id} ${!!book.cards}`);
 	if (person === undefined)
 		return <Opened book={book} space={space} onLook={setPerson} />;
 	return (
@@ -108,12 +115,6 @@ function Opened({
 		return undefined;
 	}, space.id);
 	const card = book.cards?.find((one) => one.id === space.id);
-	// Check on arrival, not every time a new drawing comes in while he is using the Space.
-	useInView(() => {
-		if (card?.waiting && !card.by && !card.archivedAt)
-			book.talks.show(space.id);
-		return undefined;
-	}, `${space.id} ${!!book.cards}`);
 	const { view, state } = space;
 	const name = view?.name ?? card?.name ?? "";
 	if (state === "gone")

@@ -3,7 +3,7 @@ import { Icon } from "../components/icons.tsx";
 import { Failure } from "../components/states.tsx";
 import { useConfig } from "../lib/config.ts";
 import { translate as t } from "../lib/messages.ts";
-import { useInView } from "../lib/pane.ts";
+import { onScreen, useInView } from "../lib/pane.ts";
 import { hrefFor, navigate } from "../lib/router.ts";
 import { sharedOnly } from "../lib/shared-spaces.ts";
 import { useSpaces } from "../lib/space-live.ts";
@@ -39,6 +39,14 @@ export function SpaceShelf({ draft }: { draft?: string } = {}) {
 			if (!ready) return undefined;
 			const only = book.only;
 			book.arrive();
+			if (book.focusDraft) {
+				const href = hrefFor("space", book.focusDraft);
+				book.focusDraft = undefined;
+				(
+					onScreen(`.space-shelf a[href="${href}"]`) ??
+					onScreen("[data-helper-door]")
+				)?.focus();
+			}
 			if (only) navigate("space", only, { replace: true });
 			return undefined;
 		},
@@ -178,6 +186,19 @@ function Draft({
 		<a
 			className={`space-book ${busy ? "space-new" : "space-paper"}`}
 			href={hrefFor("space", `new:${id}`)}
+			onClick={(event) => {
+				if (
+					event.button !== 0 ||
+					event.altKey ||
+					event.ctrlKey ||
+					event.shiftKey ||
+					event.metaKey ||
+					event.defaultPrevented
+				)
+					return;
+				event.preventDefault();
+				navigate("space", `new:${id}`, { fromShelf: true });
+			}}
 		>
 			<span className="space-cloth">
 				{busy ? (

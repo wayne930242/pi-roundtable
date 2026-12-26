@@ -83,6 +83,8 @@ export async function loadOlderMessages(roomKey: string): Promise<boolean> {
 
 /** What a room's log adds around its messages: a divider before one, marks after one, or the message itself drawn another way. */
 export interface RowDecor {
+	/** The id of a trailing answer shown on an earlier card. */
+	through?: number | undefined;
 	before?(message: RoomMessage): ReactNode;
 	after?(message: RoomMessage): ReactNode;
 	/** Whether a message wears the unread frame. */
@@ -204,7 +206,7 @@ export function RoomLog(props: {
 	}, [parts, props.roomKey, props.tasks, props.approvals, notes]);
 	const rows = useRows(items, config.timeZone, now);
 	return (
-		<ol className="messages">
+		<ol className="messages" data-read-through={props.decor?.through}>
 			{rows.map((row) => {
 				switch (row.item.kind) {
 					case "approval":

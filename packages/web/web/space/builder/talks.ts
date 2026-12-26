@@ -88,7 +88,9 @@ export class Talks implements TalkHost {
 	/** Opens the talk about a Space in it, or the one about a new Space at the shelf. */
 	show(space: string | null): void {
 		this.news = "";
-		this.open = { talk: this.of(space), at: space };
+		const talk = this.of(space);
+		this.open = { talk, at: space };
+		if (talk.state === "gone") void talk.load();
 		this.#emit();
 	}
 	hide(): void {
@@ -175,6 +177,8 @@ export class Talks implements TalkHost {
 	}
 	made(talk: Talk, { live }: PlanTurn): void {
 		if (!live) return;
+		if (talk.space?.startsWith("new:") && this.book.last === talk.space)
+			this.book.last = live.space;
 		const other = this.#all.get(live.space);
 		this.#all.delete(talk.space ?? NEW);
 		this.#all.set(live.space, talk);
@@ -218,7 +222,7 @@ export class Talks implements TalkHost {
 	#live(talk: Talk, turn: PlanTurn, seen: Seen | undefined): void {
 		const fresh = turn.live?.before === null;
 		// A new Space opens on a page of its own, which would take the box from under his words.
-		if (seen && this.open?.at?.startsWith("new:")) {
+		if (seen && this.open?.at?.startsWith("new:") && !talk.text) {
 			void this.look(turn, true);
 			return;
 		}
