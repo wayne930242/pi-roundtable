@@ -245,7 +245,7 @@ export class HelperJobs {
 			if (!slot.ending && !this.#closed) {
 				said = await this.#evict(slot, run);
 				delete slot.replaces;
-				await this.#card(slot, parent, kind, "sent", job.task, caller.session);
+				await this.#card(slot, parent, kind, "sent", job.task, caller);
 				underHop(origin, () => this.#listen(slot, kind, run.report, chain));
 			}
 			return `Working on it (${handle(slot)}). Its answer comes back here as a new turn; end your turn.${said}`;
@@ -386,7 +386,7 @@ export class HelperJobs {
 		kind: Pick<HelperKind, "displayName" | "private">,
 		status: "sent" | "answered" | "failed",
 		text: string,
-		session?: ChannelKey,
+		caller?: AgentTurnScope,
 	) {
 		const { speaker } = slot.entry;
 		const { privateReader, logger } = this.host.options;
@@ -394,13 +394,15 @@ export class HelperJobs {
 		if (
 			kind.private &&
 			status === "sent" &&
-			session &&
+			caller &&
 			speaker.tier === "owner"
 		) {
-			const reader = await privateReader?.(session).catch((err) => {
-				logger.warn({ err }, "helper card reader unavailable");
-				return undefined;
-			});
+			const reader = await privateReader?.(caller, slot.entry.channel).catch(
+				(err) => {
+					logger.warn({ err }, "helper card reader unavailable");
+					return undefined;
+				},
+			);
 			stateOnly = reader === undefined || reader !== speaker.principalId;
 		}
 		return this.messages.card(slot.entry.channel, sender, {
