@@ -345,6 +345,10 @@ describeDb("built-in helper fault isolation", () => {
 				scope === "private owner" ? ask.task : "At work.",
 				"Done.",
 			]);
+			expect(intercom.map((c) => c.stateOnly)).toEqual([
+				scope === "private owner" ? undefined : true,
+				true,
+			]);
 			expect(intercom[0]?.peer.name).toMatch(/^desk#\d+$/);
 			expect(intercom[1]?.peer.name).toBe(intercom[0]?.peer.name);
 		});
@@ -369,6 +373,11 @@ describeDb("built-in helper fault isolation", () => {
 				post.intercom ? [post.intercom.text] : [],
 			),
 		).toEqual(["At work.", "Done."]);
+		expect(
+			fx.channels.posts.flatMap(({ post }) =>
+				post.intercom ? [post.intercom.stateOnly] : [],
+			),
+		).toEqual([true, true]);
 		expect(JSON.stringify(fx.channels.posts)).not.toContain(
 			"Private question?",
 		);
