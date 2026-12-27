@@ -5,12 +5,15 @@ import { join } from "node:path";
 import { pocketHost } from "./pocket-host.ts";
 import { destination, fakeValue } from "./vault-client.ts";
 
-const dir = mkdtempSync(join(tmpdir(), "vault-host-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
-export const keyFile = join(dir, "test.vault-key");
-writeFileSync(keyFile, Buffer.alloc(32, 51).toString("base64url"), {
-	mode: 0o600,
-});
+export function testKey() {
+	const dir = mkdtempSync(join(tmpdir(), "vault-host-"));
+	afterAll(() => rmSync(dir, { recursive: true, force: true }));
+	const keyFile = join(dir, "test.vault-key");
+	writeFileSync(keyFile, Buffer.alloc(32, 51).toString("base64url"), {
+		mode: 0o600,
+	});
+	return keyFile;
+}
 export const entry = {
 	...destination,
 	title: "Service",
@@ -20,7 +23,10 @@ export const principal = { "x-task-principal": "pocket-owner" };
 export async function vaultHost(
 	options: Parameters<typeof pocketHost>[3] = {},
 ) {
-	const app = await pocketHost(true, false, [], { keyFile, ...options });
+	const app = await pocketHost(true, false, [], {
+		keyFile: testKey(),
+		...options,
+	});
 	const replies: unknown[] = [];
 	async function call(
 		path: string,

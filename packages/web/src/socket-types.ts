@@ -183,7 +183,7 @@ export type ServerFrame =
 	/** Owner only: refresh the task status snapshot, not the room list. */
 	| { type: "task_status_changed" }
 	/** Refetch these notes and their current linked task summaries; with `acts`, also what knights did with them. */
-	| { type: "pocket"; ids: string[]; acts?: true }
+	| { type: "pocket"; ids: string[]; acts?: true; uses?: true }
 	/** Only to a page that offered `SPACE_PROTOCOL`. */
 	| SpacesFrame
 	/** A host room's message, edit or removal, and its cards; sent to the sockets subscribed to the room. */

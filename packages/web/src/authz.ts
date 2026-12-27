@@ -240,6 +240,9 @@ export const SPACE_RULES: readonly Rule[] = [
 /** What stands below `api/pocket`, on a host with the notebook. */
 export const POCKET_RULES: readonly Rule[] = [
 	row(["GET"], "api/pocket", "O", true),
+	row(["GET"], "api/pocket/uses", "O", true),
+	row(["POST"], "api/pocket/uses/:use", "O", true),
+	row(["POST"], "api/pocket/uses/:use/stop", "O", true),
 	row(["GET"], "api/pocket/acts", "O", true),
 	row(["GET"], "api/pocket/acts/:act", "O", true),
 	row(["POST"], "api/pocket/acts/settle", "O", true),

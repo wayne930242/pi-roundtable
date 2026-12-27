@@ -311,7 +311,7 @@ export function actsQuery(url: string) {
 }
 export type ActsAsked = ReturnType<typeof actsQuery>;
 
-function stampCursor(raw: string) {
+export function stampCursor(raw: string) {
 	const [, stamp = "", id] = /^(.*)\.([^.]+)$/.exec(raw) ?? [];
 	const at = stampKey(stamp);
 	if (at === undefined) throw bad("Invalid pocket cursor.");
