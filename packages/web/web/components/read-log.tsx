@@ -12,6 +12,7 @@ import { installHostStyle } from "../lib/host-style.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { Notes } from "../lib/note-live.ts";
 import { useReadReporting } from "../lib/read-reporting.ts";
+import type { EndedUses } from "../lib/vault-places.ts";
 import { HostMessageRow } from "./host-message.tsx";
 import { HostPicture } from "./host-picture.tsx";
 import { RoomLog, type RowDecor } from "./room-log.tsx";
@@ -60,6 +61,7 @@ export default function ReadLog(props: {
 	tasks?: readonly TaskStatusCardView[] | undefined;
 	approvals?: ApprovalIndex | undefined;
 	notes?: Notes | undefined;
+	uses?: EndedUses | undefined;
 	scroller: RefObject<HTMLElement | null>;
 	/** A host room: its messages are drawn by author kind. */
 	host?: boolean;
@@ -150,6 +152,7 @@ export default function ReadLog(props: {
 			tasks={props.tasks}
 			approvals={props.approvals}
 			notes={props.notes}
+			uses={props.uses}
 			decor={decor}
 		/>
 	);

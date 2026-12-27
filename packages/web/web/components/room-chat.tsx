@@ -20,6 +20,7 @@ import { coordinatorHome, listedCoordinator } from "../lib/primary-chat.ts";
 import { timeline } from "../lib/rooms.ts";
 import { useStickToEnd } from "../lib/stick-to-end.ts";
 import { useVault } from "../lib/vault-live.ts";
+import type { EndedUses } from "../lib/vault-places.ts";
 import { useShown } from "../lib/visibility.ts";
 import { useWorkReading } from "../lib/work-reading.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
@@ -108,6 +109,20 @@ export function RoomChat(props: {
 	const shown = useShown();
 	const uses =
 		main && primary && shown && vault?.cards.length ? vault : undefined;
+	const revision = uses?.revision;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the desk changes its cards in place, and counts it
+	const ended = useMemo<EndedUses | undefined>(
+		() =>
+			uses && {
+				cards: uses.cards.filter((card) => !uses.live(card)),
+				draw: (card) => (
+					<Suspense fallback={null}>
+						<VaultCards desk={uses} cards={[card]} />
+					</Suspense>
+				),
+			},
+		[uses, revision],
+	);
 	const notes = useNotes(
 		roomKey,
 		main,
@@ -174,6 +189,7 @@ export function RoomChat(props: {
 		tasks: props.tasks,
 		approvals,
 		notes,
+		uses: ended,
 		enterAfter: mountedLast.current,
 		quotable: !room?.view?.readOnly,
 	};
@@ -231,7 +247,10 @@ export function RoomChat(props: {
 					))}
 					{uses && (
 						<Suspense fallback={null}>
-							<VaultCards desk={uses} />
+							<VaultCards
+								desk={uses}
+								cards={uses.cards.filter((card) => uses.live(card))}
+							/>
 						</Suspense>
 					)}
 					{!checking && room?.typing ? (

@@ -12,6 +12,7 @@ import type { Notes } from "../lib/note-live.ts";
 import { ROOM_PAGE, timeline } from "../lib/rooms.ts";
 import { withTaskStatus } from "../lib/task-status.ts";
 import { toast } from "../lib/toast.ts";
+import { type EndedUses, withUses } from "../lib/vault-places.ts";
 import { ExactApprovalCard } from "./cards-approval.tsx";
 import { LiveRow, MessageRow, PendingRow } from "./message-row.tsx";
 import { RoomCardBody } from "./room-card.tsx";
@@ -138,7 +139,7 @@ function useRows(items: PrimaryItem[], timeZone: string, now: number): Row[] {
 				before = undefined;
 				return { item, header: true, day: starts };
 			}
-			if (item.kind === "approval") before = undefined;
+			if (item.kind === "approval" || item.kind === "use") before = undefined;
 			if (item.kind !== "message")
 				return { item, header: true, day: undefined };
 			const day = dayKey(item.message.at, timeZone);
@@ -182,6 +183,8 @@ export function RoomLog(props: {
 	approvals?: ApprovalIndex | undefined;
 	/** What knights did with this login's notes here. */
 	notes?: Notes | undefined;
+	/** Ended uses of vault notes. */
+	uses?: EndedUses | undefined;
 	decor?: RowDecor;
 }) {
 	const config = useConfig();
@@ -196,14 +199,14 @@ export function RoomLog(props: {
 	const answerable = useSelector(
 		(state) => state.rooms[props.roomKey]?.view?.readOnly === false,
 	);
-	const { notes } = props;
+	const { notes, uses } = props;
 	const items = useMemo(() => {
 		const all = withApprovals(
 			withTaskStatus(timeline(parts, props.roomKey), props.tasks ?? []),
 			props.approvals,
 		);
-		return notes?.among(all) ?? all;
-	}, [parts, props.roomKey, props.tasks, props.approvals, notes]);
+		return withUses(notes?.among(all) ?? all, uses?.cards ?? []);
+	}, [parts, props.roomKey, props.tasks, props.approvals, notes, uses]);
 	const rows = useRows(items, config.timeZone, now);
 	return (
 		<ol className="messages" data-read-through={props.decor?.through}>
@@ -229,6 +232,12 @@ export function RoomLog(props: {
 							<RowFragment key={`notes:${row.item.turn.key}`} day={row.day}>
 								{notes?.draw(row.item.turn)}
 							</RowFragment>
+						);
+					case "use":
+						return (
+							<li className="slot" key={`use:${row.item.card.use.id}`}>
+								{uses?.draw(row.item.card)}
+							</li>
 						);
 					case "task":
 						return (
