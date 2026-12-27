@@ -37,8 +37,10 @@ export const rooms: RoomView[] = (
 	name,
 	displayName,
 	home: name === "guide",
-	coordinator: name === "guide",
-	fixedEntry: name === "guide",
+	...(name === "guide" && {
+		coordinator: true as const,
+		fixedEntry: true as const,
+	}),
 	readOnly: false,
 	mode: { yolo: false, longRunning: false },
 	typing: false,
