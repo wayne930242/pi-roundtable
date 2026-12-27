@@ -11,6 +11,15 @@
 	color: var(--text);
 	text-align: left;
 }
+/* The conversation already puts 12px between consecutive cards. */
+.vault-use + .vault-use {
+	margin-top: 0;
+}
+@media (max-width: 719px) {
+	.vault-use + .vault-use {
+		margin-top: -2px;
+	}
+}
 @media (min-width: 1024px) {
 	.vault-use {
 		margin-left: 42px;
