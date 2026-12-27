@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Icon, type IconName } from "./components/icons.tsx";
 import { translate as t } from "./lib/messages.ts";
+import { watchScreenKeys } from "./lib/screen-keys.ts";
 import { setTheme, useTheme } from "./lib/theme.ts";
 
 /** One pane in the rail and the tab bar. */
@@ -27,7 +28,14 @@ export function useViewportSize(): void {
 	useEffect(() => {
 		const viewport = window.visualViewport;
 		const root = document.documentElement;
+		const keys = watchScreenKeys();
 		const apply = () => {
+			// A zoomed page shows less of itself, with no keyboard up.
+			const scale = viewport?.scale ?? 1;
+			keys.sized(
+				window.innerWidth,
+				(viewport?.height ?? window.innerHeight) * scale,
+			);
 			root.style.setProperty(
 				"--app-height",
 				`${viewport?.height ?? window.innerHeight}px`,
@@ -42,6 +50,7 @@ export function useViewportSize(): void {
 			viewport?.removeEventListener("resize", apply);
 			viewport?.removeEventListener("scroll", apply);
 			window.removeEventListener("resize", apply);
+			keys.stop();
 		};
 	}, []);
 }

@@ -32,6 +32,8 @@ export function useStickToEnd(scroller: RefObject<HTMLDivElement | null>) {
 	const stuck = useRef(true);
 	const height = useRef(0);
 	const top = useRef(0);
+	/** How much of the content shows, in pixels, as last seen. */
+	const view = useRef(0);
 	/** The person has moved the view, by any way of scrolling. */
 	const moved = useRef(false);
 	const [away, setAway] = useState(false);
@@ -95,10 +97,17 @@ export function useStickToEnd(scroller: RefObject<HTMLDivElement | null>) {
 		setAway(!stuck.current && left > AT_END);
 	}, [scroller]);
 
-	/** The content changed size: follow it to the end, or note that there is more below. */
+	/** The content or its scroller changed size: follow to the end, or note that there is more below. */
 	const onGrow = useCallback(() => {
 		const element = scroller.current;
 		if (!element) return;
+		// A keyboard that rises takes from the scroller. Who was at the end stays there, also when their
+		// finger had pulled at it and gone nowhere.
+		if (view.current !== element.clientHeight) {
+			const left = height.current - top.current - view.current;
+			if (view.current && left <= AT_END) stuck.current = true;
+			view.current = element.clientHeight;
+		}
 		height.current = element.scrollHeight;
 		if (stuck.current) {
 			element.scrollTo({ top: element.scrollHeight });

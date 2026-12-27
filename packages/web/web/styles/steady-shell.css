@@ -288,11 +288,13 @@
 	text-align: center;
 }
 
-/* While a phone's keyboard is up the bar would stand between it and the box being typed in. */
+/* While a phone's keyboard is up the bar would stand between it and the box being typed in. A box can
+   keep the focus after the keyboard is put away (lib/screen-keys.ts); the bar is back then. */
 @media (pointer: coarse) {
-	.app[data-steady="phone"]:has(
-		.steady-pane[data-shown] :is(textarea, input):focus
-	) {
+	:root:not([data-keys="away"])
+		.app[data-steady="phone"]:has(
+			.steady-pane[data-shown] :is(textarea, input):focus
+		) {
 		& .steady-nav {
 			visibility: hidden;
 		}

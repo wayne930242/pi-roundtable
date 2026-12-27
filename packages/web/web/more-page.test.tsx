@@ -48,8 +48,6 @@ for (const width of [390, 1440])
 			"presets",
 			"skills",
 			"notes",
-			"more/groups",
-			"arrange",
 			"webhooks",
 			"connectors",
 			"profile",
@@ -77,13 +75,6 @@ for (const width of [390, 1440])
 			await f.shown('.steady-more a[href="/app/more/roster"]', "3"),
 		);
 		await f.shown(".steady-body button", "Blue pencil");
-		await f.page.click(await f.shown('.work-back[href="/app/more"]'));
-		await f.shown(".steady-more nav");
-		await f.page.click(
-			await f.shown('.steady-more a[href="/app/more/groups"]'),
-		);
-		await f.shown(".steady-body button", "New group");
-		await f.shown(".topbar h1", "Groups");
 	});
 
 test("A non-chat workspace keeps archive access without offering hidden rooms", async () => {

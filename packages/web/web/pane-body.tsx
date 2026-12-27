@@ -166,7 +166,7 @@ export function PaneBody(props: {
 			if (
 				steadyWorkspace(config) &&
 				route.key &&
-				(["groups", "roster"].includes(route.key) ||
+				(route.key === "roster" ||
 					(route.key === "archive" && app?.home !== "chats"))
 			)
 				return <Directory section={route.key} />;

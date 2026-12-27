@@ -163,12 +163,13 @@ export function RoomChat(props: {
 		}
 	}, [room?.messages[0]?.id]);
 
-	// Whatever grows the list (a message, a stream, an image) keeps the end in view for a person who is at it.
+	// Whatever grows the list (a message, a stream, an image), or takes from its height (a phone's
+	// keyboard, a longer draft), keeps the end in view for a person who is at it.
 	useEffect(() => {
-		const element = content.current;
-		if (!element || typeof ResizeObserver === "undefined") return;
+		if (typeof ResizeObserver === "undefined") return;
 		const watcher = new ResizeObserver(onGrow);
-		watcher.observe(element);
+		if (content.current) watcher.observe(content.current);
+		if (scroller.current) watcher.observe(scroller.current);
 		return () => watcher.disconnect();
 	}, [onGrow]);
 

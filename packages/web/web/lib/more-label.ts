@@ -4,8 +4,6 @@ export function moreLabel(pane: string, fallback: string): string {
 	switch (pane) {
 		case "more/roster":
 			return t("Knight roster");
-		case "more/groups":
-			return t("Groups");
 		case "more/archive":
 			return t("Archived");
 		case "settings":
