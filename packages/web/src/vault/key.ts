@@ -27,7 +27,7 @@ export function readVaultKeys(path?: string): KeyRing {
 			const file = fstatSync(fd);
 			if (!file.isFile())
 				return { state: { ready: false, reason: "unreadable" }, keys };
-			if ((file.mode & 0o044) !== 0)
+			if ((file.mode & 0o066) !== 0)
 				return { state: { ready: false, reason: "too-open" }, keys };
 			const text = readFileSync(fd, "utf8").replace(/\r?\n$/, "");
 			for (const line of text.split(/\r?\n/)) {

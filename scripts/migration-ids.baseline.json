@@ -122,6 +122,8 @@
 		"web-console/web-space-marks",
 		"web-console/web-space-drafts",
 		"web-console/web-space-guests",
+		"web-console/web-vault-notes",
+		"web-console/web-vault-uses",
 		"web-console/web-webhooks",
 		"web-console/web-webhooks-entry-target",
 		"web-console/web-connector-add-requests",

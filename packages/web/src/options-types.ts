@@ -400,6 +400,8 @@ export interface WebConsoleOptions {
 	 * Needs what `appearance.pocket` needs. Leave it out for a host without them.
 	 */
 	spaces?: SpaceOptions;
+	/** Absolute path to the notebook key file. Only the first key seals new content. */
+	vault?: { keyFile: string };
 	/** Text a relayed message begins with, taken off the owner's words; default the remote MCP note. */
 	relayNotes?: readonly string[];
 	/**
@@ -471,6 +473,7 @@ export interface ResolvedOptions {
 	home: "rooms" | "chats";
 	openCoordinator: boolean;
 	pocket?: true;
+	vault?: WebConsoleOptions["vault"];
 	spaces?: {
 		guests?: SpaceGuestOptions;
 		sources: Readonly<Record<string, SpaceSource>>;

@@ -29,6 +29,7 @@ const hash = (title: string, body: string) =>
 		.digest("hex");
 
 export interface LockedNote extends PocketWords {
+	kind: "text" | "vault";
 	version: number;
 	archived: boolean;
 }
@@ -37,7 +38,7 @@ export interface LockedNote extends PocketWords {
 export async function lockNote(tx: TransactionSQL, scope: Scope, id: string) {
 	const { team, owner } = scope;
 	const [note]: LockedNote[] =
-		await tx`SELECT version, title, body, color, pinned, archived_at IS NOT NULL AS archived FROM web_pocket_notes
+		await tx`SELECT kind, version, title, body, color, pinned, archived_at IS NOT NULL AS archived FROM web_pocket_notes
 		WHERE team_id=${team} AND owner_id=${owner} AND id=${id} FOR UPDATE`;
 	if (!note) throw missing();
 	return note;

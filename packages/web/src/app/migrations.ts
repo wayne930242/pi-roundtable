@@ -17,6 +17,7 @@ import {
 	spaceMarksMigration,
 	spacesMigration,
 } from "../space/migration.ts";
+import { vaultNotesMigration, vaultUsesMigration } from "../vault/migration.ts";
 import { CardLog } from "./card-log.ts";
 import { RoomLayout } from "./layout.ts";
 import { RoomLog } from "./room-log.ts";
@@ -60,4 +61,6 @@ export const APP_MIGRATIONS: readonly Migration[] = [
 	spaceMarksMigration,
 	spaceDraftsMigration,
 	guestsMigration,
+	vaultNotesMigration,
+	vaultUsesMigration,
 ];

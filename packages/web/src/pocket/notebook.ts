@@ -15,15 +15,17 @@ export class Notebook {
 		private readonly sql: SQL,
 		private readonly reader: Pick<KnightReader, "shut" | "reworded">,
 		private readonly sync: Pick<PocketSync, "changed">,
+		private readonly hasKey?: (keyId: string) => boolean,
 	) {}
+
+	#store(scope: Scope, check: Check) {
+		return new PocketStore(this.sql, scope, check, this.hasKey);
+	}
 
 	/** A page of a wall, as `pageOf` checked what is asked for. */
 	search(scope: Scope, check: Check, asked: PageAsked) {
 		return this.sql.begin(async (tx) => {
-			const page = await new PocketStore(this.sql, scope, check).page(
-				asked,
-				tx,
-			);
+			const page = await this.#store(scope, check).page(asked, tx);
 			await check(tx);
 			return page;
 		});
@@ -32,7 +34,7 @@ export class Notebook {
 	async read(scope: Scope, check: Check, named: string) {
 		const id = uuid(named);
 		return this.sql.begin(async (tx) => {
-			const note = await new PocketStore(this.sql, scope, check).get(id, tx);
+			const note = await this.#store(scope, check).get(id, tx);
 			await check(tx);
 			return note;
 		});
@@ -50,7 +52,7 @@ export class Notebook {
 		act: Act | null,
 	): Promise<Saved> {
 		const id = uuid(named);
-		const store = new PocketStore(this.sql, scope, check);
+		const store = this.#store(scope, check);
 		const saved = await store.save(id, command, act);
 		if (command.kind === "archive") this.reader.shut(scope, id);
 		else if (saved.reworded) this.reader.reworded(scope, id);
@@ -65,10 +67,7 @@ export class Notebook {
 		ids: readonly string[],
 		by: (note: string) => Act,
 	) {
-		const rows = await new PocketStore(this.sql, scope, check).show(
-			ids.map(uuid),
-			by,
-		);
+		const rows = await this.#store(scope, check).show(ids.map(uuid), by);
 		this.sync.changed(
 			scope,
 			rows.map((row) => row.id),

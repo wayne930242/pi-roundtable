@@ -5,6 +5,8 @@ import { type NotebookDesk, notebookTools } from "./tools.ts";
 
 const paper = (words: Partial<Paper>): Paper => ({
 	id: crypto.randomUUID(),
+	kind: "text",
+	vault: null,
 	version: 3,
 	title: "",
 	body: "",

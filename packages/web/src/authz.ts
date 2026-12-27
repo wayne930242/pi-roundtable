@@ -244,6 +244,8 @@ export const POCKET_RULES: readonly Rule[] = [
 	row(["GET"], "api/pocket/acts/:act", "O", true),
 	row(["POST"], "api/pocket/acts/settle", "O", true),
 	row(["PUT", "PATCH"], "api/pocket/:id", "O", true),
+	row(["PUT", "PATCH", "DELETE"], "api/pocket/:id/vault", "O", true),
+	row(["POST"], "api/pocket/:id/vault/open", "O", true),
 	row(["POST"], "api/pocket/from-task", "O", true),
 	row(["POST"], "api/pocket/:id/archive", "O", true),
 	row(["POST"], "api/pocket/:id/restore", "O", true),

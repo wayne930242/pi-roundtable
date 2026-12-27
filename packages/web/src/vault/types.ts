@@ -12,6 +12,15 @@ export interface VaultDestination {
 	write: boolean;
 }
 
+export interface VaultView extends VaultDestination {
+	state: "ready" | "locked" | "revoked" | "erasing";
+	contentVersion: number;
+	length: number;
+	lines: number;
+	checks: VaultCheck[];
+	sealedAt: string;
+}
+
 export interface VaultPlace extends VaultDestination {
 	owner: string;
 	note: string;

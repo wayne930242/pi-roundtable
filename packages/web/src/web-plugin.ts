@@ -466,6 +466,7 @@ async function build(
 					await slots.webhooks.current?.reconcile();
 					await guest?.start();
 					webApp.seal();
+					await app?.pocket?.recover();
 					server.start();
 					app?.start();
 					if (sessions) {

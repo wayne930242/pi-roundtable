@@ -15,6 +15,8 @@ import { type HandoffHost, WorkHandoff } from "../app/work-handoff.ts";
 import type { Authenticated } from "../auth/authenticator.ts";
 import { json } from "../http.ts";
 import type { ResolvedOptions } from "../options.ts";
+import { vaultCustody } from "../vault/custody.ts";
+import { VaultRoutes } from "../vault/routes.ts";
 import { type PocketAccess, pocketAccess } from "./access.ts";
 import { ActStore } from "./acts.ts";
 import { besideAction, Cowriting } from "./cowrite.ts";
@@ -39,15 +41,19 @@ import type { PocketPage, PocketSettled } from "./types.ts";
 
 /** What the app needs of the host to serve the notebook and the Spaces; nothing of one that is off. */
 export const ownOptions = (
-	{ pocket, spaces }: Pick<ResolvedOptions, "pocket" | "spaces">,
+	{
+		pocket,
+		spaces,
+		vault,
+	}: Pick<ResolvedOptions, "pocket" | "spaces" | "vault">,
 	services: PluginContext["services"],
 ): Pick<
 	OwnerAppOptions,
-	"pocket" | "completions" | "spaces" | "scheduleRuns"
+	"pocket" | "completions" | "spaces" | "scheduleRuns" | "vault"
 > => {
 	const runs = spaces && services.find(SCHEDULE_RUNS);
 	return {
-		...(pocket && { pocket }),
+		...(pocket && { pocket, vault: vaultCustody(vault?.keyFile) }),
 		...(spaces && { spaces }),
 		...((pocket || spaces) && { completions: services.get(COMPLETIONS) }),
 		...(runs && { scheduleRuns: runs }),
@@ -64,6 +70,7 @@ export class PocketApi {
 	readonly sync: PocketSync;
 	readonly notebook: Notebook;
 	readonly #beside: Cowriting;
+	readonly #vault: VaultRoutes;
 	constructor(
 		private readonly app: HandoffHost,
 		private readonly ledger: TaskLedger,
@@ -71,6 +78,7 @@ export class PocketApi {
 		sockets: Sockets,
 	) {
 		this.sync = new PocketSync(app.host, sockets);
+		this.#vault = new VaultRoutes(app.host, this.sync);
 		this.#beside = new Cowriting(app, completions, sockets, (scope, ids) =>
 			this.sync.changed(scope, ids),
 		);
@@ -78,7 +86,12 @@ export class PocketApi {
 			app.host.database,
 			this.#beside.reader,
 			this.sync,
+			this.#vault.custody.hasKey,
 		);
+	}
+
+	recover() {
+		return this.#vault.recover();
 	}
 
 	/** What knights work in the notebooks with. */
@@ -167,6 +180,7 @@ export class PocketApi {
 			this.app.host.database,
 			access.scope,
 			access.check,
+			this.#vault.custody.hasKey,
 		);
 		const tasks = new PocketTasks(
 			store,
@@ -186,6 +200,8 @@ export class PocketApi {
 			} satisfies PocketPage);
 		}
 		if (key === "acts") return this.#acts(request, rest, access);
+		if (action === "vault")
+			return this.#vault.handle(request, parts, access, store, tasks);
 		if (!key || (parts.length > 2 && action !== "suggestions")) throw missing();
 		if (method === "POST" && key === "from-task" && !action) {
 			const body = await input(request, "requestId", "taskId");
