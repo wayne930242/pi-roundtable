@@ -1,8 +1,7 @@
 // FIXTURE_GUESTS=1, ?state=101..121 in the order of the approved Vault screens.
 import type { PocketNote, RoomMessage, RoomView } from "../src/api-types.ts";
 import { VAULT_SAMPLE as words } from "../src/i18n/zh-tw-vault.ts";
-import type { VaultView } from "../src/vault/types.ts";
-import type { VaultUse, VaultUseState } from "../web/lib/vault-contract.ts";
+import type { VaultUse, VaultUseState, VaultView } from "../src/vault/types.ts";
 import { pocketServer, uuid } from "../web/pocket-fixture.ts";
 
 export const content = "made-up-example-text-not-a-real-key-0001";
