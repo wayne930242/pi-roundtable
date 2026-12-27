@@ -48,6 +48,19 @@ async function begin(note: string, turn = vaultTurn(app), op: object = {}) {
 describeDb("a vault use", () => {
 	beforeAll(async () => {
 		app = await vaultHost();
+		const directory = app.agents.directory;
+		if (
+			!(
+				"createAgent" in directory &&
+				typeof directory.createAgent === "function"
+			)
+		)
+			throw new Error("expected a database-backed directory");
+		await directory.createAgent({
+			name: "reborn",
+			displayName: "Reader",
+			prompt: "Read.",
+		});
 		local = await vaultService();
 		expect(
 			(await app.request("/uses", "GET", undefined, "owner", principal)).status,
@@ -265,6 +278,53 @@ describeDb("a vault use", () => {
 		await turn.end();
 	});
 
+	test("only the latest service answer decides the sensitive warning, across turns and intervening non-answers", async () => {
+		const note = await create();
+		const first = await begin(note, vaultTurn(app), { path: "/echo" });
+		await press(app, first.card);
+		expect(await first.answer).toContain("withheld");
+		await first.turn.end();
+		for (const state of ["declined", "expired", "dropped", "failed"] as const) {
+			const { turn, card, answer } = await begin(note);
+			try {
+				expect(card).toHaveProperty("previousWithheld", true);
+				if (state === "declined") await press(app, card, "decline");
+				if (state === "expired") {
+					await app.sql`UPDATE web_vault_uses SET expires_at=now()-interval '1 second' WHERE id=${card.id}`;
+					await press(app, card, "once", 409);
+				}
+				if (state === "dropped") await turn.end();
+				if (state === "failed") {
+					local.options.beforeDns = async () => {
+						throw new Error("unreachable");
+					};
+					await press(app, card);
+				}
+				await answer;
+				expect((await one(card.id)).state).toBe(state);
+			} finally {
+				local.options.beforeDns = async () => {};
+				await turn.end();
+			}
+		}
+		const sent = await begin(note);
+		expect(sent.card).toHaveProperty("previousWithheld", true);
+		await press(app, sent.card);
+		expect(await sent.answer).toContain("made-up answer");
+		await sent.turn.end();
+		for (const why of [null, "too-large", "not-text", "login", "changed"]) {
+			if (why)
+				await app.sql`UPDATE web_vault_uses SET state='withheld',why=${why} WHERE id=${sent.card.id}`;
+			const next = await begin(note);
+			try {
+				expect(next.card).not.toHaveProperty("previousWithheld");
+			} finally {
+				await next.turn.end();
+				await next.answer;
+			}
+		}
+	});
+
 	for (const why of [
 		"ended",
 		"stopped",
@@ -303,7 +363,7 @@ describeDb("a vault use", () => {
 					await app.sql`UPDATE web_vault_uses SET expires_at=now()-interval '1 second' WHERE id=${card.id}`;
 					break;
 				case "reassigned":
-					await app.book.change(work.task, { kind: "assign", agent: "guide" });
+					await app.book.change(work.task, { kind: "assign", agent: "reborn" });
 					break;
 				case "login": {
 					const dns = barrier();
@@ -361,7 +421,7 @@ describeDb("a vault use", () => {
 		try {
 			const decision = press(app, second.card);
 			await reply.reached;
-			await app.book.change(task.task, { kind: "assign", agent: "guide" });
+			await app.book.change(task.task, { kind: "assign", agent: "reborn" });
 			reply.release();
 			await decision;
 			expect(await second.answer).not.toContain("made-up answer");
@@ -453,8 +513,13 @@ describeDb("the real notebook tool", () => {
 				yolo: true,
 			});
 			const next = barrier();
+			const reading = barrier();
 			const turn = host.play([
-				() => calling("use", { id, path: "/echo", purpose: "read orders" }),
+				() => calling("use", { id, path: "/ok", purpose: "check account" }),
+				async () => {
+					await reading.wait();
+					return calling("use", { id, path: "/echo", purpose: "read orders" });
+				},
 				async () => {
 					await next.wait();
 					return calling("use", { id, path: "/ok", purpose: "confirm orders" });
@@ -474,19 +539,41 @@ describeDb("the real notebook tool", () => {
 				decision: "work",
 				digest: first.ask.digest,
 			});
+			await reading.reached;
+			try {
+				expect(
+					((await request("pocket/uses")) as Uses).uses[0]?.consent?.requests,
+				).toHaveLength(1);
+				host.say(ADA, "Check another account.");
+				await until(
+					async () =>
+						((await request("pocket/uses")) as Uses).uses.length === 0 ||
+						undefined,
+				);
+			} finally {
+				reading.release();
+			}
+			const fresh = await card();
+			expect(local.requests).toHaveLength(before + 1);
+			await request(`pocket/uses/${fresh.id}`, "POST", {
+				decision: "work",
+				digest: fresh.ask.digest,
+			});
 			await next.reached;
 			next.release();
 			const second = await card();
 			expect(second).toHaveProperty("previousWithheld", true);
 			host.say(ADA, "OK");
 			expect((await card()).id).toBe(second.id);
-			expect(local.requests).toHaveLength(before + 1);
+			expect(local.requests).toHaveLength(before + 2);
 			await request(`pocket/uses/${second.id}`, "POST", {
 				decision: "once",
 				digest: second.ask.digest,
 			});
 			await run;
-			expect(turn.answers[1]).toContain("made-up answer");
+			expect(turn.answers[0]).toContain("made-up answer");
+			expect(turn.answers[1]).toContain("withheld");
+			expect(turn.answers[2]).toContain("made-up answer");
 			await page.take((f) => f.type === "pocket" && "uses" in f);
 			const dir = dirname(host.socketPath);
 			const files = readdirSync(dir, { recursive: true, encoding: "utf8" })
