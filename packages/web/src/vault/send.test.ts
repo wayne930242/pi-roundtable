@@ -221,6 +221,11 @@ test("every resolved address must be public and of the right family; lookup has 
 			).rejects.toThrow();
 	}
 	await expect(
+		resolveVault(destination.host, consoleHost, async () => [
+			{ address: "[2606:4700:4700::1111]", family: 0 },
+		]),
+	).rejects.toThrow();
+	await expect(
 		resolveVault(destination.host, consoleHost, async () => []),
 	).rejects.toThrow();
 	await expect(
@@ -236,6 +241,35 @@ test("every resolved address must be public and of the right family; lookup has 
 			10,
 		),
 	).rejects.toThrow();
+});
+
+test("raw resolution and transport errors never escape with the value", async () => {
+	const fail = (): never => {
+		throw new Error(fakeValue.toString());
+	};
+	await expect(
+		resolveVault(destination.host, consoleHost, fail),
+	).rejects.toThrow(/^unreachable$/);
+	expect(
+		await sendVault(await resolve(), destination, read, fakeValue, {
+			transport: fail,
+		}),
+	).toEqual({ state: "failed" });
+});
+
+test("the service cannot hide a value in a duplicate, undisclosed header", async () => {
+	const local = await service((socket) =>
+		socket.end(
+			`HTTP/1.1 200 OK\r\nX-Private: undelivered\r\nX-Private: ${fakeValue}\r\nLocation: /never\r\nContent-Length: 2\r\n\r\nok`,
+		),
+	);
+	try {
+		expect(
+			await sendVault(await resolve(), destination, read, fakeValue, local),
+		).toEqual({ state: "withheld", status: 200, why: "sensitive" });
+	} finally {
+		local.close();
+	}
 });
 
 test("recheck before connecting, pin the original answer and enter transport synchronously", async () => {

@@ -583,6 +583,7 @@
 			"headline",
 			"hidesPrivateExchange",
 			"holdChain",
+			"isPublicAddress",
 			"isRuleLoad",
 			"isScheduleTool",
 			"jevCompact",

@@ -45,7 +45,7 @@ test.each([
 	],
 	["https-url", "https://example.test:443/a?q=1", "http://example.test"],
 	["email", "a+b@example.test", "a@@b.test"],
-])("%s", (check, yes, no) => {
+] as const)("%s", (check, yes, no) => {
 	expect(vaultChecks(yes).checks).toContain(check);
 	expect(vaultChecks(no).checks).not.toContain(check);
 });

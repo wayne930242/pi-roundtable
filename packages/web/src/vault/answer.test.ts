@@ -3,7 +3,7 @@ import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 import { vaultAnswer } from "./answer.ts";
 
 const value = 't~>/"\\_+?!eXYs9876543210';
-const hidden = { state: "withheld", status: 200, why: "sensitive" };
+const hidden = { state: "withheld", status: 200, why: "sensitive" } as const;
 function answer(body: string | Buffer, headers: string[] = [], secret = value) {
 	return vaultAnswer(
 		{ status: 200, headers, body: Buffer.from(body) },
@@ -88,6 +88,10 @@ test("base64 and base64url in every byte alignment, including short values and a
 						encoding,
 					);
 					expect(answer(`data=${encoded}`, [], secret)).toEqual(hidden);
+					const bare = Buffer.from(`${prefix}${part}`).toString(encoding);
+					for (const adjacent of ["", "x", "yy", "zzz"]) {
+						expect(answer(`${adjacent}${bare}`, [], secret)).toEqual(hidden);
+					}
 				}
 			}
 		}
