@@ -10,6 +10,7 @@ import {
 import { discordKey } from "../contract/discord-key.ts";
 import { AgentError } from "../domain/errors.ts";
 import { describeDb } from "../testing/database.ts";
+import { until } from "../testing/surface-contract-support.ts";
 import { characterOf } from "./agent-rules.ts";
 import {
 	duringTurn,
@@ -156,6 +157,12 @@ describeDb("agent characters", () => {
 		});
 		expect(fx.store.agent("old")?.character).toBeUndefined();
 		await fx.team.start();
+		// `settle` waits only for a picture, and this row already names one.
+		await until(
+			() => fx.store.agent("old")?.avatarHash !== drawn,
+			"the old row is dressed",
+			10_000,
+		);
 		await settle();
 		const old = fx.store.agent("old");
 		expect(old?.character?.class).toBe("knight");
