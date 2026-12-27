@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { taskChannel } from "../../domain/task-channel.ts";
 import { SYSTEM_PRINCIPAL } from "../../identity/principal-store.ts";
+import { ownQuestion } from "../../routing/question-origin.ts";
 import { PERSONAL_TARGET } from "../../shared/personal-target.ts";
 import { describeDb } from "../../testing/database.ts";
 import {
@@ -101,12 +102,18 @@ describeDb("the owner's present assignment", () => {
 			kind: "assign",
 			agent: "scout",
 		});
+		const origins: boolean[] = [];
+		h.runtime.during = async (request) => {
+			h.runtime.during = undefined;
+			origins.push(await ownQuestion(request.channel, h.ledger));
+		};
 		const { session } = await h.book.startDraft(assigned, {
 			requestId: crypto.randomUUID(),
 			recheck: async () => {},
 			veto: () => false,
 		});
 		expect(must(h.runtime.turns.at(-1)).handle?.cause).toBeUndefined();
+		expect(origins).toEqual([true]);
 		const input = turn(session);
 		const work = must(await h.ledger.ownWork?.(input));
 		expect(await h.sql.begin(work.lock)).toBe(true);
@@ -202,6 +209,10 @@ describeDb("the owner's present assignment", () => {
 			text: "Report",
 			report: true,
 		};
+		const origins: boolean[] = [];
+		h.runtime.during = async (request) => {
+			origins.push(await ownQuestion(request.channel, h.ledger));
+		};
 		const pending = await h.host.conversations.background(report);
 		expect(pending.status).toBe("ran");
 		expect(must(h.runtime.turns.at(-1)).handle?.cause).toEqual({
@@ -216,6 +227,8 @@ describeDb("the owner's present assignment", () => {
 		});
 		expect(must(h.runtime.turns.at(-1)).handle?.cause).toEqual(cause);
 		await (await h.open(id)).run("Again");
+		h.runtime.during = undefined;
+		expect(origins).toEqual([false, false, true]);
 		expect(must(h.runtime.turns.at(-1)).handle?.cause).toBeUndefined();
 	});
 });

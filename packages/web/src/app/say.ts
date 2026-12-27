@@ -58,10 +58,17 @@ export async function say(
 	who: Answerer,
 	text: string,
 	files: readonly RoomFile[],
-	except?: AppSocket,
-	stored?: (message: RoomMessage) => void | Promise<void>,
-	check?: () => Promise<void>,
-	generated?: true,
+	{
+		except,
+		stored,
+		check,
+		generated,
+	}: {
+		except?: AppSocket;
+		stored?: (message: RoomMessage) => void | Promise<void>;
+		check?: () => Promise<void>;
+		generated?: boolean;
+	},
 ): Promise<void> {
 	const { surface, uploads } = deps;
 	if (!who.actor)
@@ -89,7 +96,7 @@ export async function say(
 		if (except?.relinked) return;
 		const inbound: InboundMessage = {
 			channel: room,
-			...(generated && { generated }),
+			...(generated && { generated: true as const }),
 			messageId: coreMessageId(message.id),
 			actor,
 			authorId: who.principalId,

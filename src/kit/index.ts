@@ -19,6 +19,7 @@ export {
 	ImagePreparationError,
 	outcome,
 	ownerAttachmentDir,
+	ownQuestion,
 	prepareImageBytes,
 	SQUARE_PNG_MAX_SIDE,
 	type SquarePngOptions,

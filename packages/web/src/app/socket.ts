@@ -6,8 +6,6 @@ import {
 	type GateStepView,
 	MAX_MESSAGE_FILES,
 	type RefusalCode,
-	type RoomFile,
-	type RoomMessage,
 } from "../api-types.ts";
 import type { PluggedFrames } from "../web-app.ts";
 import { ApprovalStream } from "./approval-stream.ts";
@@ -431,8 +429,13 @@ export class SocketRoute {
 		const outcome = await this.#options.blockAnswers.answer(
 			frame,
 			who,
-			(key, text, stored, check) =>
-				say(this.#options, key, who, text, [], connection, stored, check, true),
+			(key, text, stored, check, own) =>
+				say(this.#options, key, who, text, [], {
+					except: connection,
+					stored,
+					check,
+					generated: !own,
+				}),
 			connection,
 		);
 		this.#options.sockets.deliver(
@@ -453,24 +456,12 @@ export class SocketRoute {
 	}
 
 	/** Resumes a late card with the text the host composed from its answer. */
-	say(
+	resume(
 		room: ChannelKey,
 		who: Answerer,
 		text: string,
-		files: readonly RoomFile[],
-		except?: AppSocket,
-		stored?: (message: RoomMessage) => void | Promise<void>,
+		own: boolean,
 	): Promise<void> {
-		return say(
-			this.#options,
-			room,
-			who,
-			text,
-			files,
-			except,
-			stored,
-			undefined,
-			true,
-		);
+		return say(this.#options, room, who, text, [], { generated: !own });
 	}
 }

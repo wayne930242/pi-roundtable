@@ -95,6 +95,7 @@ describeDb("the owner's answer to an interactive block", () => {
 			RoomLog.intercomMigration,
 			RoomLog.startOverMigration,
 			RoomLog.deliveryMigration,
+			RoomLog.questionOriginMigration,
 			roomResetsMigration,
 			RoomLog.blockAnswersMigration,
 			RoomLog.blockAnswersMessageIndexMigration,

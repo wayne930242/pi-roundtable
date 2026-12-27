@@ -184,6 +184,7 @@ export function lateAnswerMessage(turn: LateTurn): InboundMessage {
 	return {
 		channel: channelKey("discord", turn.channelId),
 		messageId: turn.messageId,
+		...(!turn.ownQuestion && { generated: true as const }),
 		actor: {
 			provider: "discord",
 			subject: user.id,

@@ -2,6 +2,7 @@ import type { OutboundReply, TurnResult } from "../domain/conversation.ts";
 import type { TurnCause, TurnEnding, TurnHandle } from "../domain/turn.ts";
 import type { Logger } from "../kernel/log.ts";
 import { isQuiet } from "../presentation/reply-body.ts";
+import { withQuestionSource } from "./question-origin.ts";
 import { currentRecord } from "./turn-records.ts";
 
 type Listener = Parameters<TurnHandle["onEnd"]>[0];
@@ -44,6 +45,13 @@ export class OwnTurn {
 				else this.#listeners.push(listener);
 			},
 		};
+	}
+
+	run<T>(
+		source: Parameters<typeof withQuestionSource>[0],
+		run: () => Promise<T>,
+	) {
+		return withQuestionSource(source, this.handle, run);
 	}
 
 	/**

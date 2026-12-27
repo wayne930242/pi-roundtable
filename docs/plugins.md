@@ -941,7 +941,10 @@ If your plugin shows progress or transcripts to other people, leave out the call
 
 `ToolTurn.byMessage` is true only for a message the owner wrote directly to this session.
 A relay, a handoff, an agent's message, a worker, or a background turn does not count.
-A surface sets `InboundMessage.generated` to `true` for text it supplies on the owner's behalf, such as a Space button's question or a reply composed from a late card answer.
+A surface sets `InboundMessage.generated` to `true` for text it supplies on the owner's behalf, such as a Space button's question.
+When posting a question, the surface records `await ownQuestion(channel, ledger)` from `pi-roundtable/kit` on the server.
+It sets `generated` on the answer unless that record says the question came from the owner's own message or current assignment.
+An answer to an older question with no record does not count as the owner's own message.
 The host marks `TurnHandle.generated` even when that text joins a running turn, so subsequent calls do not count it as the owner's words.
 This does not change which messages can release a late approval.
 
@@ -6255,6 +6258,7 @@ Import from the entries listed below; source area files are internal.
 | `oidcIdentity` | `pi-roundtable/kit` | value |
 | `oidcProvider` | `pi-roundtable/kit` | value |
 | `outcome` | `pi-roundtable/kit` | value |
+| `ownQuestion` | `pi-roundtable/kit` | value |
 | `ownerAttachmentDir` | `pi-roundtable/kit` | value |
 | `parseModelRef` | `pi-roundtable/kit` | value |
 | `pollResultTurns` | `pi-roundtable/kit` | value |

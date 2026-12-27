@@ -16,6 +16,7 @@ import type {
 	Prompts,
 } from "../interactions/prompts.ts";
 import type { Logger } from "../kernel/log.ts";
+import { ownQuestion } from "../routing/question-origin.ts";
 import { type CardAudienceOptions, CardAudiences } from "./card-audience.ts";
 import { CardCopies, copyReply, offeredCopy } from "./card-copies.ts";
 import { DiscordOwners, discordUser } from "./discord-owners.ts";
@@ -214,6 +215,7 @@ export class OwnerCards implements InteractionModule {
 		card: CardSpec<T>,
 	): Promise<T> {
 		const { logger, resume } = this.#options;
+		const own = ownQuestion(`discord:${channelId}`);
 		if (signal?.aborted || card.supersede?.aborted)
 			return Promise.resolve(cancelled);
 		const wait = resume ? card.wait : undefined;
@@ -308,6 +310,7 @@ export class OwnerCards implements InteractionModule {
 						const text = checkedText ?? wait.late(value, by, id);
 						if (text === undefined) return true;
 						resume({
+							...(own && { ownQuestion: true as const }),
 							channelId,
 							messageId: by.messageId ?? `card-${id}`,
 							user: by.user,

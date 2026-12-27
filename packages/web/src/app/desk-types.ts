@@ -34,6 +34,7 @@ export interface Answerer {
 }
 
 export interface OwnerDeskOptions {
+	taskLedger?: import("pi-roundtable").TaskLedger;
 	managed?: import("./managed-source.ts").WebApprovals | undefined;
 	/** Internal opt-in: only confirmations with an explicit source binding participate. */
 	liveApprovals?: LiveApprovalHost;
@@ -47,7 +48,12 @@ export interface OwnerDeskOptions {
 	 * Starts a turn in a room with a late answer's text, as a message from whoever answered. A
 	 * rejection is logged.
 	 */
-	resume(room: ChannelKey, by: Answerer, text: string): void | Promise<void>;
+	resume(
+		room: ChannelKey,
+		by: Answerer,
+		text: string,
+		own: boolean,
+	): void | Promise<void>;
 	/**
 	 * Keeps a card that ended, for the room's history; called once per card, as it closes. A throw
 	 * or a rejection is logged and never reaches the turn.

@@ -59,13 +59,17 @@ export class BlockAnswers {
 		block: number,
 		fields: BlockFields,
 		by: string,
-	): Promise<{ created: true } | { created: false; fields: BlockFields }> {
-		const rows: unknown[] = await this.#sql`
+	): Promise<
+		| { created: true; ownQuestion?: true }
+		| { created: false; fields: BlockFields }
+	> {
+		const [taken]: { own: boolean }[] = await this.#sql`
 			INSERT INTO web_room_block_answers (room, message_id, block, fields, answered_by)
 			VALUES (${room}, ${message}, ${block}, ${JSON.stringify(fields)}::text::jsonb, ${by})
 			ON CONFLICT (room, message_id, block) DO NOTHING
-			RETURNING 1`;
-		if (rows.length > 0) return { created: true };
+			RETURNING (SELECT own_question FROM web_room_messages WHERE id=${message} AND room=${room}) AS own`;
+		if (taken)
+			return { created: true, ...(taken.own && { ownQuestion: true }) };
 		const [row]: { fields: BlockFields | string }[] = await this.#sql`
 			SELECT fields FROM web_room_block_answers
 			WHERE room = ${room} AND message_id = ${message} AND block = ${block}`;

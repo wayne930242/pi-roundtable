@@ -598,6 +598,7 @@
 			"oidcIdentity",
 			"oidcProvider",
 			"outcome",
+			"ownQuestion",
 			"ownerAttachmentDir",
 			"packageDir",
 			"parseModelRef",

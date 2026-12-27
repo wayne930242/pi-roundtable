@@ -18,6 +18,7 @@ export type { ChannelQueue } from "../core/routing/channel-queue.ts";
 export { channelQueue } from "../core/routing/channel-queue.ts";
 export { withReference } from "../core/routing/message-text.ts";
 export { answersAuthor } from "../core/routing/peer-bots.ts";
+export { ownQuestion } from "../core/routing/question-origin.ts";
 export { outcome, settleTurn } from "../core/routing/settle-turn.ts";
 export type {
 	AssembledTurn,

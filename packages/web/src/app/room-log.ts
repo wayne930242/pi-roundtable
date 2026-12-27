@@ -31,6 +31,8 @@ export interface NewRoomMessage {
 	at?: Date;
 	/** An internal note: shown to the room's readers, never handed to the agent. */
 	note?: true;
+	/** Only the host knows whether this reply answers the owner's own message. Never sent to the page. */
+	ownQuestion?: boolean;
 	/** A message between agents, drawn as a small card. */
 	intercom?: RoomIntercom;
 }
@@ -102,6 +104,13 @@ export class RoomLog {
 		this.#sql = sql;
 		this.answers = new BlockAnswers(sql);
 	}
+
+	static readonly questionOriginMigration: Migration = {
+		name: "web-room-question-origin",
+		up: async (sql) => {
+			await sql`ALTER TABLE web_room_messages ADD COLUMN IF NOT EXISTS own_question boolean NOT NULL DEFAULT false`;
+		},
+	};
 
 	/** The table of the blocks the owner answered. */
 	static readonly blockAnswersMigration: Migration = BlockAnswers.migration;
@@ -240,11 +249,11 @@ export class RoomLog {
 				RETURNING *`
 			: await this.#sql`
 				INSERT INTO web_room_messages (room, kind, principal_id, agent, author_name, text, files,
-					author_kind, author_label, picture, reference, created_at, note, intercom)
+					author_kind, author_label, picture, reference, created_at, note, intercom, own_question)
 				VALUES (${message.room}, ${message.kind}, ${message.principalId ?? null},
 					${message.agent ?? null}, ${message.author}, ${message.text}, ${files}::text::jsonb,
 					${message.authorKind ?? null}, ${message.authorLabel ?? null}, ${picture}::text::jsonb,
-					${message.reference ?? null}, ${at}, ${message.note === true}, ${intercom}::text::jsonb)
+					${message.reference ?? null}, ${at}, ${message.note === true}, ${intercom}::text::jsonb, ${message.ownQuestion === true})
 				RETURNING *`;
 	}
 

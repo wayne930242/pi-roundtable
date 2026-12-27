@@ -44,6 +44,8 @@ export interface CardChannel {
 
 /** A turn a card answered after its turn stopped waiting starts, as a message in its channel. */
 export interface LateTurn {
+	/** The host recorded the question during the owner's own turn. */
+	ownQuestion?: true;
 	channelId: string;
 	/** The card's message, which the turn's message stands for. */
 	messageId: string;
