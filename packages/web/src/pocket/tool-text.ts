@@ -22,14 +22,24 @@ const part = (text: string, from: number, to: number) =>
 /** Some words of a note on one line, so that none of them begins a line of the answer. */
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
-function stateOf({ id, version, pinned, archivedAt, updatedAt, body }: Paper) {
+function shape({ vault }: Paper) {
+	if (!vault) return "vault";
+	const { length, lines, host, place, header, write, checks } = vault;
+	const destination = host
+		? `for ${host} (${place === "bearer" ? place : `header ${header}`}, ${write ? "reading and writing" : "reading only"})`
+		: "storage only";
+	return `vault, ${length} characters, ${lines} line${lines === 1 ? "" : "s"}, ${destination}, checks: ${checks.join(", ") || "none"}`;
+}
+
+function stateOf(note: Paper) {
+	const { id, version, pinned, archivedAt, updatedAt, body } = note;
 	return [
 		id,
 		`version ${version}`,
 		...(pinned ? ["pinned"] : []),
 		...(archivedAt === null ? [] : ["archived"]),
 		`edited ${updatedAt.slice(0, 16).replace("T", " ")} UTC`,
-		`${body.length} characters`,
+		note.kind === "vault" ? shape(note) : `${body.length} characters`,
 	].join(", ");
 }
 
@@ -61,6 +71,8 @@ export function foundText(
 ) {
 	if (!rows.length) return nothing(query);
 	const lines = rows.flatMap((note) => {
+		if (note.kind === "vault")
+			return [stateOf(note), `  ${oneLine(note.title)}`];
 		// The first words may stand after many empty lines.
 		const words = oneLine(note.title) || oneLine(note.body);
 		const first = part(words, 0, AROUND);
@@ -76,6 +88,8 @@ export function foundText(
 
 /** A note from a paragraph on, or from a character of it, as far as one answer goes. */
 export function readText(note: Paper, from = 1, offset = 0) {
+	if (note.kind === "vault")
+		return [stateOf(note), DATA, `Title: ${oneLine(note.title)}`].join("\n");
 	const paragraphs = note.body.split("\n");
 	const first = paragraphs[from - 1];
 	if (first === undefined)

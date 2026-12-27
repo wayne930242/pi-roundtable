@@ -71,13 +71,14 @@ export class Cowriting {
 		);
 		return ({
 			id,
+			kind,
 			guest,
 			suggestions,
 		}: Paper): Pick<
 			PocketNote,
 			"knight" | "looking" | "unable" | "suggestions"
 		> =>
-			guest && births.get(guest.agent) === guest.born
+			kind === "text" && guest && births.get(guest.agent) === guest.born
 				? {
 						knight: guest.agent,
 						looking: this.reader.looking(access.scope, id),
@@ -101,13 +102,16 @@ export class Cowriting {
 			scope,
 			access.check,
 		);
+		const note = await store.get(id);
+		if (note.kind === "vault")
+			throw bad("A knight cannot read along with a vault note.");
 		let changed = false;
 		let stale = false;
 		switch (action) {
 			case "look": {
 				const { open, page } = await lookInput(request);
 				await access.recheck();
-				const { archivedAt } = await store.get(id);
+				const { archivedAt } = note;
 				if (!open) this.reader.close(access, id, page);
 				else if (!archivedAt) this.reader.open(access, id, login, page);
 				break;
@@ -128,7 +132,7 @@ export class Cowriting {
 				const { agent } = await input(request, "agent");
 				if (typeof agent !== "string") throw notInvited();
 				await access.recheck();
-				const { guest: seen } = await store.get(id);
+				const { guest: seen } = note;
 				const births = await this.#guests.births(
 					access,
 					seen ? [agent, seen.agent] : [agent],

@@ -1,4 +1,5 @@
 import type { SQL, TransactionSQL } from "bun";
+import { bad } from "../app/api-http.ts";
 import { missing } from "../app/task-http.ts";
 import { type Act, changeOf, isMade, recordAct } from "./acts.ts";
 import {
@@ -116,7 +117,7 @@ export class PocketStore {
 				AND l.note_id=n.id AND l.task_id=${task})`
 					: sql``
 			}
-			${q ? sql`AND (strpos(lower(title), lower(${q}))>0 OR strpos(lower(body), lower(${q}))>0)` : sql``}
+			${q ? sql`AND (strpos(lower(title), lower(${q}))>0 OR (kind='text' AND strpos(lower(body), lower(${q}))>0))` : sql``}
 			${
 				!after
 					? sql``
@@ -161,6 +162,8 @@ export class PocketStore {
 					? await this.#create(tx, id, command.fields, act)
 					: await this.#change(tx, id, command, act);
 			const row = await this.get(id, tx);
+			if (row.kind === "vault" && command.kind === "create")
+				throw bad("Use the vault route for this note.");
 			await this.check(tx);
 			return { row, ...outcome };
 		});
@@ -191,6 +194,15 @@ export class PocketStore {
 	) {
 		const { team, owner } = this.scope;
 		const old = await lockNote(tx, this.scope, id);
+		if (old.kind === "vault") {
+			if (act || command.kind === "revise")
+				throw bad("Only its owner changes a vault note.");
+			if (
+				command.kind === "take" ||
+				(command.kind === "edit" && command.fields.body !== undefined)
+			)
+				throw bad("Vault notes have no editable body.");
+		}
 		if (act && (await isMade(tx, this.scope, act, id))) return UNCHANGED;
 		let fields: Fields | undefined = {};
 		let { archived } = old;
