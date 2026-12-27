@@ -163,7 +163,7 @@ export {
 	thinkingLine,
 	zonedStamp,
 } from "./presentation.ts";
-export { packageDir, serveUnix } from "./process.ts";
+export { isPublicAddress, packageDir, serveUnix } from "./process.ts";
 export {
 	childEnv,
 	DEFAULT_SECRET_PATHS,
