@@ -6,14 +6,15 @@ import { ORIGIN, ofType } from "../testing/e-host.ts";
 import { pocketHost } from "../testing/pocket-host.ts";
 import {
 	entry,
-	keyFile,
 	principal,
+	testKey,
 	type VaultHost,
 	vaultHost,
 } from "../testing/vault-host.ts";
 import { vaultCustody } from "./custody.ts";
 
 test("group or other write access also disqualifies the key file", () => {
+	const keyFile = testKey();
 	try {
 		for (const mode of [0o620, 0o602]) {
 			chmodSync(keyFile, mode);

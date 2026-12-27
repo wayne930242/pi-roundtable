@@ -78,10 +78,12 @@ export async function notebookHost(
 	alone: boolean,
 	pocket = true,
 	provider = "faux",
+	vault?: { keyFile: string; logger: import("pi-roundtable").Logger },
 ) {
 	const app = await managedWeb(false, {
 		pocket,
 		provider,
+		...(vault && { vault }),
 		plugins: [
 			taskLedger(),
 			{

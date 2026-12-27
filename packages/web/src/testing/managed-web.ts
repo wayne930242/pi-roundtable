@@ -60,6 +60,7 @@ export function barrier() {
 
 interface Extras {
 	pocket?: boolean;
+	vault?: { keyFile: string; logger: import("pi-roundtable").Logger };
 	push?: typeof fetch;
 	plugins?: RoundtablePlugin[];
 	discord?: (plugin: RoundtablePlugin) => RoundtablePlugin;
@@ -200,6 +201,7 @@ async function boot(
 		...(extras.pocket && {
 			appearance: { openCoordinator: true, pocket: true },
 		}),
+		...(extras.vault && { vault: { keyFile: extras.vault.keyFile } }),
 		cardGraceSeconds: 0.02,
 		...(enabled ? { managedApprovals: { tools: [toolName] } } : {}),
 	};
@@ -235,6 +237,7 @@ async function boot(
 					},
 				],
 			},
+			...(extras.vault && { coordinator: "finch" }),
 			agents: ["finch", "robin"].map((name) => ({
 				name,
 				...(name === fixedEntry && { fixedEntry: true }),
@@ -298,7 +301,7 @@ async function boot(
 		},
 		{
 			modelRuntime,
-			logger: silentLogger(),
+			logger: extras.vault?.logger ?? silentLogger(),
 			scheduleApprovals: { firings: true },
 		},
 	);

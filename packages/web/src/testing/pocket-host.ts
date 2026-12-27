@@ -8,6 +8,7 @@ import {
 	type Logger,
 	type RoundtablePlugin,
 	TASK_LEDGER,
+	type ToolContribution,
 	taskLedger,
 } from "pi-roundtable";
 import { testHost } from "pi-roundtable/testing";
@@ -75,6 +76,7 @@ export async function pocketHost(
 	});
 	/** The web plugin's own logger: the host gives each plugin one. */
 	let logger: Logger | undefined;
+	let tools: readonly ToolContribution[] = [];
 	const host = await testHost({
 		discord: false,
 		config: {
@@ -103,9 +105,11 @@ export async function pocketHost(
 			taskLedger(),
 			{
 				...web,
-				setup(context) {
+				async setup(context) {
 					logger = context.logger;
-					return web.setup(context);
+					const contribution = await web.setup(context);
+					tools = contribution.tools ?? [];
+					return contribution;
 				},
 			},
 			{
@@ -174,6 +178,7 @@ export async function pocketHost(
 		agents: services.get(AGENTS),
 		sql,
 		logger,
+		tools,
 		request,
 		config: async (who = "owner") =>
 			(await read<ConfigView>(rest({ socket }, "config", { who }))).app,
