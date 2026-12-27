@@ -607,10 +607,12 @@ describeDb("the real notebook tool", () => {
 					((await request("pocket/uses")) as Uses).uses[0]?.consent?.requests,
 				).toHaveLength(1);
 				host.say(ADA, "Check another account.");
+				// The consent is over at once; the request already sent stays listed until it ends.
 				await until(
 					async () =>
-						((await request("pocket/uses")) as Uses).uses.length === 0 ||
-						undefined,
+						((await request("pocket/uses")) as Uses).uses.every(
+							(u) => !u.consent,
+						) || undefined,
 				);
 			} finally {
 				reply.release();
