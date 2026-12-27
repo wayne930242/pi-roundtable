@@ -55,6 +55,16 @@ const STATES: Record<TaskStatusCard["status"], SpaceRun["state"]> = {
 	archived: "done",
 };
 
+/** Includes old presses and retries: the receipt was written in the transaction that created the task. */
+export async function buttonTask(
+	tx: TransactionSQL,
+	{ team, owner, taskId }: Scope & { taskId: string },
+) {
+	const [press] =
+		await tx`SELECT 1 FROM web_space_runs WHERE team_id=${team} AND owner_id=${owner} AND task_id=${taskId} LIMIT 1`;
+	return !!press;
+}
+
 /** The tasks that buttons started, and how each goes. */
 export class SpaceRuns {
 	/** Tasks whose knight is being called by this process. */

@@ -24,6 +24,7 @@ export const DEFAULT_SECRET_PATHS: readonly string[] = Object.freeze([
 	"/proc/*/environ",
 	"/proc/self/environ",
 	"*.env",
+	"*.vault-key",
 	".env*",
 	"!.env.example",
 	"!.env.sample",

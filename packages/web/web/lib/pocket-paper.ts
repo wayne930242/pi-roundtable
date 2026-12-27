@@ -11,6 +11,7 @@ import { linesAfter, type Words } from "./pocket-merge.ts";
 
 export interface Paper extends Words {
 	id: string;
+	vault?: NonNullable<PocketNote["vault"]>;
 	/** The server's, 0 until it has the note. */
 	version: number;
 	archived: boolean;
@@ -106,6 +107,7 @@ export function paperOf(one: Entry): Paper {
 		id: held.id,
 		version: note?.version ?? 0,
 		...held.words,
+		...(note?.vault && { vault: note.vault }),
 		archived: held.archived,
 		state: other
 			? "clash"

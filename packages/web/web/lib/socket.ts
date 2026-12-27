@@ -109,9 +109,10 @@ export class AppConnection {
 		text: string,
 		files: PendingSend["files"] = [],
 		mode?: "note" | "turn",
+		generated?: true,
 	): void {
 		const id = crypto.randomUUID();
-		store.dispatch({ type: "queued", id, room, text, files, mode });
+		store.dispatch({ type: "queued", id, room, text, files, mode, generated });
 		const sent = this.send({
 			type: "send",
 			id,
@@ -119,6 +120,7 @@ export class AppConnection {
 			text,
 			...(files.length ? { uploads: files.map((file) => file.id) } : {}),
 			...(mode ? { mode } : {}),
+			...(generated && { generated }),
 		});
 		if (!sent) store.dispatch({ type: "refused", id, code: "not_accepted" });
 	}
@@ -126,7 +128,13 @@ export class AppConnection {
 	/** Sends a message again that failed, as a new one. */
 	retry(pending: PendingSend): void {
 		store.dispatch({ type: "pending_dropped", id: pending.id });
-		this.say(pending.room, pending.text, pending.files, pending.mode);
+		this.say(
+			pending.room,
+			pending.text,
+			pending.files,
+			pending.mode,
+			pending.generated,
+		);
 	}
 
 	readonly #refresh = () => store.approvals.refresh();

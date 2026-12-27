@@ -182,6 +182,32 @@ test("jobs pair by handle in the room, not by kind or proximity, without ever dr
 	expect(page.container.textContent).not.toContain("hidden");
 });
 
+test("the job's ending can be quiet without ever showing its report", async () => {
+	await loadBuiltInMessages("zh-TW");
+	setPresentation({ ...base, locale: "zh-TW" });
+	for (const [outcome, label] of [
+		["stopped", "\u505c\u4e0b\u4f86\u4e86"],
+		["waiting", "\u7b49\u4f60\u770b"],
+		["question", "\u6709\u554f\u984c\u8981\u554f\u4f60"],
+	] as const) {
+		const row = await draw(
+			card(
+				201,
+				{
+					kind: outcome === "stopped" ? "failed" : "answered",
+					peer: { name: "desk#42", displayName: "Desk" },
+					...{ outcome },
+				},
+				"hidden report",
+			),
+		);
+		expect(row?.querySelector(".job-state")?.textContent).toBe(label);
+		expect(row?.getAttribute("data-intercom")).not.toBe("failed");
+		expect(row?.querySelector(".job-state svg, .job-state i")).toBeNull();
+		expect(row?.textContent).not.toContain("hidden");
+	}
+});
+
 test("a card's summary is the first line with words, cut with an ellipsis", () => {
 	expect(intercomSummary("\n# Title\nbody")).toBe("Title");
 	expect(intercomSummary("abcdefghij", 5)).toBe("abcd…");

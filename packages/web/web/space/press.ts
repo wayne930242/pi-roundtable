@@ -150,6 +150,6 @@ export function ask(text: string): void {
 	const connection = openedConnection();
 	if (!room || !connection || Date.now() - asked < TAP_MS) return;
 	asked = Date.now();
-	connection.say(room, text);
+	connection.say(room, text, [], undefined, true);
 	navigate("room", room);
 }

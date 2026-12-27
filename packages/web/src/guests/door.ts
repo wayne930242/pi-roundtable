@@ -197,6 +197,13 @@ export function guestListener({
 		const path = url.pathname;
 		const route = allowed(method, path);
 		if (!route) return missing();
+		if (headers.get("x-forwarded-proto") === "http") {
+			if (method !== "GET") return missing();
+			return new Response(null, {
+				status: 308,
+				headers: { location: `https://${hostname}${path}${url.search}` },
+			});
+		}
 		if (route.kind === "arrived") {
 			desk.arrived(route.frame);
 			return missing();

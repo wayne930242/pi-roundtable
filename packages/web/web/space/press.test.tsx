@@ -410,7 +410,7 @@ test("a person it is shared with sees none of it to press, and an archived Space
 	expect(server.writes()).toEqual([]);
 });
 
-test("a question goes to the coordinator's room as his own message, once", async () => {
+test("a question goes to the coordinator once, marked as button text even on retry", async () => {
 	const { store } = await import("../lib/app-store.ts");
 	const { AppConnection, setConnection } = await import("../lib/socket.ts");
 	const { SpaceView } = await import("../pages/space.tsx");
@@ -434,8 +434,11 @@ test("a question goes to the coordinator's room as his own message, once", async
 		);
 	await start();
 	const connection = new AppConnection("test");
-	const said: unknown[][] = [];
-	connection.say = (...args) => void said.push(args);
+	const said: unknown[] = [];
+	connection.send = (frame) => {
+		if (frame.type === "send") said.push(frame);
+		return false;
+	};
 	setConnection(connection);
 	try {
 		await show();
@@ -464,7 +467,16 @@ test("a question goes to the coordinator's room as his own message, once", async
 		});
 		await f.until(() => said.length > 0, "the message");
 		await f.settle(20);
-		expect(said).toEqual([[ROOM, does?.do === "ask" && does.text]]);
+		const sent = {
+			room: ROOM,
+			text: does?.do === "ask" && does.text,
+			generated: true,
+		};
+		expect(said).toMatchObject([sent]);
+		const pending = store.getState().rooms[ROOM]?.pending.at(-1);
+		if (!pending) throw new Error("missing pending question");
+		connection.retry(pending);
+		expect(said).toMatchObject([sent, sent]);
 		expect(decodeURIComponent(location.hash)).toContain(`room/${ROOM}`);
 		expect(server.writes()).toEqual([]);
 	} finally {

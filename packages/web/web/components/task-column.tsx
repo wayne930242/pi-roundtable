@@ -24,6 +24,7 @@ import css from "../styles/task-column.css" with { type: "text" };
 import { ColumnItem } from "./column-row.tsx";
 import { Icon } from "./icons.tsx";
 import { SearchField } from "./search-field.tsx";
+import { VaultWait } from "./vault-wait.tsx";
 import { WaitingButton } from "./waiting-button.tsx";
 
 /** How many rows more the past and a search show at a time. */
@@ -242,6 +243,7 @@ export function TaskColumn(props: Props) {
 					onChange={setTyped}
 					label={t("Search tasks and conversations")}
 				/>
+				<VaultWait />
 				{!past && failure}
 				<div className="column-views">
 					<div

@@ -80,7 +80,7 @@ export async function askKnight(
 				await access.check(tx);
 				return { ...prior, again: true };
 			}
-			if (on !== "new") await checkDraft(tx, talk);
+			if (on !== "new") await checkDraft(tx, talk, true);
 			if (open?.archivedAt) throw new ToolRefusal("This Space is archived.");
 			if (await busyIn(tx, talk))
 				throw new ToolRefusal(

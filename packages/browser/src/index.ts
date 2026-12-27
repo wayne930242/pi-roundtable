@@ -1,3 +1,4 @@
+export { isPublicAddress } from "./address.ts";
 export { refuseAgentBrowserCommand } from "./agent-browser-commands.ts";
 export {
 	type AgentBrowserDriverOptions,

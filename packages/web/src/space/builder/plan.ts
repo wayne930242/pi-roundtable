@@ -61,6 +61,8 @@ export interface Planned {
 	mark: string;
 	drops: string[];
 	also: PlanTurn["also"];
+	/** Only the changed buttons that would speak for him, in the drawing's words. */
+	buttons?: string[];
 	/** No names are kept with the plan: its current readers are known at delivery. */
 	disclosure?: Disclosure;
 	/** Someone it is shared with can add an entry on the page of the drawing. */
@@ -69,12 +71,14 @@ export interface Planned {
 	from: number | null;
 }
 export interface PlanBody {
+	discarded?: true;
 	asked?: { knight: string; name: string; job: string };
 	/** The job's first answer survives a later press on this same row. */
 	outcome?: {
 		state: PlanState;
 		why: PlanFault | null;
 		waiting?: PlanTurn["waiting"];
+		byOwner?: true;
 	};
 	grant?: Grant;
 	/** Only as long as a run goes on: its end takes both away. */

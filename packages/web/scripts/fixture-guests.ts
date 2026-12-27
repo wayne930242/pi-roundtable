@@ -114,6 +114,27 @@ export async function guestFixture(port: number): Promise<never> {
 		);
 		return { main, style };
 	}
+	let vault: ReturnType<typeof vaultScript> | undefined;
+	async function vaultScript() {
+		const result = await Bun.build({
+			entrypoints: [
+				join(import.meta.dir, "../web/vault-fixture.tsx"),
+				join(import.meta.dir, "fixture-vault.css"),
+			],
+			target: "browser",
+			minify: true,
+			define: { "process.env.NODE_ENV": '"production"' },
+		});
+		const main = result.outputs.find((file) => file.path.endsWith(".js"));
+		if (!main) throw new Error("No Vault fixture");
+		return {
+			main,
+			style: new Blob(
+				result.outputs.filter((file) => file.path.endsWith(".css")),
+				{ type: "text/css" },
+			),
+		};
+	}
 	let secondAccount = false;
 	const server = Bun.serve({
 		port,
@@ -127,6 +148,15 @@ export async function guestFixture(port: number): Promise<never> {
 					: URL.parse(request.headers.get("referer") ?? "")
 				)?.searchParams.get("state") ?? 58,
 			);
+			if (path === "/vault-fixture.js" || path === "/vault-fixture.css") {
+				vault ??= vaultScript();
+				const { main, style } = await vault;
+				return path.endsWith(".css")
+					? new Response(style)
+					: new Response(main, {
+							headers: { "content-type": "text/javascript" },
+						});
+			}
 			if (path === "/owner-fixture.js" || path === "/owner-fixture.css") {
 				owner ??= ownerScript();
 				const { main, style } = await owner;
@@ -136,6 +166,14 @@ export async function guestFixture(port: number): Promise<never> {
 				});
 			}
 			if (path === "/") {
+				if (state >= 101 && state <= 121) {
+					vault ??= vaultScript();
+					await vault;
+					return new Response(
+						'<!doctype html><html lang="zh-TW" data-look="vellum"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/vault-fixture.css"><link id="account-styles" rel="stylesheet"></head><body><div id="root"></div><script type="module" src="/vault-fixture.js"></script></body></html>',
+						{ headers: { "content-type": "text/html;charset=utf-8" } },
+					);
+				}
 				if ((state >= 49 && state <= 57) || (state >= 73 && state <= 81))
 					return new Response(
 						html

@@ -47,6 +47,7 @@ import { Quiet, useFocus } from "./note-quiet.tsx";
 import { NoteSheet } from "./note-sheet.tsx";
 import { standing } from "./pocket-chip.tsx";
 import { Clash } from "./pocket-sheet.tsx";
+import { VaultPreview } from "./vault-preview.tsx";
 
 interface CardProps {
 	desk: NoteDesk;
@@ -224,6 +225,28 @@ function Whole(props: CardProps & { paper: Paper }) {
 		navigate("pocket", deed.note);
 	};
 	const torn = paper.state === "clash" && paper.theirs;
+	if (paper.vault) {
+		const show = () => {
+			desk.left = card;
+			navigate("pocket", deed.note);
+		};
+		return (
+			<div className="note-card" data-paper={paper.color}>
+				<button
+					type="button"
+					className="note-paper vault-preview"
+					onClick={show}
+				>
+					<VaultPreview title={title} vault={paper.vault} talk />
+				</button>
+				<div className="note-acts">
+					<Quiet press={show}>{t("Open in notebook")}</Quiet>
+					<span className="note-gap" />
+					<Quiet press={() => foldCard(desk, deed)}>{t("Fold")}</Quiet>
+				</div>
+			</div>
+		);
+	}
 	return (
 		<div className="note-card" data-paper={paper.color}>
 			{/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: a press on the paper opens it at that word; the keyboard has the pencil on it */}

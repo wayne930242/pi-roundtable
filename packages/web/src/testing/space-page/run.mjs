@@ -128,15 +128,28 @@ async function open(actor, space) {
 			// The compositor can still hit the outer box after the hold ended in the DOM.
 			// Move the pointer first and wait for the actual control in the frame to own it.
 			const target = `document.querySelector(${JSON.stringify(selector)})`;
+			// The part tells its height 250 ms after its words changed, and the page then takes no
+			// press for a while: like a person, press only what has stood still for longer than that.
+			let stood = "",
+				since = 0;
 			const point = await until(`pointer over ${selector}`, async () => {
 				const frame = await inPage(`(() => {
 					const frame = document.querySelector(".space-custom iframe");
 					if (!frame || frame.closest("[data-aim]")) return;
-					const { x, y } = frame.getBoundingClientRect();
-					return [x, y];
+					const { x, y, height } = frame.getBoundingClientRect();
+					return [x, y, height];
 				})()`);
 				const inside = frame && (await inPart(middle(target)));
 				if (!inside) return;
+				const height = await inPart(
+					"document.body.getBoundingClientRect().height",
+				);
+				const stands = JSON.stringify([frame, inside, height]);
+				if (stands !== stood) {
+					stood = stands;
+					since = performance.now();
+				}
+				if (performance.now() - since < 500) return;
 				const x = frame[0] + inside[0],
 					y = frame[1] + inside[1];
 				await browser.send(

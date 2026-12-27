@@ -57,6 +57,7 @@ describe("reading secrets is held as shell.secret-read", () => {
 			"awk 1 ~/.git-credentials",
 			"base64 ~/.netrc",
 			"xxd ~/.pgpass",
+			"cat /keys/notes.vault-key",
 			"cp ~/.pi/agent/auth.json /tmp/x",
 			"tar czf out.tgz ~/.ssh",
 			"zip out.zip .env",
@@ -127,6 +128,9 @@ describe("reading secrets is held as shell.secret-read", () => {
 			"shell.secret-read",
 		]);
 		expect(read(`${context.workspace}/.env`)).toEqual(["shell.secret-read"]);
+		expect(read(`${context.workspace}/notes.vault-key`)).toEqual([
+			"shell.secret-read",
+		]);
 		expect(read(`${context.workspace}/README.md`)).toBeUndefined();
 	});
 

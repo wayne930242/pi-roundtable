@@ -20,6 +20,7 @@ import { linksOf } from "../lib/pocket-text.ts";
 import { tickItem } from "../lib/pocket-write.ts";
 import { navigate } from "../lib/router.ts";
 import { PAPER, underRoute } from "../lib/steady-pages.ts";
+import { NEW_VAULT } from "../lib/vault-note.ts";
 import { useWorkVisit, workHref } from "../lib/work-return.ts";
 import { Icon } from "./icons.tsx";
 import { NotePast } from "./note-past.tsx";
@@ -28,6 +29,7 @@ import { KnightWords, TaskChip } from "./pocket-chip.tsx";
 import { KnightButton, Standing } from "./pocket-knight.tsx";
 import { Clash, Drawn, Title } from "./pocket-sheet.tsx";
 import { Failure, Loading } from "./states.tsx";
+import { VaultEditor } from "./vault-paper.tsx";
 
 const PocketTaskSheet = lazy(() =>
 	import("./pocket-task-sheet.tsx").then((m) => ({
@@ -41,7 +43,7 @@ export default function PocketEditor({ id }: { id: string }) {
 	const book = usePocket();
 	const paper = book?.paper(id);
 	const [missing, setMissing] = useState(false);
-	const wanted = book && !paper ? book : undefined;
+	const wanted = book && !paper && id !== NEW_VAULT ? book : undefined;
 	useEffect(() => {
 		if (!wanted) return;
 		let asked = true;
@@ -64,6 +66,21 @@ export default function PocketEditor({ id }: { id: string }) {
 			<Icon name="back" />
 		</a>
 	);
+	const leave = () => {
+		if (!visit) return navigate("pocket");
+		const { pane, key } = underRoute({ pane: "pocket", key: id }, visit, PAPER);
+		navigate(pane, key);
+	};
+	if (book && (id === NEW_VAULT || paper?.vault))
+		return (
+			<VaultEditor
+				key={`${book.owner}:${paper?.vault?.contentVersion}:${paper?.vault?.state}`}
+				book={book}
+				paper={paper}
+				back={back}
+				leave={leave}
+			/>
+		);
 	if (!book || !paper)
 		return (
 			<section className="pocket-editor">
@@ -77,22 +94,7 @@ export default function PocketEditor({ id }: { id: string }) {
 				</div>
 			</section>
 		);
-	return (
-		<Open
-			book={book}
-			paper={paper}
-			back={back}
-			leave={() => {
-				if (!visit) return navigate("pocket");
-				const { pane, key } = underRoute(
-					{ pane: "pocket", key: id },
-					visit,
-					PAPER,
-				);
-				navigate(pane, key);
-			}}
-		/>
-	);
+	return <Open book={book} paper={paper} back={back} leave={leave} />;
 }
 
 function Open({

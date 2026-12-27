@@ -178,7 +178,25 @@ describeDb("work the owner did not approve", () => {
 				waiting: "button",
 			});
 			expect((await host.view(space)).version).toBe(1);
+			expect(plan.body.plan.also.here.join(" ")).toContain("Check my numbers");
+			expect(plan.body.plan.buttons).toBeUndefined();
 		});
+	test("only the owner's draft read tells the page to stop asking after a discard", async () => {
+		const { draft, id } = await run("new", { say: "When?" });
+		await host.post("/talk/discard", { draft, last: id });
+		for (const who of ["other", "owner"]) {
+			const reply = await host.request(
+				`/talk?draft=${draft}`,
+				"GET",
+				undefined,
+				who,
+			);
+			expect(reply.status).toBe(404);
+			const body = await reply.json();
+			if (who === "owner") expect(body).toHaveProperty("discarded", true);
+			else expect(body).not.toHaveProperty("discarded");
+		}
+	});
 	test("a task quotes both names and the reading, not the values", async () => {
 		const names = ['Log". Again', 'Day". Again', 'Count". Again'] as const;
 		const def = page(names[1]);

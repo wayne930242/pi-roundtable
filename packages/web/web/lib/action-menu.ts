@@ -10,6 +10,7 @@ export interface MenuItem {
 	id: string;
 	label: string;
 	icon?: IconName;
+	unavailable?: string | undefined;
 	tone?: "yolo" | "long" | "danger";
 	/** A toggle: whether it is on now. The label names the thing, not the change. */
 	checked?: boolean;

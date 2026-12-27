@@ -45,6 +45,7 @@ export interface PendingSend {
 	files: UploadView[];
 	/** A host room's message: a note only records, a turn also goes to the host's claim. */
 	mode?: "note" | "turn";
+	generated?: true;
 	failed?: RefusalCode;
 }
 
@@ -189,6 +190,7 @@ export type LocalAction =
 			text: string;
 			files: UploadView[];
 			mode?: "note" | "turn";
+			generated?: true;
 	  }
 	| { type: "pending_dropped"; id: string }
 	/** The person saved or removed their own knight in this tab. */

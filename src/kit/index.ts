@@ -19,6 +19,7 @@ export {
 	ImagePreparationError,
 	outcome,
 	ownerAttachmentDir,
+	ownQuestion,
 	prepareImageBytes,
 	SQUARE_PNG_MAX_SIDE,
 	type SquarePngOptions,
@@ -162,7 +163,7 @@ export {
 	thinkingLine,
 	zonedStamp,
 } from "./presentation.ts";
-export { packageDir, serveUnix } from "./process.ts";
+export { isPublicAddress, packageDir, serveUnix } from "./process.ts";
 export {
 	childEnv,
 	DEFAULT_SECRET_PATHS,

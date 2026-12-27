@@ -12,6 +12,7 @@ import {
 	SYSTEM_PRINCIPAL,
 	withdrawalNote,
 } from "pi-roundtable";
+import { ownQuestion } from "pi-roundtable/kit";
 import type {
 	CardAnswer,
 	PromptAnswer,
@@ -325,8 +326,10 @@ export class OwnerDesk {
 	 * Shows a card and resolves with its answer, `cancelled` when its turn stops, `expired` after
 	 * the day, or `pending` once the grace period passes for a turn that can be resumed.
 	 */
-	#post<T>(card: Card<T>): Promise<T> {
-		const { broadcast, graceMs, logger } = this.#options;
+	async #post<T>(card: Card<T>): Promise<T> {
+		const { broadcast, graceMs, logger, taskLedger } = this.#options;
+		const source = ownQuestion(card.room, taskLedger);
+		const own = typeof source === "boolean" ? source : await source;
 		const ttlMs = this.#options.ttlMs ?? CARD_TTL_MS;
 		const { signal, supersede, room } = card;
 		if (signal?.aborted || supersede?.aborted)
@@ -366,7 +369,7 @@ export class OwnerDesk {
 					try {
 						const text = checkedText ?? card.lateText?.(ended, by, id);
 						if (text === undefined) return;
-						Promise.resolve(this.#options.resume(room, by, text)).catch(
+						Promise.resolve(this.#options.resume(room, by, text, own)).catch(
 							(error: unknown) =>
 								logger.warn({ room, err: error }, "late card answer lost"),
 						);

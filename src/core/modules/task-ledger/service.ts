@@ -48,6 +48,7 @@ import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
 import type { TaskLedger } from "./ledger-port.ts";
 import type { TaskRunLease } from "./ledger-status.ts";
 import { PageCursors, TaskPages } from "./list-pages.ts";
+import { ownWork } from "./own-work.ts";
 import {
 	detail,
 	link,
@@ -443,6 +444,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		return scoped;
 	}
 	const ledger: TaskLedger = {
+		...ownWork(sql, host),
 		incoming: inbox.incoming,
 		entryHooks: entryHooks(host),
 		forOwner: (speaker) =>

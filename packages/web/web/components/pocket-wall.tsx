@@ -8,6 +8,7 @@ import {
 	useState,
 } from "react";
 import { openMenu } from "../lib/action-menu.ts";
+import { useConfig } from "../lib/config.ts";
 import { composingKey } from "../lib/ime.ts";
 import { translate as t } from "../lib/messages.ts";
 import { useInView } from "../lib/pane.ts";
@@ -19,6 +20,8 @@ import { usePocket } from "../lib/pocket-live.ts";
 import { showPocketPanel } from "../lib/pocket-panel.ts";
 import type { View } from "../lib/pocket-paper.ts";
 import { installPocketStyle } from "../lib/pocket-style.ts";
+import { navigate } from "../lib/router.ts";
+import { NEW_VAULT, unavailable } from "../lib/vault-note.ts";
 import { BareTextArea } from "./bare-fields.tsx";
 import { Icon } from "./icons.tsx";
 import { PocketCard } from "./pocket-card.tsx";
@@ -45,6 +48,7 @@ export function PocketWall({
 }) {
 	installPocketStyle();
 	const book = usePocket();
+	const vault = useConfig().app?.vault;
 	const [archived, setArchived] = useState(false);
 	const [searching, setSearching] = useState(false);
 	const [q, setQ] = useState("");
@@ -107,6 +111,17 @@ export function PocketWall({
 							openMenu({
 								title: t("Notebook"),
 								items: [
+									...(vault
+										? [
+												{
+													id: "vault",
+													label: t("New Vault note"),
+													icon: "lock" as const,
+													unavailable: unavailable(vault),
+													run: () => navigate("pocket", NEW_VAULT),
+												},
+											]
+										: []),
 									{
 										id: "archived",
 										label: t("Archived notes"),

@@ -49,6 +49,8 @@ export type AttachmentContent =
 
 /** The facts a surface reports about one incoming message; it never decides who may talk. */
 export interface InboundMessage {
+	/** The surface supplied the text on the person's behalf rather than taking their own words. */
+	generated?: true;
 	channel: ChannelKey;
 	/** Unique per surface; keeps the files of different messages apart. */
 	messageId: string;

@@ -939,6 +939,19 @@ If your plugin shows progress or transcripts to other people, leave out the call
 
 #### Learn what started a turn, and how it ended: `turn.handle`
 
+`ToolTurn.byMessage` is true only for a message the owner wrote directly to this session.
+A relay, a handoff, an agent's message, a worker, or a background turn does not count.
+A surface sets `InboundMessage.generated` to `true` for text it supplies on the owner's behalf, such as a Space button's question.
+When posting a question, the surface records `await ownQuestion(channel, ledger)` from `pi-roundtable/kit` on the server.
+It sets `generated` on the answer unless that record says the question came from the owner's own message or current assignment.
+An answer to an older question with no record does not count as the owner's own message.
+The host marks `TurnHandle.generated` even when that text joins a running turn, so subsequent calls do not count it as the owner's words.
+This does not change which messages can release a late approval.
+
+`ToolTurn.waitForOwner(ask)` runs `ask` once and returns its result without charging the turn for time spent awaiting the owner.
+It uses `SessionContext.waitForOwner` when available and otherwise calls `ask` directly.
+Both `ToolTurn` members are optional on older hosts.
+
 `turn.handle` (`TurnHandle`) is the turn as a whole: the same object for each of its calls, and another one for any other turn, so it can be the key of what a plugin keeps for a turn.
 
 - `handle.cause` (`TurnCause`) says what started a turn that no person's message started: `kind` is `"schedule"`, `"hook"` (a post from outside, such as a webhook's) or `"report"` (of work done elsewhere), and `name` is the schedule's title, the webhook's name or the report's.
@@ -1323,7 +1336,7 @@ ROUNDTABLE_SHELL_FUZZ=1 ROUNDTABLE_SHELL_FUZZ_BASE=<seed> bun test src/core/modu
 Yolo mode never approves these unless `autonomy.yolo.allow` lists them: `YOLO_CARDED_SHELL_CLASSES` is every class above except `shell.write` and `shell.push`; that includes `shell.unreadable` and `shell.secret-read`.
 
 `shellHoldRuleFor({ ownPushOwners?, heldPushRepos?, secretPaths? })` (its options are the type `ShellPolicy`, which extends `PushPolicy`) is the same rule with plain pushes to the owner's own repositories let through; `shellHoldRule` is `shellHoldRuleFor()`, which holds every push.
-`secretPaths` adds globs to `DEFAULT_SECRET_PATHS` (`/proc/*/environ`, `*.env`, `.env*` but `.env.example`, `.env.sample` and `.env.template`, `~/.ssh/**`, `~/.config/gh/**`, `.git-credentials`, `.netrc`, `.pgpass`, `~/.pi/**/auth.json`, and `auth.json` in `PI_CODING_AGENT_DIR`): a glob with no `/` matches a file name anywhere, `~/` is the home directory, `*` stays within a directory, `**` crosses them, a trailing `/**` takes the directory too, and a leading `!` lets a match run.
+`secretPaths` adds globs to `DEFAULT_SECRET_PATHS` (`/proc/*/environ`, `*.env`, `*.vault-key`, `.env*` but `.env.example`, `.env.sample` and `.env.template`, `~/.ssh/**`, `~/.config/gh/**`, `.git-credentials`, `.netrc`, `.pgpass`, `~/.pi/**/auth.json`, and `auth.json` in `PI_CODING_AGENT_DIR`): a glob with no `/` matches a file name anywhere, `~/` is the home directory, `*` stays within a directory, `**` crosses them, a trailing `/**` takes the directory too, and a leading `!` lets a match run.
 The rule matches the paths a command line names; a program it does not list as a reader (`python3 -c 'open(".env")'`), a variable it cannot follow, or a glob in a directory part is not caught. See [the agents' shell environment](#the-agents-shell-environment) for what keeps secrets out of the shell in the first place.
 A push runs without a hold when all of these hold:
 
@@ -1550,7 +1563,9 @@ export function deskPlugin(desk: Desk): RoundtablePlugin {
 | `private` | See [private reports](#private-reports) |
 
 `HelperJob` carries `id` (a UUID made by the core), `knight` (`name`, `displayName`), `speaker` (taken from the turn, never from a tool argument), `via`, `provenance?`, `task` (at most 4,000 characters) and `on?` (at most 200).
-`HelperRun` has `report`, which resolves once with `{ ok, text }`, also on failure or cancellation, and `stop()`.
+`HelperRun` has `report`, which resolves once with `{ ok, text, outcome? }`, also on failure or cancellation, and `stop()`.
+Set `outcome` to `"stopped"` when the owner stopped the job, `"waiting"` when the owner needs to review the result, or `"question"` when the helper has a question for the owner.
+The core passes only these three values to a room card, and only if the owner who asked is the card's sole reader when it is posted.
 
 `start` has 4 seconds, so keep the work in `report`.
 The core can call `start` again with the same `job.id`: after a restart, or when another host takes over a job whose host stopped renewing it.
@@ -1576,9 +1591,10 @@ With `private: true`, the report is sealed like the result of a [private tool](#
 The turn that receives it reads it, and other people's later turns do not.
 What the knight writes in its reply reaches everyone in the room.
 
-The cards of a private kind carry a state in place of the report: `Done.` or `Not done.`.
-The card of the request shows the task only when the speaker is an owner and it is posted in that owner's private conversation, or in an owners-only room of a host with one owner.
-Elsewhere it says `At work.`.
+A private kind's cards never show the report text.
+In a shared room they say `At work.` for the request and `Done.` or `Not done.` for the result, with no `outcome`.
+If the owner who asked is the only reader, the request card shows the task and the result card can carry `outcome`.
+The core checks each card separately: the conversation must be private to that owner, or the room must be for owners only and the host must have just that one owner.
 
 #### Stopping
 
@@ -3786,6 +3802,7 @@ The agent server claims `discord:` keys, and, only on a surface that declares `a
 
 An `OutboundReply.intercom` is an `IntercomCard`: `kind` (`sent`, `answered` or `failed`), `peer` and `text`.
 With `stateOnly: true`, `text` is only a status label: show it as one, and do not treat it as the request or the answer.
+A helper’s final card can also carry the report’s `outcome` for a more specific label; use `kind` when it is absent or unknown.
 Cards of a [helper kind](#helperkinds-built-in-helpers-for-a-job) name the job's handle, such as `research-desk#3`, as `peer.name`; the same handle pairs a `sent` card with its end.
 
 #### Agent rooms on any surface
@@ -3925,6 +3942,13 @@ Pass the version the caller saw to either call; on `TaskLedgerError` with code `
 
 In a tool, call `ledger.forTurn(turn)` with the host's `ToolTurn`.
 Never pass the turn's speaker to `forOwner` or construct a turn from tool arguments.
+
+`await ledger.ownWork?.(turn)` returns `{ taskId, title, assignmentVersion, lock }` for an open assignment the owner made or confirmed by starting a draft, and `undefined` otherwise.
+A surface that creates tasks automatically registers a check with `TaskLedger.excludeGeneratedWork` so those tasks do not count, even when the surface used the owner's book to start them.
+The web app checks the receipts for Space buttons.
+Call `await lock(tx)` in the transaction that acts on the assignment, before locking the owner's login.
+It locks the task until the transaction ends and returns false if the assignment, agent or conversation no longer qualifies.
+The assignment alone does not say who started the current turn: check `turn.handle?.cause` separately.
 
 When an owner writes directly to the coordinator in its own room, `task_search` searches that owner's ledger and `task_get` returns one task with its history.
 `task_create` accepts `{}` for a blank, unassigned task.
@@ -6203,6 +6227,7 @@ Import from the entries listed below; source area files are internal.
 | `CompactionEngine` | `pi-roundtable/kit` | type |
 | `CompactionHistory` | `pi-roundtable/kit` | type |
 | `LatestCompaction` | `pi-roundtable/kit` | type |
+| `isPublicAddress` | `pi-roundtable/kit` | value |
 | `isRuleLoad` | `pi-roundtable/kit` | value |
 | `InterimPoster` | `pi-roundtable/kit` | value |
 | `InterimPosterOptions` | `pi-roundtable/kit` | type |
@@ -6234,6 +6259,7 @@ Import from the entries listed below; source area files are internal.
 | `oidcIdentity` | `pi-roundtable/kit` | value |
 | `oidcProvider` | `pi-roundtable/kit` | value |
 | `outcome` | `pi-roundtable/kit` | value |
+| `ownQuestion` | `pi-roundtable/kit` | value |
 | `ownerAttachmentDir` | `pi-roundtable/kit` | value |
 | `parseModelRef` | `pi-roundtable/kit` | value |
 | `pollResultTurns` | `pi-roundtable/kit` | value |

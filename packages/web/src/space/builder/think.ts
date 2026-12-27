@@ -7,6 +7,7 @@ import { readKinds } from "../rules/kinds.ts";
 import { Reader } from "../rules/reader.ts";
 import { sharedView } from "../shared-view.ts";
 import type { Id, SpaceDef } from "../types.ts";
+import { buttonWords } from "./acts.ts";
 import { askModel, type ModelHost } from "./ask-model.ts";
 import { asLive, changesOf } from "./changes.ts";
 import { comparedWith } from "./disclosure.ts";
@@ -188,7 +189,7 @@ function planned(
 		...named
 	}: Plan & Pick<ReturnType<typeof changesOf>, "also">,
 	def: SpaceDef,
-	{ world }: Asked,
+	{ world, asked_by }: Asked,
 	base: Base | undefined,
 	{ presentation }: Thinking,
 ): Planned {
@@ -209,6 +210,25 @@ function planned(
 	const page = sharedView(def).def.pages.find(({ id }) => id === show);
 	const disclosure =
 		base && comparedWith(base.def, world, say, presentation?.locale)(def);
+	const compared = {
+		def,
+		name,
+		cloth,
+		show,
+		...(base && { base }),
+		state,
+		world,
+		say,
+	};
+	const here = hereOf(compared);
+	const buttons: string[] = [];
+	if (asked_by === "knight") {
+		for (const { words, changed } of buttonWords(compared)) {
+			// He reviews every affected button. The knight need not hear an unchanged message.
+			if (!here.includes(words)) here.push(words);
+			if (changed) buttons.push(words);
+		}
+	}
 	return {
 		...(disclosure && { disclosure }),
 		will,
@@ -224,19 +244,8 @@ function planned(
 		mark: crypto.randomUUID(),
 		drops,
 		...(Object.keys(custom).length && { custom }),
-		also: {
-			...also,
-			here: hereOf({
-				def,
-				name,
-				cloth,
-				show,
-				...(base && { base }),
-				state,
-				world,
-				say,
-			}),
-		},
+		...(buttons.length && { buttons }),
+		also: { ...also, here },
 		entry: !!page && entryKinds(page).length > 0,
 		from: base?.from ?? null,
 	};

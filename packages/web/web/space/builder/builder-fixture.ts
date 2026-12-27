@@ -266,6 +266,18 @@ export function builderServer(
 				: ((method === "GET" ? query.get("space") : (body.space as string)) ??
 					NEW);
 			if (draft && !talks.has(space)) return missing();
+			if (method === "POST" && item === "discard" && draft) {
+				if (atWork(space)) return refuse("busy");
+				const last = rows(space).at(-1);
+				if (
+					!last ||
+					body.last !== last.id ||
+					(last.kind === "plan" ? !isAs(last, body) : body.state !== undefined)
+				)
+					return refuse("changed");
+				talks.delete(space);
+				return Response.json({});
+			}
 			if (method === "GET") {
 				const all = rows(space);
 				const before = query.get("before");

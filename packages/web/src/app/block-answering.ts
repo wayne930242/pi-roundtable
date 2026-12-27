@@ -80,6 +80,7 @@ export class BlockAnswering {
 			text: string,
 			stored: (message: RoomMessage) => void | Promise<void>,
 			check: () => Promise<void>,
+			own: boolean,
 		) => Promise<void>,
 		connection?: AppSocket,
 	): Promise<BlockOutcome> {
@@ -135,6 +136,7 @@ export class BlockAnswering {
 					if (current?.text !== reply.text)
 						throw new Error("the block is no longer current");
 				},
+				taken.ownQuestion === true,
 			);
 			if (!sent.message) throw new Error("the answer was not stored");
 		} catch (error) {

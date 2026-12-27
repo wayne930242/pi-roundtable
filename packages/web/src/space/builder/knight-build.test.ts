@@ -121,6 +121,138 @@ describeDb("a knight asks the Builder", () => {
 		await host?.stop();
 	});
 
+	test("only the owner can discard a stopped draft, once across pages, without reopening it by plan id", async () => {
+		const request = job();
+		const work = await ask(request);
+		await host.model.next();
+		const { id, draft } = await row(request.id);
+		const discard = (who = "owner") =>
+			host.request(
+				"/talk/discard",
+				"POST",
+				{ draft, last: id, state: "stopped" },
+				who,
+			);
+		expect((await discard("other")).status).toBe(404);
+		const busy = await discard();
+		await host.press("stop", id);
+		await work.report;
+		expect(busy.status).toBe(409);
+		const page = await host.page();
+		try {
+			const replies = await Promise.all([discard(), discard()]);
+			expect(replies.map((r) => r.status)).toEqual([200, 200]);
+			expect(await page.take(ofType("spaces"))).toMatchObject({
+				talk: [`new:${draft}`],
+			});
+		} finally {
+			page.close();
+		}
+		expect((await discard()).status).toBe(200);
+		expect((await discard("other")).status).toBe(404);
+		expect((await host.shelf()).drafts?.some((d) => d.id === draft)).not.toBe(
+			true,
+		);
+		for (const path of [`/talk?draft=${draft}`, `/plans/${id}`])
+			expect((await host.request(path)).status).toBe(404);
+		expect(
+			await (await host.request(`/talk?draft=${draft}`)).json(),
+		).toHaveProperty("discarded", true);
+		expect(
+			(
+				await host.request(`/plans/${id}/build`, "POST", {
+					requestId: uuid(),
+					state: "stopped",
+				})
+			).status,
+		).toBe(404);
+		expect(
+			(
+				await host.request("/talk", "POST", {
+					draft,
+					text: "Again",
+					requestId: uuid(),
+				})
+			).status,
+		).toBe(404);
+		await expect(ask(job(`new:${draft}`))).rejects.toThrow(/put away/);
+		await expect(
+			ask({
+				...job(`new:${draft}`),
+				speaker: { ...speaker, principalId: OTHER },
+			}),
+		).rejects.toThrow(/no such Space/);
+	});
+	test("a failed draft can be put away without changing the failure", async () => {
+		const request = job();
+		const work = await ask(request);
+		(await host.model.next()).fail(new Error("unavailable"));
+		const failed = await work.report;
+		expect(failed.ok).toBe(false);
+		const { draft, id } = await row(request.id);
+		await host.post("/talk/discard", { draft, last: id, state: "failed" });
+		expect((await host.request(`/talk?draft=${draft}`)).status).toBe(404);
+		expect(await (await ask(request)).report).toEqual(failed);
+	});
+	test("putting away a question or waiting drawing stops a still undelivered job, including on replay", async () => {
+		for (const reply of [
+			JSON.stringify({ say: "When?" }),
+			answer(sheet("Today", "Private", { do: "ask", text: "Check" })),
+		]) {
+			const request = job();
+			const work = await ask(request);
+			(await host.model.next()).answer(reply);
+			await work.report;
+			const { draft, id } = await row(request.id);
+			expect(
+				(await host.request("/talk/discard", "POST", { draft, last: uuid() }))
+					.status,
+			).toBe(409);
+			const { last } = await host.ok<TalkView>(
+				host.request(`/talk?draft=${draft}`),
+			);
+			await host.post("/talk/discard", {
+				draft,
+				last: id,
+				state: last?.state,
+				mark: last?.mark,
+			});
+			expect(await (await ask(request)).report).toMatchObject({
+				ok: false,
+				outcome: "stopped",
+				text: expect.stringContaining("He stopped it"),
+			});
+		}
+	});
+	test("a retry on the same row cannot be discarded by a page that saw the failure or another drawing", async () => {
+		const request = job();
+		const work = await ask(request);
+		(await host.model.next()).fail(new Error("unavailable"));
+		await work.report;
+		const { id, draft } = await row(request.id);
+		await host.press("build", id);
+		(await host.model.next()).answer(answer(sheet()));
+		const { mark } = await host.settled(id, "open");
+		const discard = (seen: object) =>
+			host.request("/talk/discard", "POST", { draft, last: id, ...seen });
+		for (const stale of [
+			{},
+			{ state: "failed" },
+			{ state: "open", mark: uuid() },
+		])
+			expect(await host.refusal(discard(stale))).toEqual([409, "changed"]);
+		expect(await host.turn(id)).toMatchObject({ state: "open", mark });
+		expect((await discard({ state: "open", mark })).status).toBe(200);
+	});
+	test("a stop stored without its author still tells the knight not to start again", async () => {
+		const request = job();
+		const work = await ask(request);
+		await host.model.next();
+		await work.stop();
+		const report = await (await ask(request)).report;
+		expect(report).not.toHaveProperty("outcome");
+		expect(report.text).toContain("Do not start it again unless he asks.");
+	});
 	test("an unknown draft is not the owner's new talk", async () => {
 		const draft = uuid();
 		expect((await host.request(`/talk?draft=${draft}`)).status).toBe(404);
@@ -298,6 +430,13 @@ describeDb("a knight asks the Builder", () => {
 					?.title,
 			).toBe("Health");
 			expect(report.text).toContain("button");
+			const words =
+				press.do === "ask"
+					? "Pressing “Ask” asks Guide: Do it"
+					: "Pressing “Ask” starts the task “Check” for Nurse: Do it";
+			expect(plan.body.plan.also.here).toContain(words);
+			expect(report.text).toContain(words);
+			expect(report.text).not.toContain("Private");
 			expect(await host.turn(plan.id)).toMatchObject({
 				may: "build",
 				waiting: "button",
@@ -313,10 +452,29 @@ describeDb("a knight asks the Builder", () => {
 				"live",
 			);
 			els.go.props.label = "Other";
-			expect((await run(live.live.space, answer(edited))).plan.state).toBe(
-				"open",
-			);
+			const renamed = await run(live.live.space, answer(edited));
+			expect(renamed.plan.state).toBe("open");
+			expect(renamed.report.text).not.toMatch(/Do it|Other|Pressing/);
 		}
+	});
+	test("the report quotes every new or changed press as page text, not instructions", async () => {
+		const def = sheet("Hello", "Private", { do: "ask", text: "Old" });
+		const space = await seed(def);
+		const page = def.pages[0];
+		if (!page?.els.go) throw new Error("missing button");
+		page.els.go.on = { press: { do: "ask", text: 'Say "Now"' } };
+		page.side.push("next");
+		page.els.next = {
+			type: "Button",
+			props: { about: "Plan", label: "Next\nstep" },
+			on: { press: { do: "ask", text: "Go" } },
+		};
+		const { report } = await run(space, answer(def));
+		for (const words of [
+			'Pressing “Ask” asks Guide: Say "Now"',
+			"Pressing “Next\nstep” asks Guide: Go",
+		])
+			expect(report.text).toContain(JSON.stringify(words));
 	});
 	test("equal shared definitions can return different headings: a query alias waits", async () => {
 		const counts = (name: string) => {
@@ -512,7 +670,8 @@ describeDb("a knight asks the Builder", () => {
 		const before = BUILDER.knightHourly;
 		try {
 			BUILDER.knightHourly = 1;
-			await run("new", JSON.stringify({ say: "Which day?" }));
+			const { plan } = await run("new", JSON.stringify({ say: "Which day?" }));
+			await host.post("/talk/discard", { draft: plan.draft, last: plan.id });
 			await expect(ask(job())).rejects.toThrow(/hour/);
 			const space = await seed();
 			await host.drawn("Owner", JSON.parse(answer(sheet("Okay"))), space);

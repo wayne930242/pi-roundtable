@@ -29,7 +29,7 @@ export type Answer<T> =
 export async function askOnce<T>(
 	server: PocketServer,
 	path: string,
-	body: { requestId: string },
+	body: { requestId: string } | { draft: string; last: string },
 ): Promise<Answer<T>> {
 	try {
 		return {

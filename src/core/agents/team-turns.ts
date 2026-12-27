@@ -299,7 +299,11 @@ export class TeamTurns {
 	async #turn(...turn: Turn): Promise<TurnResult> {
 		const own = new OwnTurn(turn[4], this.#options.logger, turn[1].task);
 		try {
-			return await this.#run(own, ...turn);
+			const [, agent, channel, , { speaker, provenance }, extra] = turn;
+			return await own.run(
+				{ channel, agent, speaker, provenance, byMessage: extra?.byMessage },
+				() => this.#run(own, ...turn),
+			);
 		} finally {
 			await own.end();
 		}

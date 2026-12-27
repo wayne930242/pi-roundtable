@@ -43,6 +43,7 @@ export interface ConsolePorts {
 	taskGate?: Pick<Gate, "required">;
 	legacyNavigation?: boolean;
 	pocket?: true;
+	vault?: Pick<import("./vault/custody.ts").VaultCustody, "state">;
 	/** Present where the host has Spaces. */
 	spaces?: object;
 	/** Whether someone shares one with this person. */

@@ -1,5 +1,8 @@
+import { ZH_TW_VAULT } from "./zh-tw-vault.ts";
+
 /** The built-in zh-TW wording of the notebook: part of `ZH_TW`. */
 export const ZH_TW_POCKET: Readonly<Record<string, string>> = {
+	...ZH_TW_VAULT,
 	Notebook: "筆記",
 	"Pocket notebook": "隨身筆記",
 	"Notebook menu": "筆記選單",

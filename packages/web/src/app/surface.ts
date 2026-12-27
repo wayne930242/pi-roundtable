@@ -14,7 +14,7 @@ import {
 	roomOf,
 	type TurnProgress,
 } from "pi-roundtable";
-import type { ChannelSupport } from "pi-roundtable/kit";
+import { type ChannelSupport, ownQuestion } from "pi-roundtable/kit";
 import type { RoomFile, RoomMessage, RoundView } from "../api-types.ts";
 import { APP_FORMATTING, HOST_FORMATTING } from "./app-formatting.ts";
 import { typeByName } from "./files.ts";
@@ -61,9 +61,8 @@ export interface RoomActivity {
 /**
  * The owner app's rooms as a chat surface: what the host shows in a room reaches the sockets that
  * may have it (the owners' for an agent room) as a frame, and what a room says is stored in the room log. The agent team runs
- * in the rooms (`agentRooms`) as it runs in its Discord channels, but each room is a
- * conversation of its own. A reply arrives whole, in Markdown, with its files stored, and an
- * agent's interim text is shown live until the final reply replaces it.
+ * in the rooms (`agentRooms`) as it runs in its Discord channels, but each room is a conversation of its own.
+ * A complete Markdown reply with its files replaces the agent's live interim text.
  */
 export class AppSurface implements ChatSurface {
 	readonly surface: string;
@@ -342,10 +341,9 @@ export class AppSurface implements ChatSurface {
 	}
 
 	async sendReply(channel: ChannelKey, reply: OutboundReply): Promise<void> {
-		// A message between agents is a card beside the room's turn: it neither ends the turn nor
-		// names who speaks in it, and it notifies nobody.
+		// A card neither ends the turn nor names its speaker or notifies anyone.
 		if (reply.intercom) {
-			const { kind, peer, text, stateOnly } = reply.intercom;
+			const { kind, peer, text, stateOnly, outcome } = reply.intercom;
 			await this.publish({
 				room: channel,
 				kind: "agent",
@@ -355,6 +353,7 @@ export class AppSurface implements ChatSurface {
 				intercom: {
 					kind,
 					...(stateOnly && { stateOnly }),
+					...(outcome && { outcome }),
 					peer: { name: peer.name, displayName: peer.displayName },
 				},
 			});
@@ -380,6 +379,7 @@ export class AppSurface implements ChatSurface {
 			...(reply.author?.agent ? { agent: reply.author.agent } : {}),
 			author: reply.author?.name ?? ASSISTANT,
 			text: reply.chunks.join("\n"),
+			ownQuestion: ownQuestion(channel),
 			files,
 		});
 		reply.posted?.(coreMessageId(id));

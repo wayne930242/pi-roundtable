@@ -8,6 +8,7 @@ import type {
 } from "../api-types.ts";
 import { until } from "../testing/app-fixture.ts";
 import {
+	ADA_DISCORD,
 	activity,
 	type Booted,
 	boot,
@@ -137,6 +138,7 @@ describeDb("an interactive block answered over a real host", () => {
 			),
 		);
 		expect(turn?.channel).toBe(SCOUT);
+		expect(turn?.handle?.generated).toBeUndefined();
 		expect(turn?.speaker).toMatchObject({ tier: "owner" });
 		// The other tab sees the answer as a message and the block locked.
 		await waitFor(
@@ -183,34 +185,73 @@ describeDb("an interactive block answered over a real host", () => {
 		other.close();
 	});
 
-	test("an answer sent during a turn is steered into it when the turn takes it, as a typed message is", async () => {
-		const tab = await open();
-		const reply = await asked(tab, "ask-steer", OPTIONS("steer-me", "other"));
-		const release = holdTurn("hold-steer-answer");
-		const mark = tab.frames.length;
-		tab.send({
-			type: "send",
-			id: "h1",
-			room: SCOUT,
-			text: "hold-steer-answer",
+	for (const origin of ["own", "schedule", "unknown"] as const)
+		test(`steering with a block answer keeps the ${origin} question's origin`, async () => {
+			const tab = await open();
+			const block = OPTIONS("steer-me", "other");
+			const question = async () => {
+				if (origin === "own") return asked(tab, "ask-steer", block);
+				if (origin === "schedule") {
+					app.scripts.set("scheduled-question", async () => ({
+						ok: true,
+						text: block,
+					}));
+					await app.host.conversations.background({
+						channel: SCOUT,
+						target: "owner",
+						tier: "owner",
+						turnId: crypto.randomUUID(),
+						author: { principalId: ADA_DISCORD, id: ADA_DISCORD, name: "Ada" },
+						text: "scheduled-question",
+						report: true,
+						cause: { kind: "schedule", name: "Morning" },
+					});
+				} else {
+					const sql = app.host.context.database();
+					await sql`INSERT INTO web_room_messages (room,kind,agent,author_name,text) VALUES (${SCOUT},'agent','scout','Scout',${block})`;
+				}
+				const message = (await history()).at(-1);
+				if (!message || message.text !== block)
+					throw new Error("missing question");
+				return message;
+			};
+			const reply = await question();
+			const release = holdTurn("hold-steer-answer");
+			const mark = tab.frames.length;
+			tab.send({
+				type: "send",
+				id: "h1",
+				room: SCOUT,
+				text: "hold-steer-answer",
+			});
+			try {
+				await waitFor(tab, activity(SCOUT, { typing: true }), mark);
+				const current = app.seen.at(-1);
+				expect(current?.handle?.generated).toBeUndefined();
+				tab.send({
+					...answerOf(reply, "steer-me"),
+					byMessage: true,
+					questionOwner: ADA_DISCORD,
+				});
+				const accepted = await waitFor(
+					tab,
+					(frame) => frame.type === "accepted" && frame.id === "a-steer-me",
+				);
+				if (accepted.type !== "accepted") throw new Error("expected accepted");
+				await waitFor(
+					tab,
+					(frame) =>
+						frame.type === "edited" &&
+						frame.message.id === accepted.message.id &&
+						frame.message.delivery === "steered",
+				);
+				expect(current?.handle?.generated === true).toBe(origin !== "own");
+			} finally {
+				release();
+				await waitFor(tab, activity(SCOUT, { typing: false }), mark);
+				tab.close();
+			}
 		});
-		await waitFor(tab, activity(SCOUT, { typing: true }), mark);
-		tab.send(answerOf(reply, "steer-me"));
-		const accepted = await waitFor(
-			tab,
-			(frame) => frame.type === "accepted" && frame.id === "a-steer-me",
-		);
-		if (accepted.type !== "accepted") throw new Error("expected accepted");
-		await waitFor(
-			tab,
-			(frame) =>
-				frame.type === "edited" &&
-				frame.message.id === accepted.message.id &&
-				frame.message.delivery === "steered",
-		);
-		release();
-		tab.close();
-	});
 
 	test("an answer that waits for its turn can be cancelled, and the block opens again", async () => {
 		const tab = await open();

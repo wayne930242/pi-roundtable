@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import {
 	AGENTS,
 	IDENTITY,
+	TASK_LEDGER,
 	type TaskLedgerView,
 	type TurnRequest,
 	type TurnResult,
@@ -95,6 +96,17 @@ describeDb("a task whose knight never came", () => {
 		answer = async () => ({ ok: true, text: "Looks fine." });
 	});
 	afterAll(async () => host?.stop());
+
+	test("the button's draft and automatic start never count as an owner's assignment", async () => {
+		const space = await seeded();
+		const task = await press(space);
+		await reaches(space, "done");
+		const input = host.turns.find((turn) => turn.agent?.task?.taskId === task);
+		const own = host.services.get(TASK_LEDGER).ownWork;
+		if (!input || !own) throw new Error("missing turn or work lookup");
+		expect((await taskOf(task)).work?.initial).toBeDefined();
+		expect(await own({ ...input, agent: input.agent })).toBeUndefined();
+	});
 
 	test("it starts for two minutes, has stopped then, and the next press calls the knight for the same task", async () => {
 		for (const look of [2, 3, 4]) {

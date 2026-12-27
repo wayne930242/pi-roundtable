@@ -33,12 +33,14 @@ export async function pocketHost(
 		team = crypto.randomUUID(),
 		formerIds = [],
 		model,
+		keyFile,
 	}: {
 		/** The team's id, a new one unless given, and the ids it had before. */
 		team?: string;
 		formerIds?: string[];
 		/** What the knights' models are, on a host whose own `COMPLETIONS` is asked. */
 		model?: string;
+		keyFile?: string;
 	} = {},
 ) {
 	const dataDir = mkdtempSync(join(tmpdir(), "pocket-"));
@@ -58,6 +60,7 @@ export async function pocketHost(
 		dataDir,
 		assetDir,
 		origin: ORIGIN,
+		...(keyFile && { vault: { keyFile } }),
 		admission: "access",
 		panes: { owner: ["rooms", "profile"], member: ["profile"] },
 		appearance: { openCoordinator: true, pocket, legacyNavigation },

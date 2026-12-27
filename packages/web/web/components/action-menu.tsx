@@ -43,7 +43,10 @@ function Items(props: {
 			{...(item.checked === undefined ? {} : { "aria-checked": item.checked })}
 			className="menu-item menu-link"
 			data-tone={item.tone}
-			onClick={() => props.onChoose(item)}
+			aria-disabled={item.unavailable ? true : undefined}
+			onClick={() => {
+				if (!item.unavailable) props.onChoose(item);
+			}}
 		>
 			{item.icon ? (
 				<span className="menu-icon" data-tone={item.tone}>
@@ -52,6 +55,9 @@ function Items(props: {
 			) : null}
 			<span className="menu-text">
 				<strong>{item.label}</strong>
+				{item.unavailable && (
+					<small className="menu-reason">{item.unavailable}</small>
+				)}
 			</span>
 			{item.checked ? (
 				<Icon name="check" size={18} className="menu-check" />

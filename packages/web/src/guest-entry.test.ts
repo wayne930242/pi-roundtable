@@ -61,6 +61,7 @@ function door(serve: GuestDesk["serve"] = async () => new Response()) {
 		token = "",
 		body?: ReadableStream<Uint8Array>,
 		pending?: string,
+		headers?: Record<string, string>,
 	) => {
 		const request = new Request(origin + path, {
 			method: body ? "POST" : "GET",
@@ -70,6 +71,7 @@ function door(serve: GuestDesk["serve"] = async () => new Response()) {
 				cookie: pending ?? `${GUEST_COOKIE}=${token}`,
 				...(body && { "x-space-guest": token === reader ? "one" : "two" }),
 				"cf-connecting-ip": "192.0.2.1",
+				...headers,
 			},
 			body,
 		});
@@ -78,6 +80,54 @@ function door(serve: GuestDesk["serve"] = async () => new Response()) {
 		return route.handle(request);
 	};
 }
+
+test("forwarded HTTP redirects only allowed guest GETs, before sign-in or cookies", async () => {
+	const call = door();
+	const http = {
+		"x-forwarded-proto": "http",
+		"x-forwarded-host": "foreign.example.test",
+	};
+	const get = (path: string, headers = http) =>
+		call(path, "", undefined, undefined, headers);
+	for (const path of [
+		"/",
+		"/login?next=%2F%3Fa%3D1&n=2",
+		"/auth/callback?state=abc%2Bdef",
+	]) {
+		const reply = await get(path);
+		expect(reply.status).toBe(308);
+		expect(reply.headers.get("location")).toBe(origin + path);
+		expect(reply.headers.has("set-cookie")).toBeFalse();
+		expect(reply.headers.get("cache-control")).toBe("no-store");
+		expect(reply.headers.get("content-security-policy")).toContain(
+			"frame-ancestors 'none'",
+		);
+		expect(reply.body).toBeNull();
+	}
+	expect(
+		(
+			await call("/", "", undefined, undefined, {
+				...http,
+				host: "foreign.example.test",
+			})
+		).status,
+	).toBe(404);
+	expect((await get("/not-a-route")).status).toBe(404);
+	expect((await get("//foreign.example.test/login")).status).toBe(404);
+	const post = await call(
+		`${space}/records`,
+		reader,
+		new Blob([]).stream(),
+		undefined,
+		http,
+	);
+	expect(post.status).toBe(404);
+	expect(post.headers.has("location")).toBeFalse();
+	expect(
+		(await get("/", { ...http, "x-forwarded-proto": "https" })).status,
+	).toBe(200);
+	expect((await call("/")).status).toBe(200);
+});
 
 for (const [who, token] of [
 	["a stranger", newToken()],

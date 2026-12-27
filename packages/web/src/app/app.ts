@@ -121,6 +121,7 @@ export class OwnerApp {
 			options.managedApprovals &&
 			new WebApprovals(options, options.managedApprovals.tools);
 		const desk = new OwnerDesk({
+			taskLedger: options.taskLedger,
 			managed,
 			...(managed && { liveApprovals: options }),
 			broadcast: (frame, room) => sockets.deliver(frame, audienceOf(room)),
@@ -137,9 +138,9 @@ export class OwnerApp {
 						: undefined;
 				push.card(room, frame.title, cap, locator).catch(() => undefined);
 			},
-			resume: async (room, by, text) => {
+			resume: async (room, by, text, own) => {
 				if (!route) throw new Error("the app socket route is not ready");
-				await route.say(room, by, text, []);
+				await route.resume(room, by, text, own);
 			},
 			namesOf: async (ids) =>
 				Promise.all(

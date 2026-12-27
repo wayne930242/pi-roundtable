@@ -15,6 +15,8 @@ export type PocketTask = Pick<
 
 export interface PocketNote {
 	id: string;
+	kind: "text" | "vault";
+	vault: import("../vault/types.ts").VaultView | null;
 	version: number;
 	title: string;
 	body: string;

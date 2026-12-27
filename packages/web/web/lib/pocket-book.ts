@@ -272,6 +272,13 @@ export class PocketBook {
 		this.#changed();
 	}
 
+	/** Only the server's empty-bodied receipt belongs in the book, never the Vault form. */
+	takeVault(note: PocketNote): void {
+		if (!note.vault || note.body || this.#closed) return;
+		this.#take(note);
+		this.#changed();
+	}
+
 	/** Takes a suggestion off the note at once; `putBack` when its answer did not arrive. */
 	answer(id: string, suggestion: string, putBack = false): void {
 		const found = this.#entries.get(id);

@@ -43,6 +43,7 @@ export interface ConfigView {
 		taskWorkspace?: true;
 		/** A private notebook in this owner's task workspace. */
 		pocket?: true;
+		vault?: import("./vault/types.ts").VaultState;
 		/** This owner's Spaces, on the same terms as the notebook. */
 		spaces?: true;
 		/** Use the configured list instead of the coordinator home and work switchers. */

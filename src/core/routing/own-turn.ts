@@ -2,6 +2,8 @@ import type { OutboundReply, TurnResult } from "../domain/conversation.ts";
 import type { TurnCause, TurnEnding, TurnHandle } from "../domain/turn.ts";
 import type { Logger } from "../kernel/log.ts";
 import { isQuiet } from "../presentation/reply-body.ts";
+import { withQuestionSource } from "./question-origin.ts";
+import { currentRecord } from "./turn-records.ts";
 
 type Listener = Parameters<TurnHandle["onEnd"]>[0];
 
@@ -26,7 +28,16 @@ export class OwnTurn {
 		task?: object,
 	) {
 		this.#logger = logger;
+		const record = currentRecord();
 		this.handle = {
+			// A steer can add button text after the turn began. Keep the approval rules separate.
+			get generated() {
+				return record?.messages.some(
+					(m) => m.generated || m.authorIsBot || m.integration,
+				)
+					? (true as const)
+					: undefined;
+			},
 			...(cause ? { cause } : {}),
 			...(task && turnId ? { turnId } : {}),
 			onEnd: (listener) => {
@@ -34,6 +45,13 @@ export class OwnTurn {
 				else this.#listeners.push(listener);
 			},
 		};
+	}
+
+	run<T>(
+		source: Parameters<typeof withQuestionSource>[0],
+		run: () => Promise<T>,
+	) {
+		return withQuestionSource(source, this.handle, run);
 	}
 
 	/**

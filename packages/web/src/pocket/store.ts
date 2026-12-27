@@ -50,7 +50,13 @@ export class DuplicateRequest extends Error {}
 export type Check = (tx: TransactionSQL) => Promise<void>;
 
 function columns(sql: SQL | TransactionSQL) {
-	return sql`id::text, version, title, body, color, pinned,
+	return sql`id::text, kind, version, title, body, color, pinned,
+		CASE WHEN kind='vault' THEN (SELECT json_build_object(
+			'keyId',key_id,'state',CASE WHEN revoked_at IS NULL THEN 'ready' WHEN sealed IS NULL THEN 'revoked' ELSE 'erasing' END,
+			'contentVersion',content_version,'host',host,'place',place,'header',header,'write',write,
+			'length',length,'lines',lines,'checks',checks,'sealedAt',
+			to_char(sealed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
+			FROM web_vault_contents v WHERE (v.team_id,v.owner_id,v.note_id)=(n.team_id,n.owner_id,n.id)) END AS vault,
 		to_char(archived_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "archivedAt",
 		to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",
 		to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "updatedAt",
@@ -65,13 +71,26 @@ function columns(sql: SQL | TransactionSQL) {
 			WHERE s.team_id=n.team_id AND s.owner_id=n.owner_id AND s.note_id=n.id AND state='waiting') AS suggestions`;
 }
 
+interface Stored extends Paper {
+	vault: (NonNullable<Paper["vault"]> & { keyId: string | null }) | null;
+}
+
 /** Bind every lookup, conflict and retry to the admitted book. A client UUID is never global. */
 export class PocketStore {
 	constructor(
 		private readonly sql: SQL,
 		private readonly scope: Scope,
 		private readonly check: Check,
+		private readonly hasKey?: (keyId: string) => boolean,
 	) {}
+
+	#paper(row: Stored): Paper {
+		if (!row.vault) return row;
+		const { keyId, ...vault } = row.vault;
+		if (vault.state === "ready" && !(keyId && this.hasKey?.(keyId)))
+			vault.state = "locked";
+		return { ...row, vault };
+	}
 
 	/**
 	 * Notes named by ID or by a linked task come wherever they are filed. The order names the column n.id:
@@ -86,7 +105,7 @@ export class PocketStore {
 			title: { column: sql`title_key`, key: "titleKey" as const },
 		}[order];
 		const up = order === "title";
-		const rows: (Paper & { titleKey: string })[] =
+		const rows: (Stored & { titleKey: string })[] =
 			await sql`SELECT ${columns(sql)}, title_key AS "titleKey" FROM web_pocket_notes n
 			WHERE team_id=${team} AND owner_id=${owner}
 			${ids || task ? sql`` : archived ? sql`AND archived_at IS NOT NULL` : sql`AND archived_at IS NULL`}
@@ -111,18 +130,18 @@ export class PocketStore {
 			// The title's key stays in the store: a page makes its own from the words.
 			rows: rows
 				.slice(0, limit)
-				.map(({ titleKey: _key, ...row }): Paper => row),
+				.map(({ titleKey: _key, ...row }) => this.#paper(row)),
 			next: last ? cursorOf(order, { ...last, key: last[key] }) : null,
 		};
 	}
 
 	async get(id: string, tx: SQL | TransactionSQL = this.sql): Promise<Paper> {
 		const { team, owner } = this.scope;
-		const [row]: Paper[] =
+		const [row]: Stored[] =
 			await tx`SELECT ${columns(tx)} FROM web_pocket_notes n
 			WHERE team_id=${team} AND owner_id=${owner} AND id=${id}`;
 		if (!row) throw missing();
-		return row;
+		return this.#paper(row);
 	}
 
 	async #insert(tx: TransactionSQL, id: string, fields: Fields) {

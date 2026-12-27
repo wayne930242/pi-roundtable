@@ -123,6 +123,7 @@ export interface OwnerAppOptions {
 	/** Only when the coordinator entry and the task ledger are both enabled. */
 	taskLedger?: TaskLedger;
 	pocket?: true;
+	vault?: import("../vault/custody.ts").VaultCustody;
 	/** Present where the host has Spaces: what it lets them read. */
 	spaces?: ResolvedOptions["spaces"];
 	/** The one-off model calls of an invited knight and of the Builder; present with `pocket` or `spaces`. */

@@ -278,7 +278,7 @@ export function resolveOptions(options: WebConsoleOptions): ResolvedOptions {
 		legacyNavigation,
 		...(pocket &&
 			openCoordinator &&
-			!legacyNavigation && { pocket: true as const }),
+			!legacyNavigation && { pocket: true as const, vault: options.vault }),
 		...(spaces && openCoordinator && !legacyNavigation && { spaces }),
 		relayNotes: options.relayNotes ?? [DEFAULT_RELAY_NOTE],
 		exclude: options.exclude,

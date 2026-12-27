@@ -181,7 +181,10 @@ export function conversationTurns(
 	options: ConversationTurnsOptions,
 ): ConversationTurns {
 	const { surfaces, events, logger } = options;
-	const runOne = async (input: ConversationTurnInput): Promise<TurnResult> => {
+	const runOne = async (
+		input: ConversationTurnInput,
+		own: OwnTurn,
+	): Promise<TurnResult> => {
 		const { channel, kind, speaker } = input;
 		options.linked();
 		if (isTaskChannel(channel))
@@ -204,7 +207,6 @@ export function conversationTurns(
 		events.turnStarted(turn);
 		// A claim that posts its own reply formats its own text, so only the default reply posts as it goes.
 		const interim = input.reply ? undefined : surfaces.interim(channel);
-		const own = new OwnTurn({ cause: input.cause }, logger);
 		// What the runtime reports as it goes reaches the surface and the handlers until the turn ends.
 		let live = true;
 		const progress = (event: TurnProgress) => {
@@ -305,7 +307,10 @@ export function conversationTurns(
 			// Asked for from a message's admission, awaited or not, it keeps that admission's work open.
 			const record = currentRecord();
 			record?.begin(input.channel);
-			return runOne(input).finally(() => record?.end(input.channel));
+			const own = new OwnTurn({ cause: input.cause }, logger);
+			return own
+				.run(input, () => runOne(input, own))
+				.finally(() => record?.end(input.channel));
 		},
 	};
 }

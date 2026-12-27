@@ -24,6 +24,8 @@ export interface TurnHandle {
 	 * turn acts for is its `speaker`.
 	 */
 	readonly cause?: TurnCause;
+	/** The surface supplied text on the person's behalf, for example from a button. */
+	readonly generated?: true;
 	/**
 	 * In a task's conversation, the id its history keeps the turn's messages under
 	 * (`TaskHistoryPage`), known before the turn runs. Absent for any other turn.

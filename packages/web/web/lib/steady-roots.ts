@@ -26,6 +26,7 @@ export function useRoots(
 	pocket: boolean,
 	/** The Spaces, and the one the place leads to when that is not the shelf; false on a host without them. */
 	spaces: false | { open: string | undefined },
+	vault = 0,
 ): Root[] {
 	const name = useSelector(listedCoordinatorName);
 	const coordinator = useSelector(listedCoordinator);
@@ -39,7 +40,7 @@ export function useRoots(
 				label: name || t("Conversation"),
 				icon: "rooms",
 				place: "main",
-				count: wide ? waiting : 0,
+				count: vault + (wide ? waiting : 0),
 			},
 			{
 				pane: "tasks",
@@ -81,5 +82,5 @@ export function useRoots(
 				body: createElement(MorePage),
 			},
 		];
-	}, [entry, coordinator, name, waiting, wide, pocket, shelf, space]);
+	}, [entry, coordinator, name, waiting, wide, pocket, shelf, space, vault]);
 }

@@ -35,7 +35,8 @@ export function guestPage(
 		sign,
 		restart: sign,
 		app: `<h1>${w.browser}</h1><p>${w.switch}</p><p class="site">${w.paste}<b>${host}</b></p><a class="quiet" href="/login">${w.here}</a>`,
-		refused: `<h1>${w.refused}</h1><p class="account">${escapeHtml(address)}</p><p>${w.retry(owner)}</p>${button(w.another)}`,
+		// Cloudflare's email decoder cannot run under this page's script policy.
+		refused: `<h1>${w.refused}</h1><p class="account"><!--email_off-->${escapeHtml(address)}<!--/email_off--></p><p>${w.retry(owner)}</p>${button(w.another)}`,
 		away: `<h1>${w.away}</h1><p>${w.later}</p><a href="/login">${w.again}</a>`,
 	};
 	return new Response(

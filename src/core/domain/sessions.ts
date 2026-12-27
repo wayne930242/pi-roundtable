@@ -115,6 +115,8 @@ export interface SessionContext {
 	handle?(): TurnHandle | undefined;
 	/** Direct speech here, not TurnRequest.byMessage's late approval eligibility. False between turns. */
 	byMessage?(): boolean;
+	/** Runs a prompt while the turn's work clock is paused. */
+	waitForOwner?<T>(ask: () => Promise<T>): Promise<T>;
 	/** The current message's source label, when its producer supplied one. */
 	messageSource?(): { label: string } | undefined;
 	/**

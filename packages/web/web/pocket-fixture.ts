@@ -41,6 +41,8 @@ export function pocketServer(seed: Fields[] = []) {
 		const at = stamp();
 		const note: PocketNote = {
 			id: uuid(made),
+			kind: "text",
+			vault: null,
 			version: 1,
 			title: "",
 			body: "",
