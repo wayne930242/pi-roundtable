@@ -481,7 +481,8 @@ export async function testHost(
 		},
 		stop: async () => {
 			await roundtable.shutdown("test");
-			if (tools) rmSync(tools, { recursive: true, force: true });
+			for (const dir of [tools, defaults.dataDir])
+				if (dir) rmSync(dir, { recursive: true, force: true });
 			tools = undefined;
 		},
 	};

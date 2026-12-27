@@ -1,6 +1,4 @@
-import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { CATALOG } from "./characters/index.ts";
 import { agentClaim } from "./core/agents/agent-claim.ts";
 import { ownerAttachmentDir } from "./core/attachments/attachment-dir.ts";
@@ -66,6 +64,7 @@ import {
 	registeredTools,
 } from "./core/testing/run-tool.ts";
 import { discordSpaceOf } from "./core/testing/team-places.ts";
+import { tempStore } from "./core/testing/temp-store.ts";
 import type {
 	RecordedEvent,
 	TestPluginOptions,
@@ -299,7 +298,7 @@ export async function testPlugin(
 		logger,
 	});
 	services.checkRequires();
-	const attachmentDir = mkdtempSync(join(tmpdir(), "roundtable-test-plugin-"));
+	const store = tempStore("roundtable-test-plugin-");
 	const context: ContributionBase = {
 		logger,
 		env,
@@ -309,7 +308,7 @@ export async function testPlugin(
 		events: sink,
 		conversations,
 		attachments: attachmentPort({
-			dataDir: attachmentDir,
+			dataDir: store.path,
 			registry: () => services.find(CONVERSATIONS),
 			logger,
 		}),
@@ -362,7 +361,7 @@ export async function testPlugin(
 								stop: (channel) => services.get(AGENTS).runtime.stop(channel),
 							},
 							surface: surfaces,
-							attachmentDir: () => attachmentDir,
+							attachmentDir: () => store.path,
 							logger,
 							// As on a host: the given DISCORD's channel context, when the test gives one.
 							channelContext: async (message, read) =>
@@ -461,7 +460,7 @@ export async function testPlugin(
 				addressee: THE_SPEAKER,
 				memory: "speaker",
 				...(runOptions?.workspace ? { workspace: runOptions.workspace } : {}),
-				attachmentDir: ownerAttachmentDir(attachmentDir, channel),
+				attachmentDir: ownerAttachmentDir(store.path, channel),
 				speaker: () => runOptions?.speaker,
 				provenance: () => runOptions?.provenance,
 				byMessage: () => false,
@@ -495,6 +494,7 @@ export async function testPlugin(
 			for (const service of registry.services.toReversed())
 				await service.stop?.();
 			await runtime?.dispose?.();
+			store.remove();
 		},
 	};
 }
