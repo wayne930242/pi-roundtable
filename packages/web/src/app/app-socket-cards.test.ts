@@ -35,6 +35,81 @@ describeDb("the owner app over a real host", () => {
 
 	afterEach(() => app.reset());
 
+	test("a Space question and a typed message with identical text have different authorship", async () => {
+		const tab = await Client.open(app, { "x-actor": "owner" });
+		if (!tab) throw new Error("the owner was refused");
+		try {
+			await tab.take(ofType("ready"));
+			for (const generated of [true, undefined]) {
+				tab.send({
+					type: "send",
+					id: crypto.randomUUID(),
+					room: GUIDE,
+					text: "Check this",
+					generated,
+				});
+				await tab.take(agentReply("guide"));
+				const turn = app.seen.at(-1);
+				expect(turn?.byMessage).toBe(true);
+				expect(turn?.handle?.generated).toBe(generated);
+			}
+		} finally {
+			tab.close();
+		}
+	});
+
+	for (const kind of ["hook", "schedule"] as const)
+		test(`a late answer to a ${kind} question is not a typed message`, async () => {
+			const tab = await Client.open(app, { "x-actor": "owner" });
+			if (!tab) throw new Error("the owner was refused");
+			try {
+				await tab.take(ofType("ready"));
+				app.scripts.set("ask-later", async (request, signal) => {
+					const prompts = app.host.context.surfaces.prompts(
+						request.channel,
+						promptScope(request.speaker),
+					);
+					await prompts?.ask(
+						"Choice",
+						{
+							question: "Which?",
+							options: [{ label: "Blue" }, { label: "Red" }],
+							multi: false,
+							allowOther: false,
+						},
+						signal,
+						{ late: () => "Continue with blue" },
+					);
+					return { ok: true, text: "Asked" };
+				});
+				await app.host.conversations.background({
+					channel: GUIDE,
+					target: "owner",
+					tier: "owner",
+					turnId: crypto.randomUUID(),
+					author: { principalId: ADA_DISCORD, id: ADA_DISCORD, name: "Ada" },
+					text: "ask-later",
+					report: true,
+					cause: { kind, name: "Morning" },
+				});
+				const card = await tab.take(ofType("prompt"));
+				await tab.take(agentReply("guide"));
+				tab.send({
+					type: "answer",
+					prompt: card.prompt.id,
+					answer: { choices: ["Blue"] },
+				});
+				await tab.take(agentReply("guide"));
+				expect(app.seen.at(-1)).toMatchObject({
+					text: "Continue with blue",
+					byMessage: true,
+					handle: { generated: true },
+				});
+			} finally {
+				tab.close();
+			}
+		});
+
 	test("a card reaches every owner socket and an approval runs the call", async () => {
 		const outcomes: unknown[] = [];
 		app.scripts.set("hold-me", async (request, signal) => {
