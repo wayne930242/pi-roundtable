@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.68.2] - 2026-12-28
+
+- Release in lockstep with pi-roundtable 0.68.2 (the phone's bottom bar and the conversation's end around the on-screen keyboard); no package-specific behavior changes.
+
 ## [0.68.1] - 2026-12-27
 
 - Release in lockstep with pi-roundtable 0.68.1 (vault card place and test folders); no package-specific behavior changes.
