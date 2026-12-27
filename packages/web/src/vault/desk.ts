@@ -28,7 +28,6 @@ interface Turn {
 	ended: boolean;
 	cards: number;
 	declined: Set<string>;
-	withheld: Set<string>;
 	grants: Map<string, Grant>;
 }
 interface Grant {
@@ -173,7 +172,6 @@ export class VaultDesk {
 			ended: false,
 			cards: 0,
 			declined: new Set(),
-			withheld: new Set(),
 			grants: new Map(),
 		};
 		this.#turns.set(handle, turn);
@@ -283,7 +281,6 @@ export class VaultDesk {
 			)
 				this.#close(grant);
 		}
-		if (outcome.state === "withheld") turn.withheld.add(use.note);
 		item.ready.resolve();
 		item.answer.resolve(answerOf(outcome, result));
 		this.#notify(use);
@@ -363,7 +360,6 @@ export class VaultDesk {
 			path: use.op.path,
 			state: "sending",
 		});
-		turn.withheld.delete(use.note);
 		item.ready.resolve();
 		this.#notify(use);
 		void this.#deliver(item, login, sent, grant);
@@ -433,9 +429,6 @@ export class VaultDesk {
 						purpose: use.purpose,
 						digest: use.digest,
 					},
-					...(item.turn.withheld.has(use.note) && {
-						previousWithheld: true as const,
-					}),
 				}),
 			...(grant && { consent: { requests: grant.requests } }),
 		};
