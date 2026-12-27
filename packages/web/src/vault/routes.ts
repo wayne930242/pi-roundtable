@@ -8,6 +8,7 @@ import type { PocketStore } from "../pocket/store.ts";
 import type { PocketSync } from "../pocket/sync.ts";
 import type { PocketTasks } from "../pocket/tasks.ts";
 import { vaultCustody } from "./custody.ts";
+import { VaultDesk } from "./desk.ts";
 import { vaultInput } from "./input.ts";
 import { eraseRevoked, VaultStore } from "./store.ts";
 import { VaultError } from "./types.ts";
@@ -15,12 +16,14 @@ import { VaultError } from "./types.ts";
 export class VaultRoutes {
 	readonly custody;
 	readonly consoleHost: string;
+	readonly desk: VaultDesk;
 	constructor(
 		private readonly host: OwnerAppOptions,
 		private readonly sync: PocketSync,
 	) {
 		this.custody = host.vault ?? vaultCustody();
 		this.consoleHost = new URL(host.origin).hostname;
+		this.desk = new VaultDesk(host, sync, this.custody, this.consoleHost);
 	}
 
 	async recover() {
@@ -29,6 +32,7 @@ export class VaultRoutes {
 			this.host.logger.warn({ reason: state.reason }, "vault key unavailable");
 		const team = teamOf(this.host);
 		if (team) await this.#erase(team);
+		await this.desk.recover();
 	}
 
 	async #erase(team: string, note?: { owner: string; id: string }) {
@@ -69,6 +73,12 @@ export class VaultRoutes {
 				access.check,
 			);
 			if (content !== undefined) return json({ content });
+			if (changed && change.kind !== "create")
+				this.desk.invalidate(
+					scope,
+					id,
+					change.kind === "revoke" ? "revoked" : "changed",
+				);
 			if (change.kind === "revoke")
 				await this.#erase(scope.team, { owner: scope.owner, id });
 			if (changed || change.kind === "revoke") this.sync.changed(scope, [id]);

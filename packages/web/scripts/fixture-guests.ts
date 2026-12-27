@@ -148,6 +148,12 @@ export async function guestFixture(port: number): Promise<never> {
 					: URL.parse(request.headers.get("referer") ?? "")
 				)?.searchParams.get("state") ?? 58,
 			);
+			if (
+				state >= 101 &&
+				state <= 121 &&
+				(path === "/favicon.ico" || path === "/api/events")
+			)
+				return new Response(null, { status: 204 });
 			if (path === "/vault-fixture.js" || path === "/vault-fixture.css") {
 				vault ??= vaultScript();
 				const { main, style } = await vault;

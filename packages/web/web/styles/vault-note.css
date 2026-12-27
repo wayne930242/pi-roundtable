@@ -128,8 +128,11 @@ button.vault-preview:hover:not(:disabled) {
 	padding-right: 50px;
 	max-height: 12rem;
 	field-sizing: content;
+	min-height: 48px;
 }
-.vault-entry[data-masked] textarea {
+.vault-editor .vault-entry[data-masked] textarea {
+	height: 48px;
+	resize: none;
 	color: transparent;
 	caret-color: var(--text);
 	-webkit-text-security: disc;
@@ -310,4 +313,8 @@ button.vault-preview:hover:not(:disabled) {
 	padding-left: 18px;
 	margin: 6px 0 20px;
 	line-height: 1.7;
+}
+.note-turn .vault-preview + .note-acts button {
+	min-height: 44px;
+	min-width: 44px;
 }

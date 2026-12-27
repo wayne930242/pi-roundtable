@@ -1,5 +1,5 @@
+import type { VaultUseState } from "../../src/vault/types.ts";
 import { translate as t } from "./messages.ts";
-import type { VaultUseState } from "./vault-contract.ts";
 
 export const reading = (method: string) =>
 	method === "GET" || method === "HEAD";

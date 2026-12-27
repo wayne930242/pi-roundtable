@@ -5,13 +5,13 @@ import {
 	useRef,
 	useState,
 } from "react";
+import type { VaultUse } from "../../src/vault/types.ts";
 import { useCharacters } from "../lib/characters.ts";
 import { useConfig } from "../lib/config.ts";
 import { clock } from "../lib/format.ts";
 import { translate as t } from "../lib/messages.ts";
 import { useKnightName } from "../lib/pocket-knight.ts";
 import { hrefFor } from "../lib/router.ts";
-import type { VaultUse } from "../lib/vault-contract.ts";
 import { reading, resultLabel } from "../lib/vault-results.ts";
 import type { Card, Decision, VaultDesk } from "../lib/vault-uses.ts";
 import { PageCharacter } from "./character.tsx";

@@ -1,4 +1,5 @@
 import type { ServerFrame } from "../../src/api-types.ts";
+import type { VaultUse, VaultUsesPage } from "../../src/vault/types.ts";
 import css from "../styles/vault-uses.css" with { type: "text" };
 import { ApiFailure } from "./api.ts";
 import { store } from "./app-store.ts";
@@ -7,7 +8,6 @@ import { installStyle } from "./lazy-style.ts";
 import type { PocketBook } from "./pocket-book.ts";
 import { navigate } from "./router.ts";
 import { signal } from "./signal.ts";
-import type { VaultUse, VaultUsesPage } from "./vault-contract.ts";
 
 export type Decision = "work" | "once" | "decline" | "stop";
 export interface Card {

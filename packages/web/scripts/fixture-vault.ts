@@ -1,8 +1,7 @@
 // FIXTURE_GUESTS=1, ?state=101..121 in the order of the approved Vault screens.
 import type { PocketNote, RoomMessage, RoomView } from "../src/api-types.ts";
 import { VAULT_SAMPLE as words } from "../src/i18n/zh-tw-vault.ts";
-import type { VaultView } from "../src/vault/types.ts";
-import type { VaultUse, VaultUseState } from "../web/lib/vault-contract.ts";
+import type { VaultUse, VaultUseState, VaultView } from "../src/vault/types.ts";
 import { pocketServer, uuid } from "../web/pocket-fixture.ts";
 
 export const content = "made-up-example-text-not-a-real-key-0001";
@@ -37,8 +36,10 @@ export const rooms: RoomView[] = (
 	name,
 	displayName,
 	home: name === "guide",
-	coordinator: name === "guide",
-	fixedEntry: name === "guide",
+	...(name === "guide" && {
+		coordinator: true as const,
+		fixedEntry: true as const,
+	}),
 	readOnly: false,
 	mode: { yolo: false, longRunning: false },
 	typing: false,
@@ -230,21 +231,23 @@ export function vaultSample(state: number) {
 		if (path === "api/tasks")
 			return { tasks, more: false, rules: rooms.slice(1) };
 		if (path === "api/tasks/status")
-			return {
-				cards: tasks.map(({ id: taskId, assignee: agent, title }) => ({
-					taskId,
-					agent,
-					title,
-					assignmentVersion: 1,
-					conversationId: taskId,
-					status: "running",
-					revision: 1,
-					placement: 1,
-					placedAt: date(),
-					updatedAt: date(),
-					readOnly: false,
-				})),
-			};
+			return state < 120
+				? { cards: [] }
+				: {
+						cards: tasks.map(({ id: taskId, assignee: agent, title }) => ({
+							taskId,
+							agent,
+							title,
+							assignmentVersion: 1,
+							conversationId: taskId,
+							status: "running",
+							revision: 1,
+							placement: 1,
+							placedAt: date(),
+							updatedAt: date(),
+							readOnly: false,
+						})),
+					};
 		for (const one of tasks) {
 			if (path === `api/tasks/${one.id}`) return one;
 			if (path === `api/tasks/${one.id}/sessions/${one.id}/history`) {

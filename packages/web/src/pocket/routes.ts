@@ -17,6 +17,8 @@ import { json } from "../http.ts";
 import type { ResolvedOptions } from "../options.ts";
 import { vaultCustody } from "../vault/custody.ts";
 import { VaultRoutes } from "../vault/routes.ts";
+import { vaultTool } from "../vault/tools.ts";
+import { vaultUseRoutes } from "../vault/use-routes.ts";
 import { type PocketAccess, pocketAccess } from "./access.ts";
 import { ActStore } from "./acts.ts";
 import { besideAction, Cowriting } from "./cowrite.ts";
@@ -94,19 +96,27 @@ export class PocketApi {
 		return this.#vault.recover();
 	}
 
+	observe(context: PluginContext) {
+		this.#vault.desk.observe(context);
+	}
+
 	/** What knights work in the notebooks with. */
 	tools() {
 		const { host } = this.app;
 		const pages = `${host.origin}${host.mount}/${host.extras.routing === "path" ? "" : "#/"}pocket/`;
-		return notebookTools({
+		const tools = notebookTools({
 			notebook: this.notebook,
 			turns: new TurnBook(host, this.notebook),
 			linkOf: (id) => pages + id,
 			logger: host.logger,
 		});
+		if (this.#vault.custody.state().ready)
+			tools.push(vaultTool(this.#vault.desk));
+		return tools;
 	}
 
 	stop() {
+		this.#vault.desk.stop();
 		this.sync.stop();
 		this.#beside.reader.stop();
 	}
@@ -200,6 +210,14 @@ export class PocketApi {
 			} satisfies PocketPage);
 		}
 		if (key === "acts") return this.#acts(request, rest, access);
+		if (key === "uses")
+			return vaultUseRoutes(
+				this.#vault.desk,
+				request,
+				rest,
+				access,
+				this.sync.login(request, admission),
+			);
 		if (action === "vault")
 			return this.#vault.handle(request, parts, access, store, tasks);
 		if (!key || (parts.length > 2 && action !== "suggestions")) throw missing();
@@ -259,6 +277,8 @@ export class PocketApi {
 			command,
 			null,
 		);
+		if (command.kind === "archive" && row.kind === "vault")
+			this.#vault.desk.invalidate(access.scope, id, "archived");
 		return answer(row, stale);
 	}
 }

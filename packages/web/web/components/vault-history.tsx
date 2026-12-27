@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import type { VaultUse, VaultUsesPage } from "../../src/vault/types.ts";
 import { useConfig } from "../lib/config.ts";
 import { clock, dayLabel } from "../lib/format.ts";
 import { frameListeners } from "../lib/frame-taps.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { PocketBook } from "../lib/pocket-book.ts";
 import { useKnightName } from "../lib/pocket-knight.ts";
-import type { VaultUse, VaultUsesPage } from "../lib/vault-contract.ts";
 import { reading, resultLabel } from "../lib/vault-results.ts";
 import { Icon } from "./icons.tsx";
 

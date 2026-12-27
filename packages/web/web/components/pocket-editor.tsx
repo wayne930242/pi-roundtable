@@ -74,7 +74,7 @@ export default function PocketEditor({ id }: { id: string }) {
 	if (book && (id === NEW_VAULT || paper?.vault))
 		return (
 			<VaultEditor
-				key={`${book.owner}:${paper?.vault?.contentVersion}:${paper?.vault?.state}`}
+				key={`${book.owner}:${id}:${paper?.vault?.contentVersion}:${paper?.vault?.state}`}
 				book={book}
 				paper={paper}
 				back={back}
