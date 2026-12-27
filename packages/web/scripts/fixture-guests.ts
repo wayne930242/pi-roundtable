@@ -150,7 +150,7 @@ export async function guestFixture(port: number): Promise<never> {
 			);
 			if (
 				state >= 101 &&
-				state <= 121 &&
+				state <= 122 &&
 				(path === "/favicon.ico" || path === "/api/events")
 			)
 				return new Response(null, { status: 204 });
@@ -172,7 +172,7 @@ export async function guestFixture(port: number): Promise<never> {
 				});
 			}
 			if (path === "/") {
-				if (state >= 101 && state <= 121) {
+				if (state >= 101 && state <= 122) {
 					vault ??= vaultScript();
 					await vault;
 					return new Response(

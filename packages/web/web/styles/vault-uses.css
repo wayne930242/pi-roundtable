@@ -134,7 +134,8 @@
 	font: 0.8125rem / 19px var(--mono, monospace);
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
-	unicode-bidi: isolate;
+	direction: ltr;
+	unicode-bidi: bidi-override;
 	color: inherit;
 }
 .vault-operation code:first-of-type {

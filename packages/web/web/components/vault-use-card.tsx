@@ -54,11 +54,26 @@ function Heading({
 		</header>
 	);
 }
+/** Keep the signed request intact. Spell out invisible characters only where the owner reads it. */
+function visibleText(text: string, body = false) {
+	return text.replace(
+		/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Zs}\p{Default_Ignorable_Code_Point}\u2800]/gu,
+		(char) => {
+			if (
+				char === " " ||
+				(body ? char === "\n" || char === "\t" : /\p{Zs}/u.test(char))
+			)
+				return char;
+			const code = (char.codePointAt(0) ?? 0).toString(16).toUpperCase();
+			return code.length > 4 ? `\\u{${code}}` : `\\u${code.padStart(4, "0")}`;
+		},
+	);
+}
 function Note({ title }: { title: string }) {
 	return (
 		<p className="vault-using">
 			<Icon name="lock" size={17} />
-			{t("Using “{title}”", { title })}
+			{t("Using “{title}”", { title: visibleText(title) })}
 		</p>
 	);
 }
@@ -100,7 +115,7 @@ function Ask({ desk, card: { use }, name }: Props) {
 						t("Work you assigned in the main conversation")
 					) : (
 						<a href={hrefFor("tasks", `task:${work.id}`)}>
-							{work.title}
+							{visibleText(work.title)}
 							<Icon name="chevron" size={16} />
 						</a>
 					)
@@ -115,7 +130,7 @@ function Ask({ desk, card: { use }, name }: Props) {
 				</span>
 				<strong>{host}</strong>
 				<code>
-					{method} {ask.path}
+					{method} {visibleText(ask.path)}
 				</code>
 				{ask.body !== null && (
 					<>
@@ -128,20 +143,35 @@ function Ask({ desk, card: { use }, name }: Props) {
 							{look ? t("Hide body") : t("View body")}
 							<Icon name="down" />
 						</button>
-						{look && <code>{ask.body}</code>}
+						{look && (
+							<>
+								{ask.contentType && (
+									<code>Content-Type: {visibleText(ask.contentType)}</code>
+								)}
+								<code>{visibleText(ask.body, true)}</code>
+							</>
+						)}
 					</>
 				)}
 			</div>
 			<Note title={noteTitle} />
-			<p>{t("{name} says: {purpose}", { name, purpose: ask.purpose })}</p>
+			<p>
+				{t("{name} says: {purpose}", {
+					name,
+					purpose: visibleText(ask.purpose),
+				})}
+			</p>
+			{previousWithheld && (
+				<small>
+					{t("The last answer contained sensitive data. Please decide again.")}
+				</small>
+			)}
 			<small>
-				{previousWithheld
-					? t("The last answer contained sensitive data. Please decide again.")
-					: read
-						? t(
-								"Allowing this work also allows further reads without asking again.",
-							)
-						: t("Changes always require your approval.")}
+				{read
+					? t(
+							"Allowing this work also allows further reads without asking again.",
+						)
+					: t("Changes always require your approval.")}
 			</small>
 			<div className="vault-decisions" data-read={read || undefined}>
 				{read && decide("work", t("Allow for this work"))}
@@ -177,7 +207,9 @@ function Consent({ desk, card: { use, ended }, name }: Props) {
 				{consent.requests.map((row) => (
 					<li key={row.id}>
 						<code>{row.method}</code>
-						<code>{row.path ?? t("Read data")}</code>
+						<code>
+							{row.path === undefined ? t("Read data") : visibleText(row.path)}
+						</code>
 						<span data-state={row.state}>
 							{row.state === "sending" ? (
 								<>
@@ -194,7 +226,11 @@ function Consent({ desk, card: { use, ended }, name }: Props) {
 				))}
 			</ul>
 			{ended ? (
-				<small>{t("The work permission has ended.")}</small>
+				use.state === "withheld" ? (
+					<Result use={use} name={name} />
+				) : (
+					<small>{t("The work permission has ended.")}</small>
+				)
 			) : (
 				<button
 					type="button"
@@ -236,6 +272,7 @@ function details(use: VaultUse, name: string): [IconName, string] {
 		case "answered":
 			return ["check", t("{name} will continue", { name })];
 		case "withheld":
+			if (use.why === "stopped") return ["stop", t("You pressed Stop.")];
 			return [
 				"shield",
 				use.why && !["sensitive", "not-text", "too-large"].includes(use.why)

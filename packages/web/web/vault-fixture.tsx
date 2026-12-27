@@ -91,6 +91,7 @@ const target = new Map([
 	[105, ".vault-actions button"],
 	[110, ".pocket-head button[aria-haspopup]"],
 	[114, ".vault-body"],
+	[122, ".vault-body"],
 	[117, ".vault-editor .danger"],
 	[119, ".vault-stop"],
 ]).get(state);
