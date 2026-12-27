@@ -255,12 +255,17 @@ button.vault-wait:hover:not(:disabled) {
 	border-radius: 14px;
 	border: 0;
 	color: var(--accent-ink);
-	background: var(--accent-soft);
+	background: var(--surface-2);
 	text-align: left;
 	font-size: 0.9375rem;
 }
 button.vault-wait:hover:not(:disabled) {
 	background: var(--surface-3);
+}
+.task-column button.vault-wait {
+	width: 100%;
+	margin: 4px 0 8px;
+	min-height: 52px;
 }
 .vault-wait svg:last-child {
 	margin-left: auto;

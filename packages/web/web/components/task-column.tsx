@@ -18,6 +18,7 @@ import { taskDirectory } from "../lib/task-board-model.ts";
 import type { useTaskBook } from "../lib/task-board-reads.ts";
 import { keyForTask, matchesTarget } from "../lib/task-view.ts";
 import { useUnreadCounts } from "../lib/unread-map.ts";
+import { useVault } from "../lib/vault-live.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { segmentKey } from "../lib/work-segment.ts";
 import css from "../styles/task-column.css" with { type: "text" };
@@ -223,7 +224,13 @@ export function TaskColumn(props: Props) {
 			</button>
 		</p>
 	);
-	const waiting = !!cards.length && <WaitingButton rows={cards} work="index" />;
+	const waitCount = cards.length + (useVault()?.waiting.length ?? 0);
+	const waiting = waitCount > 0 && (
+		<>
+			<VaultWait />
+			{!!cards.length && <WaitingButton rows={cards} work="index" />}
+		</>
+	);
 	return (
 		<nav
 			ref={nav}
@@ -243,7 +250,6 @@ export function TaskColumn(props: Props) {
 					onChange={setTyped}
 					label={t("Search tasks and conversations")}
 				/>
-				<VaultWait />
 				{!past && failure}
 				<div className="column-views">
 					<div
@@ -256,7 +262,7 @@ export function TaskColumn(props: Props) {
 							<section>
 								<h2>
 									{heading("waiting")}{" "}
-									<span className="task-count">{cards.length}</span>
+									<span className="task-count">{waitCount}</span>
 								</h2>
 								{waiting}
 							</section>
@@ -267,7 +273,7 @@ export function TaskColumn(props: Props) {
 									{heading(id)}{" "}
 									{id !== "recent" && (
 										<span className="task-count">
-											{rows.length + (id === "waiting" ? cards.length : 0)}
+											{rows.length + (id === "waiting" ? waitCount : 0)}
 										</span>
 									)}
 								</h2>

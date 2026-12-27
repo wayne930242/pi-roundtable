@@ -232,21 +232,23 @@ export function vaultSample(state: number) {
 		if (path === "api/tasks")
 			return { tasks, more: false, rules: rooms.slice(1) };
 		if (path === "api/tasks/status")
-			return {
-				cards: tasks.map(({ id: taskId, assignee: agent, title }) => ({
-					taskId,
-					agent,
-					title,
-					assignmentVersion: 1,
-					conversationId: taskId,
-					status: "running",
-					revision: 1,
-					placement: 1,
-					placedAt: date(),
-					updatedAt: date(),
-					readOnly: false,
-				})),
-			};
+			return state < 120
+				? { cards: [] }
+				: {
+						cards: tasks.map(({ id: taskId, assignee: agent, title }) => ({
+							taskId,
+							agent,
+							title,
+							assignmentVersion: 1,
+							conversationId: taskId,
+							status: "running",
+							revision: 1,
+							placement: 1,
+							placedAt: date(),
+							updatedAt: date(),
+							readOnly: false,
+						})),
+					};
 		for (const one of tasks) {
 			if (path === `api/tasks/${one.id}`) return one;
 			if (path === `api/tasks/${one.id}/sessions/${one.id}/history`) {
