@@ -1,4 +1,7 @@
 export const ZH_TW_VAULT: Readonly<Record<string, string>> = {
+	"A new Vault note": "新的 Vault 筆記",
+	"Waiting for your consent": "等你同意",
+	"Seconds before hiding": "自動收起前剩餘秒數",
 	"New Vault note": "新增 Vault 筆記",
 	"Vault note": "Vault 筆記",
 	"Unavailable: no key file on the host.": "還不能用，主機上沒有鑰匙檔",
@@ -87,7 +90,7 @@ export const ZH_TW_VAULT: Readonly<Record<string, string>> = {
 	"{name} finished reading": "{name} 查完了",
 	"{name} is reading data": "{name} 正在查資料",
 	"{count} requests": "共 {count} 次",
-	"{count} of 20 requests": "{count}／20 次",
+	"{count} of 20 requests": "{count} / 20 次",
 	"Read data": "查資料",
 	Sending: "正在送",
 	Received: "已收到",

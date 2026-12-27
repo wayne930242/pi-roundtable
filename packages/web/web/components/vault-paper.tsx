@@ -78,6 +78,7 @@ function Open({
 	const [error, setError] = useState("");
 	const [copied, setCopied] = useState(false);
 	const [visible, setVisible] = useState<{ text: string; until: number }>();
+	const [left, setLeft] = useState(30);
 	const running = useRef(false);
 	const clear = () => {
 		setVisible(undefined);
@@ -86,9 +87,12 @@ function Open({
 	const { offline, visit } = usePrivateVisit(clear);
 	useEffect(() => {
 		if (!visible) return;
+		// The page disables animations for reduced motion. The clock still advances in whole seconds.
 		const tick = setInterval(() => {
-			if (Date.now() >= visible.until) setVisible(undefined);
-		}, 500);
+			const seconds = Math.ceil((visible.until - Date.now()) / 1000);
+			if (seconds <= 0) setVisible(undefined);
+			else setLeft(seconds);
+		}, 250);
 		return () => clearInterval(tick);
 	}, [visible]);
 	async function run(action: "show" | "copy" | "toggle" | "revoke") {
@@ -112,7 +116,10 @@ function Open({
 				if (action === "copy") {
 					await navigator.clipboard.writeText(content);
 					if (present()) setCopied(true);
-				} else setVisible({ text: content, until: Date.now() + 30000 });
+				} else {
+					setLeft(30);
+					setVisible({ text: content, until: Date.now() + 30000 });
+				}
 			} else {
 				clear();
 				const { note, stale } = await book.server.change(
@@ -184,7 +191,16 @@ function Open({
 							{visible ? (
 								<>
 									<div className="vault-value">{visible.text}</div>
-									<div className="vault-meter" />
+									<div
+										className="vault-meter"
+										role="progressbar"
+										aria-valuemin={0}
+										aria-valuemax={30}
+										aria-valuenow={left}
+										aria-label={t("Seconds before hiding")}
+									>
+										<span style={{ transform: `scaleX(${left / 30})` }} />
+									</div>
 									<small>
 										{t("Hidden after 30 seconds or when you leave this page.")}
 									</small>
@@ -239,7 +255,7 @@ function Open({
 					) : (
 						<>
 							<div className="vault-broken">
-								<Icon name={state === "locked" ? "lock" : "stop"} />
+								<Icon name={state === "locked" ? "lock" : "prohibited"} />
 								<div>
 									<strong>{stateLabel(state)}</strong>
 									<p>

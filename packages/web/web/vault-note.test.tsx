@@ -218,6 +218,11 @@ test("copy uses open without revealing the value; the reveal ends after 30 secon
 		privatePage();
 		await button("Show content");
 		await f.shown(".vault-value", secret);
+		const meter = await f.shown('.vault-meter[role="progressbar"]');
+		expect(meter.getAttribute("aria-valuenow")).toBe("30");
+		now.mockReturnValue(start + 15500);
+		await f.page.act(() => Bun.sleep(600));
+		expect(meter.getAttribute("aria-valuenow")).toBe("15");
 		now.mockReturnValue(start + 31000);
 		await f.page.act(() => Bun.sleep(1100));
 		privatePage();

@@ -14,6 +14,7 @@ import { type PageTab, tabKey, UnderHead } from "../lib/page-tab.ts";
 import { navigate } from "../lib/router.ts";
 import { useFocusBack, useSheetAt } from "../lib/sheet-at.ts";
 import { targetKey, targetOf } from "../lib/task-view.ts";
+import { useTaskConsent } from "../lib/vault-live.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
 import { CompletedCount } from "./campaign-history.tsx";
 import type { SchedulesEntry } from "./entry-schedules.tsx";
@@ -217,6 +218,7 @@ export function TaskPage({
 	const { panes } = useConfig();
 	const connects = useSelector((app) => app.connects);
 	const state = usePageState(board);
+	const consent = useTaskConsent(state?.view.task.id);
 	const back = usePageBack();
 	const draft = useTaskDrafts(writes.onSend, writes.onFirst);
 	// The page stays drawn under the list on the way back, and its menu does not.
@@ -270,7 +272,7 @@ export function TaskPage({
 				agent={view.task.assignee}
 				title={view.title}
 				who={view.task.assignee?.name}
-				note={state.note}
+				note={consent ? t("Waiting for your consent") : state.note}
 				menu={{
 					ref: menuButton,
 					hold: (button) => {
