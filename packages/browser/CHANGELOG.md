@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-12-27
+
+### Added
+
+- `pi-roundtable/kit`, the browser and the sandbox now share `isPublicAddress`, which checks whether an IP address is public. The shell holds reads of `*.vault-key` files for approval by default.
+
 ## [0.67.1] - 2026-12-27
 
 - Release in lockstep with pi-roundtable 0.67.1 (guest entry over https and clearer Space cards); no package-specific behavior changes.

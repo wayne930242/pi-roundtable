@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-12-27
+
+### Added
+
+- Tools can check `ToolTurn.byMessage` for the owner's own words and use `ToolTurn.waitForOwner` to pause the turn's clock while waiting for a reply. The web app uses `ownQuestion` to distinguish answers to the owner's own work from answers to scheduled or unsolicited questions, even after the original turn ends.
+- `TaskLedger.ownWork` lets a tool verify the owner's current assignment again under lock. The web app excludes tasks started by Space buttons, and a background report delivered to a task now carries its author's name when no other cause was given.
+- `pi-roundtable/kit`, the browser and the sandbox now share `isPublicAddress`, which checks whether an IP address is public. The shell holds reads of `*.vault-key` files for approval by default.
+- Owners can keep encrypted notes in the notebook with `WebConsoleOptions.vault.keyFile`. Only the owner's open request returns the content. `ConfigView` tells the owner whether the host could read its key file. Knights see only the title, destination and format checks. With the owner's consent, `notebook_use` sends a request to the service named on the note. The owner can allow one request or up to twenty reads in the same turn, and stop further reads at any time. The store now supplies `Agent.createdAt` so a new knight with the same name cannot use the old knight's consent.
+- Owners can save a Vault note in the notebook, check its use history and revoke it. The main conversation asks before a knight can use it, with a choice to allow one read or further reads during the same work. Writes always need separate approval.
+
 ## [0.67.1] - 2026-12-27
 
 ### Fixed
