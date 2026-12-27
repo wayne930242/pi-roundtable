@@ -124,6 +124,15 @@ test("entity, byte escape and two-layer echoes are withheld, including inside JS
 		expect(answer(`token${escaped}-echo`, [], `token${plain}-echo`)).toEqual(
 			hidden,
 		);
+	const words = "correct horse battery+staple";
+	for (const echo of [
+		new URLSearchParams({ key: words }).toString(),
+		`/login?error=1&key=${words.replaceAll(" ", "+")}`,
+		words.replaceAll(" ", "&nbsp;"),
+	]) {
+		expect(answer(echo, [], words)).toEqual(hidden);
+		expect(answer("ok", ["Location", echo], words)).toEqual(hidden);
+	}
 	const plus = "~~~>>>~~~>>>";
 	const encoded = encodeURIComponent(Buffer.from(plus).toString("base64"));
 	expect(encoded).toContain("%2B");

@@ -36,8 +36,9 @@ export function vaultTool(desk: VaultDesk) {
 					Array.from(purpose).length > 300
 				)
 					throw new ToolRefusal("Invalid purpose. Give 1 to 300 characters.");
-				// On the card, a second line could pass for the host's own words.
-				const line = purpose.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim();
+				// On the card, a second line could pass for the host's own words, and a long run of
+				// spaces wraps into one.
+				const line = purpose.replace(/[\p{Cc}\p{Z}\u2800]+/gu, " ").trim();
 				if (!line) throw new ToolRefusal("Invalid purpose.");
 				return await desk.ask(turn, uuid(id), { ...rest, method }, line);
 			} catch (error) {

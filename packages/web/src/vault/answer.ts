@@ -22,10 +22,11 @@ const ENTITIES: Record<string, string> = {
 	gt: ">",
 	quot: '"',
 	apos: "'",
+	nbsp: " ",
 };
 const PERCENT = "%([\\da-f]{2})";
 const BACKSLASH = "\\\\(?:u([\\da-f]{4})|x([\\da-f]{2})|([\"'\\\\/]))";
-const ENTITY = "&(?:#x([\\da-f]+)|#(\\d+)|(amp|lt|gt|quot|apos));?";
+const ENTITY = "&(?:#x([\\da-f]+)|#(\\d+)|(amp|lt|gt|quot|apos|nbsp));?";
 
 /** Undefined where nothing was escaped, so that unchanged text is not searched again. */
 function replacing(pattern: string, decode: (groups: string[]) => string) {
@@ -59,6 +60,8 @@ function runs(pattern: RegExp, encoding: "hex" | "base64", offset: number) {
  * so hex is read from both origins and base64 from each of the four. */
 const DECODERS: readonly Decoder[] = [
 	replacing(PERCENT, percent),
+	// Form encoding writes a space as "+"; the plain decoder above keeps a real one.
+	replacing(`\\+|${PERCENT}`, ([hex]) => (hex ? percent([hex]) : " ")),
 	replacing(BACKSLASH, backslash),
 	replacing(ENTITY, entity),
 	replacing(`${PERCENT}|${BACKSLASH}|${ENTITY}`, ([a, ...rest]) =>
