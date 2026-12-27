@@ -456,6 +456,7 @@ async function build(
 		rooms ? settings.uploadMaxBytes + UPLOAD_FRAMING_BYTES : undefined,
 	);
 	if (guest) http.push(guest.route);
+	app?.pocket?.observe(context);
 	return {
 		...(rooms ? webTools(slots, app) : {}),
 		services: [

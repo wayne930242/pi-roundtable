@@ -1,6 +1,7 @@
 import type { SQL, TransactionSQL } from "bun";
 import { bad } from "../app/api-http.ts";
 import { missing } from "../app/task-http.ts";
+import { dropWaiting } from "../vault/store.ts";
 import { type Act, changeOf, isMade, recordAct } from "./acts.ts";
 import {
 	bodyField,
@@ -220,6 +221,8 @@ export class PocketStore {
 			title=${title}, body=${body}, title_key=${titleKey({ title, body })}, color=${color}, pinned=${pinned},
 			archived_at=${archived === old.archived ? tx`archived_at` : archived ? tx`clock_timestamp()` : tx`NULL`}
 			WHERE team_id=${team} AND owner_id=${owner} AND id=${id}`;
+		if (old.kind === "vault" && command.kind === "archive")
+			await dropWaiting(tx, this.scope, id, "archived");
 		await moveSuggestions(tx, this.scope, id, old.body, body);
 		if (act)
 			await recordAct(tx, this.scope, act, {
