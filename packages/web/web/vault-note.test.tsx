@@ -172,6 +172,8 @@ test("wall and editor show only metadata; open is temporary and history paginate
 	await f.shown(".vault-value", secret);
 	await f.page.act(() => {
 		window.dispatchEvent(new Event("pagehide"));
+		// A page snapshot can happen before React flushes the state update.
+		expect(document.body.textContent).not.toContain(secret);
 	});
 	privatePage();
 	expect(f.page.container.querySelectorAll(".vault-history li")).toHaveLength(

@@ -64,6 +64,8 @@ const ALLOWED: Record<string, string> = {
 		"the edit routes suites' owner scope, a test fixture",
 	'packages/web/src/testing/team-routes-host.ts: tier: "owner"':
 		"the team routes suites' owner scope, a test fixture",
+	'packages/web/src/testing/vault-turn.ts: tier: "owner"':
+		"the vault suites' owner speaker, a test fixture",
 	'packages/web/src/testing/web-plugin-host.ts: tier: "owner"':
 		"the web plugin suites' owner scope, a test fixture",
 	'examples/echo-runtime.ts: ?? "owner"':

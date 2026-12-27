@@ -1,4 +1,4 @@
-// FIXTURE_GUESTS=1, ?state=101..121 in the order of the approved Vault screens.
+// FIXTURE_GUESTS=1, ?state=101..121 in frame order; 122 exercises text direction in a write.
 import type { PocketNote, RoomMessage, RoomView } from "../src/api-types.ts";
 import { VAULT_SAMPLE as words } from "../src/i18n/zh-tw-vault.ts";
 import type { VaultUse, VaultUseState, VaultView } from "../src/vault/types.ts";
@@ -120,7 +120,7 @@ const tasks = [
 	task("deck", words.deck, "reader"),
 ];
 export function vaultSample(state: number) {
-	const write = [112, 114, 120, 121].includes(state);
+	const write = [112, 114, 120, 121, 122].includes(state);
 	const form = state === 102 || state === 103;
 	const list =
 		state === 110
@@ -173,8 +173,18 @@ export function vaultSample(state: number) {
 	};
 	const ask = {
 		path: write ? "/v1/orders" : state === 113 ? report : first,
-		body: write ? body : null,
-		contentType: write ? "application/json" : null,
+		body:
+			state === 122
+				? "memo=\u202E&001=tnuoma&amount=9000&name=\u05D0&ref=21\u200B\u2800"
+				: write
+					? body
+					: null,
+		contentType:
+			state === 122
+				? "application/x-www-form-urlencoded"
+				: write
+					? "application/json"
+					: null,
 		purpose: write ? words.write : state === 113 ? words.report : words.read,
 		digest: "fixture",
 	};
@@ -231,7 +241,7 @@ export function vaultSample(state: number) {
 		if (path === "api/tasks")
 			return { tasks, more: false, rules: rooms.slice(1) };
 		if (path === "api/tasks/status")
-			return state < 120
+			return state < 120 || state === 122
 				? { cards: [] }
 				: {
 						cards: tasks.map(({ id: taskId, assignee: agent, title }) => ({

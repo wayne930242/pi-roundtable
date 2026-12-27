@@ -162,12 +162,88 @@ test("writes show the plain body on demand and never offer work; a stale press s
 });
 test("a previous withheld result changes the warning, not the decision", async () => {
 	const ctl = await boot({ ...waiting("HEAD"), previousWithheld: true });
-	await f.shown(".vault-use", "contained sensitive data");
+	const card = await f.shown(".vault-use", "contained sensitive data");
+	expect(card.textContent).toContain("further reads without asking again");
 	await press("Decline");
 	expect(ctl.sent[0]).toMatchObject({
 		body: { decision: "decline", digest: "printed" },
 	});
 });
+test("the rendered operation spells out hidden text without changing the decision digest", async () => {
+	const op = waiting("POST");
+	const ctl = await boot({
+		...op,
+		work: { ...op.work, title: "task\u2028t" },
+		noteTitle: "note\u2800n",
+		ask: {
+			...op.ask,
+			path: "/orders?m=\u202E&21=di&id=99",
+			body: "memo=\u202E&001=tnuoma&amount=9000\n\t\u05D0\u00a0\uFE0F\u200B\r",
+			contentType: "application/\u2066json",
+			purpose: "purpose\n\u2029\t\u0001",
+		},
+	});
+	const card = await f.shown(".vault-use", "Changes data");
+	await press("View body");
+	for (const shown of [
+		"/orders?m=\\u202E&21=di&id=99",
+		"memo=\\u202E&001=tnuoma&amount=9000\n\t\u05D0\\u00A0\\uFE0F\\u200B\\u000D",
+		"application/\\u2066json",
+		"purpose\\u000A\\u2029\\u0009\\u0001",
+		"task\\u2028t",
+		"note\\u2800n",
+	])
+		expect(card.textContent).toContain(shown);
+	await press("Allow once");
+	expect(ctl.sent[0]).toMatchObject({
+		body: { decision: "once", digest: "printed" },
+	});
+});
+test("live read paths show otherwise invisible characters", async () => {
+	const op = live();
+	op.consent.requests = [
+		{
+			id: uuid(10),
+			method: "GET",
+			path: "/read\u200B\u2800",
+			state: "answered",
+		},
+	];
+	await boot(op);
+	const card = await f.shown(".vault-use li", "/read");
+	expect(card.textContent).toContain("/read\\u200B\\u2800");
+});
+for (const why of [
+	"stopped",
+	"login",
+	"changed",
+	"reassigned",
+	"revoked",
+	"archived",
+	"restart",
+	"ended",
+	"sensitive",
+	"too-large",
+	"not-text",
+])
+	test(`a withheld answer after ${why} never claims that the request was not sent`, async () => {
+		const ctl = await boot(why === "stopped" ? live() : waiting());
+		await f.shown(".vault-use", path);
+		await ctl.refresh({
+			...waiting(),
+			state: "withheld",
+			why,
+			ask: undefined,
+			gone: true,
+		});
+		const card = await f.shown(".vault-result");
+		expect(card.textContent).not.toContain("Nothing was sent");
+		if (why === "stopped") {
+			expect(card.textContent).toContain("Answer withheld");
+			expect(card.textContent).toContain("You pressed Stop");
+		}
+		if (why === "login") expect(card.textContent).toContain("You signed out");
+	});
 test("expiry removes the decision, task link and count without a socket frame", async () => {
 	const ctl = await boot(waiting("GET", 750));
 	await f.shown(".vault-use button", "Just once");

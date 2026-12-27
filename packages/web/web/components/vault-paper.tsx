@@ -80,7 +80,10 @@ function Open({
 	const [visible, setVisible] = useState<{ text: string; until: number }>();
 	const [left, setLeft] = useState(30);
 	const running = useRef(false);
+	const value = useRef<HTMLDivElement>(null);
 	const clear = () => {
+		// A pagehide snapshot may be taken before React commits the next render.
+		if (value.current) value.current.textContent = "";
 		setVisible(undefined);
 		setCopied(false);
 	};
@@ -190,7 +193,9 @@ function Open({
 						<>
 							{visible ? (
 								<>
-									<div className="vault-value">{visible.text}</div>
+									<div ref={value} className="vault-value">
+										{visible.text}
+									</div>
 									<div
 										className="vault-meter"
 										role="progressbar"

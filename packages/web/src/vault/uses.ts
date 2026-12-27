@@ -274,9 +274,18 @@ export class Uses {
 	): Promise<VaultUsesPage> {
 		const { sql } = this;
 		const { note, before, ids } = filter;
-		const rows: (Omit<VaultUse, "work"> & { task: string | null })[] =
+		// Only a service answer supersedes an earlier warning. A decline or failed send does not.
+		const rows: (Omit<VaultUse, "work"> & {
+			task: string | null;
+			sensitive: boolean | null;
+		})[] =
 			await sql`SELECT u.id::text, u.note_id::text AS note,n.title AS "noteTitle",u.agent,u.task_id AS task,
 			u.host,u.method,u.state,u.why,u.http_status AS "httpStatus",
+			CASE WHEN ${!!ids} AND u.state='waiting' THEN (
+				SELECT p.state='withheld' AND p.why='sensitive' FROM web_vault_uses p
+				WHERE (p.team_id,p.owner_id,p.note_id)=(u.team_id,u.owner_id,u.note_id)
+				AND p.state IN ('answered','withheld') ORDER BY p.created_at DESC,p.id DESC LIMIT 1
+			) END AS sensitive,
 			to_char(u.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",
 			to_char(u.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "expiresAt"
 			FROM web_vault_uses u JOIN web_pocket_notes n ON (n.team_id,n.owner_id,n.id)=(u.team_id,u.owner_id,u.note_id)
@@ -286,10 +295,15 @@ export class Uses {
 			ORDER BY u.created_at DESC,u.id DESC ${ids ? sql`` : sql`LIMIT 11`}`;
 		const last = !ids && rows.length > 10 ? rows[9] : undefined;
 		return {
-			uses: rows.slice(0, ids ? rows.length : 10).map(({ task, ...row }) => ({
-				...row,
-				work: task ? { kind: "task", id: task, title: "" } : { kind: "direct" },
-			})),
+			uses: rows
+				.slice(0, ids ? rows.length : 10)
+				.map(({ task, sensitive, ...row }) => ({
+					...row,
+					...(sensitive && { previousWithheld: true as const }),
+					work: task
+						? { kind: "task", id: task, title: "" }
+						: { kind: "direct" },
+				})),
 			next: last ? `${last.createdAt}.${last.id}` : null,
 		};
 	}
