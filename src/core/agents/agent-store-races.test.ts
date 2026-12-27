@@ -37,6 +37,7 @@ function fakeDatabase() {
 			if (agents.has(name)) return [];
 			const row: AgentRow = {
 				name,
+				created_at: new Date(),
 				display_name: v[2] ?? "",
 				prompt: v[3] ?? "",
 				avatar_prompt: v[4] ?? "",
