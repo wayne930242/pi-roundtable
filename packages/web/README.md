@@ -21,7 +21,7 @@ Then only a person whose principal holds the owner role gets in.
 
 - [Requirements](#requirements) and [Install](#install)
 - [The owner app](#the-owner-app): rooms, cards, [modes](#modes-yolo-and-long-running), [dispatch threads](#dispatch-threads), [incoming webhooks](#incoming-webhooks), [pins and folders](#pins-and-folders), [the chat home](#the-chat-home), [uploads](#uploads), [characters](#characters-in-the-page), [the Camelot look](#the-camelot-look), [the round table](#the-round-table), [the files pane](#the-files-pane)
-- [The task board](#the-task-board) and [reading archived conversations](#reading-archived-conversations)
+- [The task board](#the-task-board), [vault notes](#vault-notes) and [reading archived conversations](#reading-archived-conversations)
 - Spaces: [knights and the Space Builder](#knights-and-the-space-builder), [daily totals](#daily-totals) and [guests](#guests-in-shared-spaces)
 - [Members and the gate](#members-and-the-gate): [who is let in](#who-is-let-in), what each tier sees, and the steps owed before the app opens
 - [Install on a device](#install-on-a-device) and [Notifications](#notifications)
@@ -421,7 +421,7 @@ Creating a note from a task copies its title and description once. Later edits t
 The note shows the task's current status only while the owner can read the task.
 Archiving or restoring one does not change the other.
 
-**Every knight can read and change all notes of the owner it works for**, with the tools `notebook_search`, `notebook_read`, `notebook_create`, `notebook_update`, `notebook_archive` and `notebook_show`.
+**Every knight can read and change all notes of the owner it works for**, except the content of [vault notes](#vault-notes), with the tools `notebook_search`, `notebook_read`, `notebook_create`, `notebook_update`, `notebook_archive` and `notebook_show`.
 What it reads goes to its model. A change takes effect at once, without a confirmation, and a knight can archive a note but not delete one.
 A turn reaches the notebook of the owner whose message, task or schedule it acts for. The turn of a Webhook post reaches the notebook of the host's one owner, and none on a host with several. The turns of admins and members have none of the tools.
 What the tools read and write is hidden from other people's turns in the same conversation. What the knight says in its reply is not.
@@ -494,6 +494,47 @@ A closing records the result, evidence and unfinished work without completing th
 Timed standing tasks also need the host's scheduler to pick up `TASK_LEDGER`.
 Each scheduled run that dispatches opens its own campaign from the owner's confirmed handoff and keeps the standing task's to-do board.
 The owner can pause or remove the schedule and continue manually.
+
+## Vault notes
+
+A vault note keeps one secret, such as an API key, encrypted in the notebook.
+Knights see its title, the site it is for, its length and a fixed list of format checks, never the content.
+A knight can ask to use it, and the host sends the request with the content only after the owner allows it on a card.
+
+Vault notes need `appearance.pocket` and a key file that you make yourself, as the account that runs the host:
+
+```sh
+(umask 077; openssl rand 32 | openssl base64 -A | tr '+/' '-_' | tr -d '=' > /path/to/notes.vault-key)
+```
+
+Pass the absolute path as `vault: { keyFile: "/path/to/notes.vault-key" }` and restart the host.
+The host never creates the file. Without a usable one it starts as usual, and the notebook says why no vault note can be made.
+**Keep a copy of the key file somewhere else.** Without it nobody can open the notes, and a database backup does not contain it.
+To change keys, put the new key on the first line and leave the old one below it. New content uses the first key. Remove an old key only after the content of every note that uses it has been entered again.
+
+### Who can use one
+
+A note names one HTTPS host and says whether the content goes as a bearer token or in a header of a given name.
+A note with no host is only kept, and knights cannot use it.
+Requests are for reading unless the owner allows changes on the note.
+
+A knight asks with `notebook_use`, in work the owner gave the coordinator directly or in a task the owner assigned, or started after the coordinator drafted it.
+Turns of schedules, webhooks, other knights, temp knights, members and external AI clients cannot ask.
+The card appears in the coordinator's conversation and shows the knight, the site, the method, the path, any body, and what the knight says it is for. It lapses after five minutes.
+Yolo mode never answers it.
+
+- **Allow for this work** covers this request and further reads with the same note by the same knight in the same turn, up to 20 in all. The card lists each one and has **Stop**. A new message from the owner ends it too.
+- **Just once** covers this request alone. A request that changes data always asks.
+
+Before sending, the host checks the work, the login and the note again. It sends each request once, only to public addresses, and follows no redirect.
+**Revoke** on the note stops its use at once and erases the content, but cannot call back a request already sent, and does not cancel the key at the other site. Older database backups keep the encrypted content until they expire.
+
+### What it does not protect
+
+- **A knight that searches the host.** The key file is readable by the account that runs the host, and so is the memory of the host. A knight with a shell there can reach both. The [shell rule](../../docs/plugins.md#the-shell-rule) asks before a command that reads a `*.vault-key` file, but do not count on that against a knight that tries to avoid it.
+- **Someone who can act as the owner.** With `auth: "none"` or `"password"`, a knight with a shell can open the notes or press the card, as the [threat model](#threat-model) explains.
+- **What the other site does with it.** The host holds back an answer that contains the content, or 12 characters of it in a row, also when it is encoded in a common way. A site that repeats it in an unusual form, or in shorter pieces, gets past this check.
+- **What the answer says.** The knight gets every other answer in full, so its model and the conversation's transcript have it.
 
 ## Knights and the Space Builder
 

@@ -153,7 +153,7 @@ describeDb("a vault use", () => {
 			await turn.end();
 		}
 		const next = await begin(note, vaultTurn(app), {
-			purpose: "  read\r\n\n\u2028\u2029orders  ",
+			purpose: `  read\r\n\n\u2028\u2029${" ".repeat(99)}\u3000\u2800orders  `,
 		});
 		try {
 			expect(next.card.ask.purpose).toBe("read orders");
