@@ -181,7 +181,7 @@ function Consent({ desk, card: { use, ended }, name }: Props) {
 						<span data-state={row.state}>
 							{row.state === "sending" ? (
 								<>
-									<Icon name="timer" size={14} />
+									<Icon name="sending" className="vault-sending" size={14} />
 									{t("Sending")}
 								</>
 							) : row.state === "answered" ? (
@@ -248,18 +248,18 @@ function details(use: VaultUse, name: string): [IconName, string] {
 				t("Could not connect. Another attempt needs your approval."),
 			];
 		case "unknown":
-			return ["shield", t("Check the site before trying again.")];
+			return ["uncertain", t("Check the site before trying again.")];
 		case "declined":
-			return ["stop", t("Nothing was sent.")];
+			return ["prohibited", t("Nothing was sent.")];
 		case "expired":
 			return ["timer", t("You’ll be asked again if needed.")];
 		case "dropped":
 			return [
-				"stop",
+				"prohibited",
 				t("{reason} Nothing was sent.", { reason: stopped(use.why) }),
 			];
 		default:
-			return ["timer", use.host];
+			return ["sending", use.host];
 	}
 }
 function Result({ use, name }: { use: VaultUse; name: string }) {

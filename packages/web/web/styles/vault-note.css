@@ -168,19 +168,20 @@ button.vault-preview:hover:not(:disabled) {
 	border-radius: 2px;
 	background: var(--surface-2);
 }
-.vault-meter::before {
+.vault-meter span {
 	display: block;
-	content: "";
 	height: 100%;
 	border-radius: inherit;
 	background: var(--text);
 	transform-origin: left;
-	animation: vault-time 30s linear forwards;
 }
-@keyframes vault-time {
-	to {
-		transform: scaleX(0);
-	}
+.vault-write .switch[aria-checked="true"],
+.vault-write .switch[aria-checked="true"]:hover:not(:disabled) {
+	background: var(--text);
+	border-color: var(--text);
+}
+.vault-write .switch[aria-checked="true"] .switch-thumb {
+	background: white;
 }
 .vault-checks {
 	display: flex;
@@ -199,6 +200,11 @@ button.vault-preview:hover:not(:disabled) {
 .vault-checks :where([data-bad]) svg,
 .vault-broken svg {
 	color: var(--danger);
+	font-weight: 600;
+}
+.vault-actions button,
+.vault-editor .pocket-turn,
+.vault-editor .vault-replace {
 	font-weight: 600;
 }
 .vault-checks p {

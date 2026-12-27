@@ -199,7 +199,7 @@ export function VaultForm({
 			<header className="steady-head pocket-head">
 				{back}
 				<span className="pocket-state">
-					{vault ? t("Replace content") : t("New Vault note")}
+					{vault ? t("Replace content") : t("A new Vault note")}
 				</span>
 			</header>
 			<div className="pocket-paper">

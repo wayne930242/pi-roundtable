@@ -5,6 +5,7 @@ import { translate as t } from "../lib/messages.ts";
 import { taskWords } from "../lib/task-view.ts";
 import { askWords, standingWords } from "../lib/task-words.ts";
 import type { TaskAgent } from "../lib/task-workspace.ts";
+import { useTaskConsent } from "../lib/vault-live.ts";
 import { TaskPortrait } from "./task-index.tsx";
 import { mark, scheduleSummary } from "./work-label.tsx";
 
@@ -51,9 +52,12 @@ function taskState(row: TaskRow, zone: string) {
 	];
 }
 
-function taskLine(row: TaskRow, query: string, zone: string) {
+function taskLine(row: TaskRow, query: string, zone: string, consent: boolean) {
 	const { task, title, current } = row.view;
-	const line = [task.assignee?.name, ...taskState(row, zone)]
+	const line = [
+		task.assignee?.name,
+		...(consent ? [t("Waiting for your consent")] : taskState(row, zone)),
+	]
 		.filter(Boolean)
 		.join(" · ");
 	if (holds(title, query) || holds(line, query)) return excerpt(line, query);
@@ -106,20 +110,24 @@ export function ColumnItem(props: {
 	const { row, zone, query = "", unread } = props;
 	const task = row.kind === "task" ? row.view : undefined;
 	const entry = row.kind === "task" ? undefined : row.entry;
+	const consent = useTaskConsent(task?.task.id);
 	const title = task?.title ?? (entry?.displayName || entry?.name || "");
 	const line =
 		row.kind === "task"
-			? taskLine(row, query, zone)
+			? taskLine(row, query, zone, consent)
 			: roomLine(row, query, zone);
 	return (
 		<button
 			type="button"
 			className="task-row column-row"
-			data-tone={row.ask && "waiting"}
+			data-tone={row.ask || consent ? "waiting" : undefined}
 			aria-current={props.current || undefined}
 			onClick={() => props.pick(row)}
 		>
-			<span className="row-face" data-live={row.running || undefined}>
+			<span
+				className="row-face"
+				data-live={(!consent && row.running) || undefined}
+			>
 				<TaskPortrait
 					agent={task ? task.task.assignee : props.agent(entry?.name ?? "")}
 					size={PORTRAIT}

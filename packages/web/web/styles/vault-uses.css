@@ -169,6 +169,7 @@ button.vault-body:hover:not(:disabled) {
 }
 .vault-decisions button,
 .vault-stop {
+	font-weight: 600;
 	min-height: 44px;
 	padding: 6px;
 	font-size: 0.9375rem;
@@ -253,7 +254,8 @@ button.vault-wait:hover:not(:disabled) {
 	max-width: 780px;
 	min-height: 48px;
 	border-radius: 14px;
-	border: 0;
+	border: 1px solid color-mix(in srgb, var(--accent) 56%, transparent);
+	font-weight: 600;
 	color: var(--accent-ink);
 	background: var(--surface-2);
 	text-align: left;
@@ -263,9 +265,19 @@ button.vault-wait:hover:not(:disabled) {
 	background: var(--surface-3);
 }
 .task-column button.vault-wait {
-	width: 100%;
-	margin: 4px 0 8px;
+	margin: 4px 14px 8px;
 	min-height: 52px;
+}
+@media (prefers-reduced-motion: no-preference) {
+	.vault-sending,
+	.vault-use[data-state="sending"] .vault-result svg {
+		animation: vault-spin 1s linear infinite;
+	}
+}
+@keyframes vault-spin {
+	to {
+		transform: rotate(1turn);
+	}
 }
 .vault-wait svg:last-child {
 	margin-left: auto;
