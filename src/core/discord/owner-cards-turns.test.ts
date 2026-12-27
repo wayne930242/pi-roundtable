@@ -93,6 +93,7 @@ describe("a card answered after its turn stopped waiting", () => {
 			channel: "discord:555",
 			authorId: OWNER,
 			authorIsBot: false,
+			generated: true,
 			mentionsBot: true,
 			actor: { provider: "discord", subject: OWNER },
 			// The forum post it was asked in, as the live message there carries it.

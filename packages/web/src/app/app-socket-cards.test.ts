@@ -58,16 +58,19 @@ describeDb("the owner app over a real host", () => {
 		}
 	});
 
-	for (const kind of ["hook", "schedule"] as const)
-		test(`a late answer to a ${kind} question is not a typed message`, async () => {
+	for (const kind of ["own", "hook", "schedule", "unknown"] as const)
+		test(`a late answer remembers the origin of a ${kind} question`, async () => {
 			const tab = await Client.open(app, { "x-actor": "owner" });
 			if (!tab) throw new Error("the owner was refused");
 			try {
 				await tab.take(ofType("ready"));
-				app.scripts.set("ask-later", async (request, signal) => {
+				const speaker = await app.host.context.services
+					.get(IDENTITY)
+					.speakerFor(ADA_DISCORD);
+				const ask = async (signal?: AbortSignal) => {
 					const prompts = app.host.context.surfaces.prompts(
-						request.channel,
-						promptScope(request.speaker),
+						GUIDE,
+						promptScope(speaker),
 					);
 					await prompts?.ask(
 						"Choice",
@@ -80,20 +83,32 @@ describeDb("the owner app over a real host", () => {
 						signal,
 						{ late: () => "Continue with blue" },
 					);
+				};
+				app.scripts.set("ask-later", async (_request, signal) => {
+					await ask(signal);
 					return { ok: true, text: "Asked" };
 				});
-				await app.host.conversations.background({
-					channel: GUIDE,
-					target: "owner",
-					tier: "owner",
-					turnId: crypto.randomUUID(),
-					author: { principalId: ADA_DISCORD, id: ADA_DISCORD, name: "Ada" },
-					text: "ask-later",
-					report: true,
-					cause: { kind, name: "Morning" },
-				});
+				if (kind === "unknown") await ask();
+				else if (kind === "own")
+					tab.send({
+						type: "send",
+						id: "ask-mine",
+						room: GUIDE,
+						text: "ask-later",
+					});
+				else
+					await app.host.conversations.background({
+						channel: GUIDE,
+						target: "owner",
+						tier: "owner",
+						turnId: crypto.randomUUID(),
+						author: { principalId: ADA_DISCORD, id: ADA_DISCORD, name: "Ada" },
+						text: "ask-later",
+						report: true,
+						cause: { kind, name: "Morning" },
+					});
 				const card = await tab.take(ofType("prompt"));
-				await tab.take(agentReply("guide"));
+				if (kind !== "unknown") await tab.take(agentReply("guide"));
 				tab.send({
 					type: "answer",
 					prompt: card.prompt.id,
@@ -103,8 +118,10 @@ describeDb("the owner app over a real host", () => {
 				expect(app.seen.at(-1)).toMatchObject({
 					text: "Continue with blue",
 					byMessage: true,
-					handle: { generated: true },
 				});
+				expect(app.seen.at(-1)?.handle?.generated === true).toBe(
+					kind !== "own",
+				);
 			} finally {
 				tab.close();
 			}
