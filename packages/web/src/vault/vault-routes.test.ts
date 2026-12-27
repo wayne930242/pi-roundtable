@@ -134,7 +134,7 @@ describeDb("the owner's sealed notes", () => {
 				await call(path, "PATCH", { contentVersion: 1, write: false }, 409),
 			).toEqual({ current: changed });
 			const listing = await app.page(`?ids=${id}`);
-			expect(listing.notes).toEqual([changed]);
+			expect([changed]).toEqual(listing.notes);
 			const rows =
 				await sql`SELECT n.*, v.* FROM web_pocket_notes n JOIN web_vault_contents v ON v.note_id=n.id AND v.team_id=n.team_id WHERE n.id=${id} AND n.team_id=${team}`;
 			expect(rows[0].sealed).toHaveLength(entry.content.length + 16);
