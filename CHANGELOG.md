@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.68.1] - 2026-12-27
+
+### Fixed
+
+- `testPlugin` no longer leaves an empty folder in the system's temporary directory on every call: its attachment folder is made when a file is first kept, and `stop()` removes it. A test host removes its own default `dataDir` when it stops.
+- pi-roundtable-web: A use of a vault note that has ended stands in the conversation where it was asked for, above the answer it went into, instead of staying below every later message.
+
 ## [0.68.0] - 2026-12-27
 
 ### Added

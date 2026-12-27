@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.68.1] - 2026-12-27
+
+- Release in lockstep with pi-roundtable 0.68.1 (vault card place and test folders); no package-specific behavior changes.
+
 ## [0.68.0] - 2026-12-27
 
 - Release in lockstep with pi-roundtable 0.68.0 (Vault notes); no package-specific behavior changes.
