@@ -255,7 +255,7 @@ function details(use: VaultUse, name: string): [IconName, string] {
 			return ["timer", t("You’ll be asked again if needed.")];
 		case "dropped":
 			return [
-				"prohibited",
+				"stop",
 				t("{reason} Nothing was sent.", { reason: stopped(use.why) }),
 			];
 		default:
