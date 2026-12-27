@@ -25,6 +25,8 @@ export function isTaskScope(scope: AgentTurnScope): boolean {
 /** One agent of the agent server. `name` never changes; `displayName` is what Discord shows. */
 export interface Agent {
 	name: string;
+	/** When the store created this knight. A name can be reused after deletion. */
+	createdAt?: Date;
 	displayName: string;
 	prompt: string;
 	avatarPrompt: string;

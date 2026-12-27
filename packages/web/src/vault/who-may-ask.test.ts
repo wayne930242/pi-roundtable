@@ -3,7 +3,19 @@ import { SYSTEM_PRINCIPAL } from "pi-roundtable";
 import { describeDb } from "pi-roundtable/testing";
 import { pocketHost } from "../testing/pocket-host.ts";
 import { entry, type VaultHost, vaultHost } from "../testing/vault-host.ts";
+import { vaultService } from "../testing/vault-service.ts";
 import { press, taskTurn, vaultTurn, waiting } from "../testing/vault-turn.ts";
+
+describeDb("an unconfigured host", () => {
+	test("has no vault tool", async () => {
+		const other = await pocketHost();
+		try {
+			expect(other.tools.some((t) => t.name === "notebook_use")).toBe(false);
+		} finally {
+			await other.stop();
+		}
+	});
+});
 
 describeDb("whose words can start a vault use", () => {
 	let app: VaultHost;
@@ -18,12 +30,6 @@ describeDb("whose words can start a vault use", () => {
 		const tool = vaultTurn(app).contribution;
 		expect(tool).toMatchObject({ minTier: "owner", withheldFromHelpers: true });
 		expect(tool?.hold).toBeUndefined();
-		const other = await pocketHost();
-		try {
-			expect(other.tools.some((t) => t.name === "notebook_use")).toBe(false);
-		} finally {
-			await other.stop();
-		}
 	});
 
 	test("schedules, webhooks, reports, agent messages, helpers, members, relays, Space asks and other surfaces get no card", async () => {
@@ -91,4 +97,41 @@ describeDb("whose words can start a vault use", () => {
 		expect(await pending).toContain("declined");
 		await answer.end();
 	});
+
+	test("a replacement knight with the same name cannot spend a waiting card", async () => {
+		// Exercise the store's lifecycle directly: normal coordinator commands refuse to archive it.
+		const store = app.agents.directory;
+		if (
+			!(
+				"archiveAgent" in store &&
+				typeof store.archiveAgent === "function" &&
+				"deleteAgent" in store &&
+				typeof store.deleteAgent === "function" &&
+				"createAgent" in store &&
+				typeof store.createAgent === "function"
+			)
+		)
+			throw new Error("expected a database-backed directory");
+		const service = await vaultService();
+		const turn = vaultTurn(app);
+		try {
+			const pending = turn.run(id);
+			const card = await waiting(app, id);
+			await store.archiveAgent("guide");
+			await store.deleteAgent("guide");
+			await store.createAgent({
+				name: "guide",
+				displayName: "Replacement",
+				prompt: "Read.",
+			});
+			expect(await press(app, card, "once", 409)).toMatchObject({
+				use: { state: "dropped", why: "reassigned" },
+			});
+			expect(await pending).toContain("Nothing was sent");
+			expect(service.requests).toEqual([]);
+		} finally {
+			await turn.end();
+			await service.close();
+		}
+	}, 15000);
 });

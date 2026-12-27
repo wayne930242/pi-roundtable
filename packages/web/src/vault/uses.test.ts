@@ -407,7 +407,13 @@ describeDb("a vault use", () => {
 		]);
 		expect(local.requests).toHaveLength(before);
 	});
+});
 
+describeDb("the real notebook tool", () => {
+	beforeAll(async () => {
+		local = await vaultService();
+	});
+	afterAll(async () => local?.close());
 	test("a real model turn, even in YOLO, waits for the card; no value in answers, frames, logs, database or session files", async () => {
 		const logs: unknown[] = [];
 		const log = (...line: unknown[]) => {

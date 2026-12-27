@@ -11,6 +11,7 @@ import { HelperPresets } from "./helper-presets.ts";
 
 export interface AgentRow {
 	name: string;
+	created_at: Date;
 	display_name: string;
 	prompt: string;
 	avatar_prompt: string;
@@ -40,6 +41,7 @@ export const toAgent = (row: AgentRow): Agent => {
 	const character = readCharacter(row.character);
 	return {
 		name: row.name,
+		createdAt: row.created_at,
 		displayName: row.display_name,
 		prompt: row.prompt,
 		avatarPrompt: row.avatar_prompt,

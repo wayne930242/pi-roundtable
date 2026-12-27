@@ -57,7 +57,9 @@ export async function vaultWork(
 	const name = agent.name;
 	const directory = host.agents.directory;
 	const seat = directory.agent(name);
-	if (seat?.status !== "active" || isHelper(seat)) throw denied();
+	if (seat?.status !== "active" || isHelper(seat) || !seat.createdAt)
+		throw denied();
+	const birth = seat.createdAt.getTime();
 	const work = agent.task ? await host.taskLedger?.ownWork?.(turn) : undefined;
 	if (
 		agent.task
@@ -80,7 +82,7 @@ export async function vaultWork(
 		if (
 			current?.status !== "active" ||
 			isHelper(current) ||
-			current.createdAt !== seat?.createdAt
+			current.createdAt?.getTime() !== birth
 		)
 			return "reassigned";
 		return undefined;
