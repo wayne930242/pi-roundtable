@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { SQL, TransactionSQL } from "bun";
+import { bad } from "../app/api-http.ts";
 import { missing } from "../app/task-http.ts";
 import { follow, replaced } from "./paragraphs.ts";
 import { MAX_WAITING, type Proposal } from "./reading.ts";
@@ -96,7 +97,8 @@ export class KnightStore {
 	invite(id: string, guest: Guest, gone: Guest | null, lockGuest: Check) {
 		const { team, owner } = this.scope;
 		return this.sql.begin(async (tx) => {
-			await lockNote(tx, this.scope, id);
+			if ((await lockNote(tx, this.scope, id)).kind === "vault")
+				throw bad("Vault notes cannot invite a knight.");
 			const [current]: Guest[] =
 				await tx`SELECT agent, born FROM web_pocket_knights
 				WHERE team_id=${team} AND owner_id=${owner} AND note_id=${id}`;
@@ -160,6 +162,7 @@ export class KnightStore {
 			await this.check(tx);
 			const { title, body } = note;
 			if (
+				note.kind === "vault" ||
 				!guest ||
 				note.archived ||
 				guest.waiting >= MAX_WAITING ||
@@ -182,7 +185,13 @@ export class KnightStore {
 		const { invite, title, body } = read;
 		return this.sql.begin(async (tx) => {
 			const note = await lockNote(tx, this.scope, id);
-			if (note.archived || note.title !== title || note.body !== body) return;
+			if (
+				note.kind === "vault" ||
+				note.archived ||
+				note.title !== title ||
+				note.body !== body
+			)
+				return;
 			const read =
 				await tx`UPDATE web_pocket_knights SET read_hash=${hash(title, body)}
 				WHERE team_id=${team} AND owner_id=${owner} AND note_id=${id} AND invite=${invite} RETURNING invite`;
