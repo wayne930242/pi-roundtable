@@ -55,11 +55,8 @@ export default function SteadyMorePage() {
 		available.set(pane, { pane, label, icon });
 	add("more/roster", "shield");
 	add("new-knight", "plus", t("New knight"));
-	add("more/groups", "table");
-	if (chats) {
-		add("arrange", "branch", t("Folders and order"));
-		add("hidden", "archive", t("Hidden and archived"));
-	} else add("more/archive", "archive");
+	if (chats) add("hidden", "archive", t("Hidden and archived"));
+	else add("more/archive", "archive");
 	const labels = new Set<string>();
 	const icons = new Set<IconName>();
 	const row = ({ pane, label, icon }: NavItem) => {
@@ -129,8 +126,6 @@ export default function SteadyMorePage() {
 						"skills",
 						"notes",
 						"new-knight",
-						"more/groups",
-						"arrange",
 					])}
 					{group(t("External connections"), ["webhooks", "connectors"])}
 					{group(t("Personal"), [

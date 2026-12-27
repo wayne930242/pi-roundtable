@@ -34,10 +34,11 @@ const away = () => document.getElementById("away") !== null;
 
 /** happy-dom lays nothing out: the log is 500px tall and `height` long. */
 let height = 2000;
+let view = 500;
 function lay(element: HTMLElement): void {
 	Object.defineProperty(element, "clientHeight", {
 		configurable: true,
-		value: 500,
+		get: () => view,
 	});
 	Object.defineProperty(element, "scrollHeight", {
 		configurable: true,
@@ -46,7 +47,7 @@ function lay(element: HTMLElement): void {
 	element.scrollTo = ((options: ScrollToOptions) => {
 		element.scrollTop = Math.min(
 			options.top ?? element.scrollTop,
-			height - 500,
+			height - view,
 		);
 	}) as typeof element.scrollTo;
 }
@@ -65,12 +66,34 @@ const grow = (to: number) =>
 		hook.onGrow();
 	});
 
+/** The scroller got another height, as when a phone's keyboard rises. */
+const resize = (to: number) =>
+	page.act(() => {
+		view = to;
+		hook.onGrow();
+	});
+
+/** A finger that moves down on the log, though nothing scrolls. */
+const pull = () =>
+	page.act(() => {
+		for (const [type, clientY] of [
+			["touchstart", 100],
+			["touchmove", 140],
+		] as const)
+			log().dispatchEvent(
+				new TouchEvent(type, {
+					touches: [{ clientY } as unknown as Touch],
+				}),
+			);
+	});
+
 const END = 1500;
 
 beforeEach(async () => {
 	await page.render(null);
 	await page.render(<Log />);
 	height = 2000;
+	view = 500;
 	lay(log());
 	await page.act(() => hook.toEnd(false));
 	await scrollTo(END);
@@ -93,18 +116,7 @@ test("a scroll up without a wheel, such as the scrollbar dragged, also leaves th
 });
 
 test("a finger dragging the content down, or a key toward the start, leaves the end", async () => {
-	await page.act(() => {
-		log().dispatchEvent(
-			new TouchEvent("touchstart", {
-				touches: [{ clientY: 100 } as unknown as Touch],
-			}),
-		);
-		log().dispatchEvent(
-			new TouchEvent("touchmove", {
-				touches: [{ clientY: 140 } as unknown as Touch],
-			}),
-		);
-	});
+	await pull();
 	await grow(2300);
 	expect(log().scrollTop).toBe(END);
 	await page.act(() => hook.toEnd(false));
@@ -147,4 +159,26 @@ test("at the end, content growing keeps the end in view", async () => {
 	await grow(2400);
 	expect(log().scrollTop).toBe(1900);
 	expect(away()).toBe(false);
+});
+
+test("a keyboard that takes from the scroller keeps the end in view, also after a finger pulled at the end and moved nothing", async () => {
+	await grow(2000);
+	await resize(300);
+	expect(log().scrollTop).toBe(1700);
+	await resize(500);
+	await scrollTo(END);
+	await pull();
+	await resize(300);
+	expect(log().scrollTop).toBe(1700);
+	expect(away()).toBe(false);
+});
+
+test("a keyboard that rises over an older message leaves it where it is", async () => {
+	await grow(2000);
+	await scrollTo(900);
+	await resize(300);
+	expect(log().scrollTop).toBe(900);
+	expect(away()).toBe(true);
+	await resize(500);
+	expect(log().scrollTop).toBe(900);
 });
