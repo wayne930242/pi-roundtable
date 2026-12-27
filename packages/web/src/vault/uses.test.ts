@@ -141,6 +141,66 @@ describeDb("a vault use", () => {
 		page.close();
 	});
 
+	test("invalid paths need percent encoding and the card keeps the purpose on one line", async () => {
+		const note = await create();
+		const turn = vaultTurn(app);
+		const bad = turn.run(note, { path: "/orders?m=\u202e&21=di&id=99" });
+		try {
+			expect(
+				await Promise.race([bad, waiting(app, note).then(() => "card")]),
+			).toContain("percent-encode");
+		} finally {
+			await turn.end();
+		}
+		const next = await begin(note, vaultTurn(app), {
+			purpose: "  read\r\n\n\u2028\u2029orders  ",
+		});
+		try {
+			expect(next.card.ask.purpose).toBe("read orders");
+		} finally {
+			await next.turn.end();
+			await next.answer;
+		}
+	});
+
+	test("expired waiting rows do not take up the owner's three places", async () => {
+		const note = await create();
+		await app.sql`INSERT INTO web_vault_uses (team_id,owner_id,id,note_id,content_version,boot,agent,method,host,digest,state,expires_at)
+			SELECT ${app.team},'pocket-owner',gen_random_uuid(),${note},1,gen_random_uuid(),'guide','GET',${entry.host},'digest','waiting',now()-interval '1 second' FROM generate_series(1,3)`;
+		const fresh = await begin(note);
+		await press(app, fresh.card, "decline");
+		await fresh.answer;
+		await fresh.turn.end();
+	});
+
+	test("Stop removes the grant immediately but marks an answer already on its way withheld, not signed out", async () => {
+		const note = await create();
+		const { card, turn, answer } = await begin(note);
+		const reply = barrier();
+		local.options.beforeReply = reply.wait;
+		try {
+			await press(app, card, "work");
+			await reply.reached;
+			await app.call(`uses/${card.id}/stop`, "POST");
+			expect((await one(card.id)).consent).toBeUndefined();
+			reply.release();
+			expect(await answer).toContain("withheld: stopped");
+			expect(await one(card.id)).toMatchObject({
+				state: "withheld",
+				why: "stopped",
+				httpStatus: 200,
+			});
+			const fresh = await begin(note, turn);
+			expect(fresh.card).not.toHaveProperty("previousWithheld");
+			await press(app, fresh.card, "decline");
+			await fresh.answer;
+		} finally {
+			reply.release();
+			local.options.beforeReply = async () => {};
+			await turn.end();
+		}
+	});
+
 	test("a decline is final for that note in this turn; bad requests never create a card", async () => {
 		const note = await create();
 		const turn = vaultTurn(app);
@@ -514,6 +574,8 @@ describeDb("the real notebook tool", () => {
 			});
 			const next = barrier();
 			const reading = barrier();
+			const reply = barrier();
+			local.options.beforeReply = reply.wait;
 			const turn = host.play([
 				() => calling("use", { id, path: "/ok", purpose: "check account" }),
 				async () => {
@@ -539,7 +601,7 @@ describeDb("the real notebook tool", () => {
 				decision: "work",
 				digest: first.ask.digest,
 			});
-			await reading.reached;
+			await reply.reached;
 			try {
 				expect(
 					((await request("pocket/uses")) as Uses).uses[0]?.consent?.requests,
@@ -551,9 +613,13 @@ describeDb("the real notebook tool", () => {
 						undefined,
 				);
 			} finally {
+				reply.release();
+				local.options.beforeReply = async () => {};
 				reading.release();
 			}
 			const fresh = await card();
+			expect(fresh).not.toHaveProperty("previousWithheld");
+			expect(turn.answers[0]).toContain("made-up answer");
 			expect(local.requests).toHaveLength(before + 1);
 			await request(`pocket/uses/${fresh.id}`, "POST", {
 				decision: "work",

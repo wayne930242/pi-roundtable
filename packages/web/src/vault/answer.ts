@@ -10,55 +10,105 @@ interface ServiceResponse {
 	body: Buffer;
 }
 
-/** Index the value once. Search decoded bytes rather than encoding each window in isolation:
+type Decoder = (text: string) => string | undefined;
+
+const code = (digits: string, radix: number) => {
+	const point = Number.parseInt(digits, radix);
+	return point <= 0xffff ? String.fromCharCode(point) : "\ufffd";
+};
+const ENTITIES: Record<string, string> = {
+	amp: "&",
+	lt: "<",
+	gt: ">",
+	quot: '"',
+	apos: "'",
+};
+const PERCENT = "%([\\da-f]{2})";
+const BACKSLASH = "\\\\(?:u([\\da-f]{4})|x([\\da-f]{2})|([\"'\\\\/]))";
+const ENTITY = "&(?:#x([\\da-f]+)|#(\\d+)|(amp|lt|gt|quot|apos));?";
+
+/** Undefined where nothing was escaped, so that unchanged text is not searched again. */
+function replacing(pattern: string, decode: (groups: string[]) => string) {
+	const all = new RegExp(pattern, "gi");
+	return (text: string) => {
+		const decoded = text.replace(all, (_, ...groups) => decode(groups));
+		return decoded === text ? undefined : decoded;
+	};
+}
+const percent = ([hex]: string[]) => code(hex ?? "", 16);
+const backslash = ([u, x, char]: string[]) => char ?? code(u ?? x ?? "", 16);
+const entity = ([hex, decimal, name]: string[]) =>
+	name
+		? (ENTITIES[name.toLowerCase()] ?? "")
+		: hex
+			? code(hex, 16)
+			: code(decimal ?? "", 10);
+
+/** Each encoded run by itself, on its own line: runs that do not touch must not form the value. */
+function runs(pattern: RegExp, encoding: "hex" | "base64", offset: number) {
+	return (text: string) => {
+		const found = Array.from(text.matchAll(pattern), ([run]) =>
+			Buffer.from(run.slice(offset), encoding).toString("latin1"),
+		);
+		return found.length ? found.join("\n") : undefined;
+	};
+}
+
+/** Each way alone, since the value may itself hold what looks like another way's escape, and all
+ * three together for an echo that mixes them. An encoded run may start partway through a word,
+ * so hex is read from both origins and base64 from each of the four. */
+const DECODERS: readonly Decoder[] = [
+	replacing(PERCENT, percent),
+	replacing(BACKSLASH, backslash),
+	replacing(ENTITY, entity),
+	replacing(`${PERCENT}|${BACKSLASH}|${ENTITY}`, ([a, ...rest]) =>
+		a
+			? percent([a])
+			: rest.slice(0, 3).some(Boolean)
+				? backslash(rest.slice(0, 3))
+				: entity(rest.slice(3)),
+	),
+	...[0, 1].map((offset) => runs(/[a-f\d]{16,}/gi, "hex", offset)),
+	...[0, 1, 2, 3].map((offset) => runs(/[\w+/-]{11,}/g, "base64", offset)),
+];
+
+/** Index the value once. Search decoded text rather than encoding each window in isolation:
  * all three byte positions within each base64 group then survive arbitrary prefixes and suffixes.
- * The encoded run itself might start partway through a word, so try each quartet origin. */
+ * Two layers of encoding are undone, such as base64 in a query or an entity in a JSON string. */
 function sensitivity(value: Buffer) {
 	const plain = value.toString("latin1");
 	const width = Math.min(12, plain.length);
 	const windows = new Set<string>();
-	for (let i = 0; i <= plain.length - width; i++)
+	// Most positions are ruled out by their first two bytes, without cutting a string.
+	const starts = new Uint8Array(1 << 16);
+	for (let i = 0; i <= plain.length - width; i++) {
 		windows.add(plain.slice(i, i + width));
+		starts[(plain.charCodeAt(i) << 8) | plain.charCodeAt(i + 1)] = 1;
+	}
 	function contains(text: string) {
-		for (let i = 0; i <= text.length - width; i++)
-			if (windows.has(text.slice(i, i + width))) return true;
+		for (let i = 0; i <= text.length - width; i++) {
+			const pair = (text.charCodeAt(i) << 8) | text.charCodeAt(i + 1);
+			if (starts[pair & 0xffff] && windows.has(text.slice(i, i + width)))
+				return true;
+		}
 		return false;
 	}
 	return (text: string): boolean => {
-		if (contains(text)) return true;
-		if (
-			text.includes("%") &&
-			contains(
-				text.replace(/%([\da-f]{2})/gi, (_, hex) =>
-					String.fromCharCode(Number.parseInt(hex, 16)),
-				),
-			)
-		)
-			return true;
-		if (
-			text.includes("\\") &&
-			contains(
-				text.replace(
-					/\\(?:u([\da-f]{4})|(["\\/]))/gi,
-					(_, hex, escaped) =>
-						escaped ?? String.fromCharCode(Number.parseInt(hex, 16)),
-				),
-			)
-		)
-			return true;
-		for (const [run] of text.matchAll(/[a-f\d]{16,}/gi)) {
-			for (let offset = 0; offset < 2; offset++)
-				if (contains(Buffer.from(run.slice(offset), "hex").toString("latin1")))
-					return true;
+		const seen = new Set([text]);
+		let layer = [text];
+		for (let depth = 0; ; depth++) {
+			if (layer.some(contains)) return true;
+			if (depth === 2) return false;
+			const next: string[] = [];
+			for (const decode of DECODERS)
+				for (const encoded of layer) {
+					const decoded = decode(encoded);
+					if (decoded === undefined || seen.has(decoded)) continue;
+					seen.add(decoded);
+					next.push(decoded);
+				}
+			layer = next;
 		}
-		for (const [run] of text.matchAll(/[\w+/-]{11,}/g)) {
-			for (let offset = 0; offset < 4; offset++)
-				if (
-					contains(Buffer.from(run.slice(offset), "base64").toString("latin1"))
-				)
-					return true;
-		}
-		return false;
 	};
 }
 
