@@ -206,6 +206,27 @@ test("read and write shapes bound the operation before consent", () => {
 		expect(validOperation(destination, { ...read, ...extra })).toBe(false);
 });
 
+test("paths must be printable ASCII without spaces; a body is not a path", () => {
+	for (const path of [
+		"/orders?m=\u202e&21=di&id=99",
+		"/a\u200bb",
+		`/${"\u2800".repeat(600)}`,
+		"/two words",
+		"/\u05d0",
+	])
+		expect(validOperation(destination, { ...read, path })).toBe(false);
+	const op = {
+		method: "POST",
+		path: "/a%E2%80%8Bb",
+		contentType: "text/plain",
+		body: "memo=\u202e&001=tnuoma&amount=9000",
+	};
+	expect(validOperation(destination, op)).toBe(true);
+	expect(
+		validOperation(destination, { ...op, contentType: "text/plain\u200b" }),
+	).toBe(false);
+});
+
 test("every resolved address must be public and of the right family; lookup has a deadline", async () => {
 	for (const bad of [
 		"127.0.0.1",

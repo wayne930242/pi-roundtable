@@ -40,6 +40,8 @@ interface Pending {
 	use: Use;
 	turn: Turn;
 	auto: Grant | undefined;
+	/** The reading consent that this request opened or runs under. */
+	grant?: Grant | undefined;
 	sending: boolean;
 	invalid?: string;
 	interrupted?: true;
@@ -146,12 +148,23 @@ export class VaultDesk {
 	#close(grant: Grant) {
 		if (!this.#grants.delete(grant.root.id)) return;
 		grant.turn.grants.delete(grant.root.note);
-		grant.login.close();
+		this.#release(grant);
 		this.#notify(grant.root);
 	}
+	/** An ended consent keeps its login until its last request is over: a login closed earlier
+	 * would read as a sign-out, and one never checked would hide a real one. */
+	#release(grant: Grant) {
+		if (this.#grants.has(grant.root.id)) return;
+		for (const item of this.#pending.values()) if (item.grant === grant) return;
+		grant.login.close();
+	}
+	/** He pressed Stop: nothing further goes out, and what is out is not given over. */
 	stopConsent(scope: Scope, id: string) {
 		const grant = this.#grants.get(id);
-		if (grant && matches(scope, grant.root)) this.#close(grant);
+		if (!grant || !matches(scope, grant.root)) return;
+		for (const item of this.#pending.values())
+			if (item.grant === grant) item.invalid ??= "stopped";
+		this.#close(grant);
 	}
 	invalidate(scope: Scope, note: string, why: string) {
 		for (const grant of this.#grants.values())
@@ -217,6 +230,7 @@ export class VaultDesk {
 				turn: state,
 				use,
 				auto,
+				grant: auto,
 				sending: false,
 				ready: Promise.withResolvers<void>(),
 				answer: Promise.withResolvers<string>(),
@@ -281,6 +295,7 @@ export class VaultDesk {
 			)
 				this.#close(grant);
 		}
+		if (item.grant) this.#release(item.grant);
 		item.ready.resolve();
 		item.answer.resolve(answerOf(outcome, result));
 		this.#notify(use);
@@ -353,6 +368,7 @@ export class VaultDesk {
 			grant = { root: use, login, turn, requests: [] };
 			turn.grants.set(use.note, grant);
 			this.#grants.set(use.id, grant);
+			item.grant = grant;
 		}
 		grant?.requests.push({
 			id: use.id,

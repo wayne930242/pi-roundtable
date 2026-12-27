@@ -1,5 +1,6 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import { createDecipheriv, createHash } from "node:crypto";
+import * as fs from "node:fs";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,6 +54,27 @@ test("an unavailable key never prevents boot or exposes the file", () => {
 		`${line.slice(0, -1)}B`,
 	]) {
 		expect(load(text).state()).toEqual({ ready: false, reason: "malformed" });
+	}
+});
+
+test("even mode 0600 is too open when a different account owns the key file", () => {
+	const path = join(dir, "ownership.vault-key");
+	writeFileSync(path, line, { mode: 0o600 });
+	const file = fs.statSync(path);
+	const uid = file.uid;
+	const metadata = spyOn(fs, "fstatSync").mockReturnValue(file);
+	try {
+		file.uid = uid + 1;
+		expect(vaultCustody(path).state()).toEqual({
+			ready: false,
+			reason: "too-open",
+		});
+		for (const allowed of [0, uid]) {
+			file.uid = allowed;
+			expect(vaultCustody(path).state()).toEqual({ ready: true });
+		}
+	} finally {
+		metadata.mockRestore();
 	}
 });
 
