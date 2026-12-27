@@ -45,6 +45,8 @@ export class VaultDesk {
 		window.addEventListener("online", this.#back);
 		this.#refresh();
 	}
+	/** Whether the use still waits, runs or may be stopped. */
+	readonly live = live;
 	get waiting() {
 		return this.cards.filter(
 			(card) => card.use.state === "waiting" && card.use.ask,

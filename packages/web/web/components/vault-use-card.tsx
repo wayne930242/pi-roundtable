@@ -356,10 +356,16 @@ function UseCard({ desk, card }: { desk: VaultDesk; card: Card }) {
 		</article>
 	);
 }
-export default function VaultCards({ desk }: { desk: VaultDesk }) {
+export default function VaultCards({
+	desk,
+	cards,
+}: {
+	desk: VaultDesk;
+	cards: readonly Card[];
+}) {
 	return (
 		<>
-			{desk.cards.map((card) => (
+			{cards.map((card) => (
 				<UseCard desk={desk} card={card} key={card.use.id} />
 			))}
 		</>

@@ -2,6 +2,7 @@ import type { ApprovalDetail } from "../../src/api-types.ts";
 import type { ApprovalIndex } from "./approval-index.ts";
 import type { NoteSet } from "./pocket-acts.ts";
 import type { ChatItem } from "./task-status.ts";
+import type { Card } from "./vault-uses.ts";
 
 export type PrimaryItem =
 	| ChatItem
@@ -12,7 +13,9 @@ export type PrimaryItem =
 			prompt?: string;
 	  }
 	/** What a knight's turn did with the notes. */
-	| { kind: "notes"; turn: NoteSet };
+	| { kind: "notes"; turn: NoteSet }
+	/** A use of a vault note that has ended. */
+	| { kind: "use"; card: Card };
 
 /** A projection takes the place of its original slot, including one carried up from a child.
  * Keep the slot's id for visibility tracking, never use it as an operation reference. */

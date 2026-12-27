@@ -1,9 +1,12 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import type { RoomMessage } from "../src/api-types.ts";
+import { store } from "./lib/app-store.ts";
 import { frameListeners } from "./lib/frame-taps.ts";
 import { pocketServer, uuid } from "./pocket-fixture.ts";
 import {
 	config,
 	desk,
+	guide,
 	type SteadyFixture,
 	steadyFixture,
 	task,
@@ -314,4 +317,48 @@ for (const [state, title] of [
 		const card = await f.shown(".vault-use", title);
 		expect(card.textContent).not.toContain(path);
 		if (state === "dropped") expect(card.textContent).toContain("reassigned");
+	});
+/** The conversation from above: its messages from `first` on by id, and the uses. */
+const order = (first: number) =>
+	[...f.page.container.querySelectorAll<HTMLElement>("[data-mid], .vault-use")]
+		.filter((e) => !e.parentElement?.closest("[data-mid]"))
+		.map((e) => (e.dataset.mid ? Number(e.dataset.mid) : "use"))
+		.filter((row) => row === "use" || row >= first);
+const say = (id: number, kind: RoomMessage["kind"], at: number) =>
+	f.page.act(() =>
+		store.dispatch({
+			type: "message",
+			room: guide.key,
+			message: {
+				id,
+				room: guide.key,
+				kind,
+				author: kind === "owner" ? "Owner" : guide.displayName,
+				text: `Line ${id}`,
+				at: new Date(at).toISOString(),
+				files: [],
+			},
+		}),
+	);
+for (const [one, id] of [
+	["a single use", 90],
+	["an ended consent", 95],
+] as const)
+	test(`${one} waits below everything, and once over stands above its answer and what is said later`, async () => {
+		const asked = Date.now();
+		const ctl = await boot(one === "a single use" ? waiting() : live());
+		await f.shown(".vault-use", path);
+		await say(id, "agent", asked + 1000);
+		expect(order(id)).toEqual([id, "use"]);
+		await ctl.refresh({
+			...waiting(),
+			createdAt: new Date(asked).toISOString(),
+			state: one === "a single use" ? "declined" : "answered",
+			ask: undefined,
+			gone: true,
+		});
+		await f.shown(".messages .vault-use");
+		expect(order(id)).toEqual(["use", id]);
+		await say(id + 1, "owner", asked + 2000);
+		expect(order(id)).toEqual(["use", id, id + 1]);
 	});

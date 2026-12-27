@@ -155,6 +155,8 @@ export function vaultSample(state: number) {
 			write ? words.go : state === 113 ? words.ask : words.order,
 			write ? "agent" : "owner",
 		);
+	// Ended uses between the request and its answer.
+	if (state === 123) say(words.reply, "agent");
 	const use: VaultUse = {
 		id: uuid(60),
 		note: uuid(10),
@@ -168,7 +170,7 @@ export function vaultSample(state: number) {
 		state: "waiting",
 		why: null,
 		httpStatus: null,
-		createdAt: date(),
+		createdAt: date(state === 123 ? -45000 : 0),
 		expiresAt: date((write ? 186 : state === 113 ? 292 : 273) * 1000),
 	};
 	const ask = {
@@ -216,7 +218,7 @@ export function vaultSample(state: number) {
 	);
 	let ended = false;
 	function live() {
-		if (state === 115)
+		if (state === 115 || state === 123)
 			return states.map((status, i) => ({
 				...use,
 				id: uuid(70 + i),
