@@ -48,6 +48,19 @@ async function begin(note: string, turn = vaultTurn(app), op: object = {}) {
 describeDb("a vault use", () => {
 	beforeAll(async () => {
 		app = await vaultHost();
+		const directory = app.agents.directory;
+		if (
+			!(
+				"createAgent" in directory &&
+				typeof directory.createAgent === "function"
+			)
+		)
+			throw new Error("expected a database-backed directory");
+		await directory.createAgent({
+			name: "reborn",
+			displayName: "Reader",
+			prompt: "Read.",
+		});
 		local = await vaultService();
 		expect(
 			(await app.request("/uses", "GET", undefined, "owner", principal)).status,
@@ -303,7 +316,7 @@ describeDb("a vault use", () => {
 					await app.sql`UPDATE web_vault_uses SET expires_at=now()-interval '1 second' WHERE id=${card.id}`;
 					break;
 				case "reassigned":
-					await app.book.change(work.task, { kind: "assign", agent: "guide" });
+					await app.book.change(work.task, { kind: "assign", agent: "reborn" });
 					break;
 				case "login": {
 					const dns = barrier();
@@ -361,7 +374,7 @@ describeDb("a vault use", () => {
 		try {
 			const decision = press(app, second.card);
 			await reply.reached;
-			await app.book.change(task.task, { kind: "assign", agent: "guide" });
+			await app.book.change(task.task, { kind: "assign", agent: "reborn" });
 			reply.release();
 			await decision;
 			expect(await second.answer).not.toContain("made-up answer");
