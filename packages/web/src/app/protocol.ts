@@ -159,7 +159,8 @@ export function parseClientFrame(
 		case "send": {
 			// A room send has no segment guard. Never silently discard a work address.
 			if ("generation" in value || "segment" in value) return undefined;
-			const { id, room, text, uploads, mode } = value;
+			const { id, room, text, uploads, mode, generated } = value;
+			if (generated !== undefined && generated !== true) return undefined;
 			if (!isId(id) || !isId(room) || !isText(text)) return undefined;
 			if (mode !== undefined && mode !== "note" && mode !== "turn")
 				return undefined;
@@ -181,6 +182,7 @@ export function parseClientFrame(
 					? {}
 					: { uploads: uploads as string[] }),
 				...(mode === undefined ? {} : { mode }),
+				...(generated && { generated }),
 			};
 		}
 		case "subscribe":

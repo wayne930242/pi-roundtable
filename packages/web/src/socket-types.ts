@@ -59,6 +59,8 @@ export type ClientFrame =
 			uploads?: string[];
 			/** Host rooms: a `note` only records, a `turn` is also delivered to the host's claim. Default `turn`. An agent or group room takes a `note` only where its view has `notes`. */
 			mode?: "note" | "turn";
+			/** A button supplied the text, not the person who pressed it. */
+			generated?: true;
 	  }
 	| { type: "stop"; room: string }
 	/** Only the managed operation originally published under this prompt in this room. */

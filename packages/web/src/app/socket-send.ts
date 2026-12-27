@@ -40,11 +40,20 @@ export async function sendMessage(
 		if (note)
 			await keepNote(options, connection, who, room.key, frame.id, text, files);
 		else
-			await say(options, room.key, who, text, files, connection, (message) =>
-				sockets.deliver(
-					{ type: "accepted", id: frame.id, room: room.key, message },
-					{ connection },
-				),
+			await say(
+				options,
+				room.key,
+				who,
+				text,
+				files,
+				connection,
+				(message) =>
+					sockets.deliver(
+						{ type: "accepted", id: frame.id, room: room.key, message },
+						{ connection },
+					),
+				undefined,
+				frame.generated,
 			);
 	} catch (error) {
 		logger.warn({ room: room.key, err: error }, "an app message was not taken");

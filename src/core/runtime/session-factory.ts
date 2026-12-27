@@ -338,6 +338,7 @@ export class SessionFactory {
 			helperHandoff: () => current()?.helperHandoff,
 			handle: () => current()?.handle,
 			byMessage: () => Boolean(source()),
+			waitForOwner: (ask) => slot.waitForApproval(ask),
 			messageSource: () => {
 				const value = source();
 				return typeof value === "object" ? value : undefined;

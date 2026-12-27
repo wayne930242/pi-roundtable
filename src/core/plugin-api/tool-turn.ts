@@ -6,6 +6,7 @@ import {
 import type { ClientPort } from "../domain/client.ts";
 import type { PrivateSeal } from "../domain/private-tools.ts";
 import type { SessionContext } from "../domain/sessions.ts";
+import { SYSTEM_PRINCIPAL } from "../identity/principal-store.ts";
 import { PluginError } from "../kernel/errors.ts";
 import { attachReplyFile } from "../shared/reply-files.ts";
 import type { PrivateToolTurn, ToolTurn } from "./define.ts";
@@ -63,8 +64,19 @@ export function toolTurn(
 	const approvedPrompt =
 		toolCallId === undefined ? undefined : context.approvedPrompt?.(toolCallId);
 	const client = context.client?.();
+	const speaker = context.speaker();
 	const turn: PrivateToolTurn = {
-		speaker: context.speaker(),
+		speaker,
+		byMessage:
+			speaker?.tier === "owner" &&
+			!!speaker.principalId &&
+			speaker.principalId !== SYSTEM_PRINCIPAL &&
+			!provenance &&
+			!handle?.cause &&
+			!handle?.generated &&
+			context.byMessage?.() === true,
+		waitForOwner: (ask) =>
+			context.waitForOwner ? context.waitForOwner(ask) : ask(),
 		...(provenance ? { provenance } : {}),
 		...(context.helperHandoff?.() && { helperHandoff: true }),
 		...(handle ? { handle } : {}),

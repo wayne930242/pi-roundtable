@@ -60,6 +60,23 @@ describeDb("the owner's present assignment", () => {
 		expect(await h.sql.begin(work.lock)).toBe(true);
 	});
 
+	test("lock holds the task against reassignment until the caller commits", async () => {
+		const { task } = await h.begin();
+		const work = must(
+			await h.ledger.ownWork?.(turn(must(task.sessions.at(-1)))),
+		);
+		const competingLock = () =>
+			h.sql.begin(async (tx) => {
+				await tx`SELECT 1 FROM ledger_tasks WHERE id=${task.id} FOR UPDATE NOWAIT`;
+				return true;
+			});
+		await h.sql.begin(async (tx) => {
+			expect(await work.lock(tx)).toBe(true);
+			await expect(competingLock()).rejects.toMatchObject({ errno: "55P03" });
+		});
+		expect(await competingLock()).toBe(true);
+	});
+
 	test("neither an agent's create nor its later assignment is the owner's, even if the owner opens the conversation", async () => {
 		const guide = coordinator();
 		const made = await guide.create({ assignee: "scout" });

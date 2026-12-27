@@ -40,7 +40,7 @@ describeDb("the owner app over a real host", () => {
 		if (!tab) throw new Error("the owner was refused");
 		try {
 			await tab.take(ofType("ready"));
-			for (const generated of [true, undefined]) {
+			for (const generated of [true, undefined] as const) {
 				tab.send({
 					type: "send",
 					id: crypto.randomUUID(),

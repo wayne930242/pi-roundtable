@@ -40,6 +40,10 @@ const RESERVED_TOOLS = ["bash", "read", "edit", "write"];
 
 /** What a tool knows about the turn that calls it. */
 export interface ToolTurn {
+	/** True only for a message the owner wrote to this session, not a relay or a generated reply. */
+	byMessage?: boolean;
+	/** Wait for the owner without charging the turn for the time spent waiting. */
+	waitForOwner?<T>(ask: () => Promise<T>): Promise<T>;
 	/** Who the turn is for; undefined for a turn nobody spoke in. */
 	speaker: Speaker | undefined;
 	/** Work started by a handoff cannot use the room's yolo mode, even for an owner. */

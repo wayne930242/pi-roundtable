@@ -13,6 +13,23 @@ import type { TaskLedgerView } from "./ledger.ts";
 export type { TaskChange } from "./ledger-tasks.ts";
 
 export interface TaskLedger {
+	/** The owner's current assignment in this task conversation. Recheck it under the task lock before use. */
+	ownWork?(turn: Pick<ToolTurn, "speaker" | "channel" | "agent">): Promise<
+		| {
+				taskId: string;
+				title: string;
+				assignmentVersion: number;
+				lock(tx: TransactionSQL): Promise<boolean>;
+		  }
+		| undefined
+	>;
+	/** A surface that creates tasks on behalf of an owner can rule them out, never grant an assignment. */
+	excludeGeneratedWork?(
+		generated: (
+			tx: TransactionSQL,
+			task: { team: string; owner: string; taskId: string },
+		) => Promise<boolean>,
+	): void;
 	/** Re-read one exact card with its task locator. No search by agent or title. */
 	approval?(
 		admission: ManagedAdmission,

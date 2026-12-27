@@ -3,6 +3,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import {
+	fx,
+	settle,
+	useTeamFixture,
+} from "./core/agents/agent-team-fixture.ts";
+import { agentRoomKey } from "./core/agents/team-keys.ts";
+import { NO_ATTACHMENTS } from "./core/domain/attachment.ts";
 import type { TurnRequest } from "./core/domain/ports.ts";
 import type { TurnCause } from "./core/domain/turn.ts";
 import { SYSTEM_PRINCIPAL } from "./core/identity/principal-store.ts";
@@ -24,6 +31,7 @@ import type {
 import { SessionFactory } from "./core/runtime/session-factory.ts";
 import { sessionDeps } from "./core/runtime/session-factory-deps.ts";
 import { turnBudget } from "./core/runtime/turn-budget.ts";
+import { describeDb } from "./core/testing/database.ts";
 import { context } from "./core/testing/module-sessions.ts";
 import { OWNER_SPEAKER, TEST_OWNER } from "./core/testing/owner.ts";
 import { memoryHeldActions } from "./core/testing/plugin-stand-ins.ts";
@@ -103,6 +111,29 @@ function call(fields: Partial<TurnRequest>, session = room) {
 	turns.set(channel, runningTurn(request, request.speaker.tier, false));
 	return toolTurn(must(session.managed).context, undefined);
 }
+
+describeDb("a message between agents", () => {
+	useTeamFixture({ local: true });
+	test("neither the request nor its report inherits the owner's words", async () => {
+		const home = agentRoomKey("app", "coordinator");
+		fx.runtime.during = (request) => {
+			fx.runtime.during = undefined;
+			fx.team.message(must(request.agent), "infra", "Check the disk");
+		};
+		await fx.team.answerOwner(home, OWNER_SPEAKER, "go", "go", NO_ATTACHMENTS);
+		await settle();
+		expect(
+			fx.runtime.turns.map((request) => [
+				request.agent?.name,
+				call(request).byMessage,
+			]),
+		).toEqual([
+			["coordinator", true],
+			["infra", false],
+			["coordinator", false],
+		]);
+	});
+});
 
 const message = { byMessage: true };
 test("only an owner's own words count, even when the session is reused", () => {

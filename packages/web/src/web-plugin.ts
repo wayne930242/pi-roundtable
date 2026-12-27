@@ -41,6 +41,7 @@ import {
 	type WebConsoleOptions,
 } from "./options.ts";
 import { loadVapid } from "./push/vapid.ts";
+import { buttonTask } from "./space/runs.ts";
 import { accessVisitors, consoleVisitors } from "./visitors.ts";
 import { WEB_APP, WebAppRegistry } from "./web-app.ts";
 import { checkRegistered } from "./web-plugin-checks.ts";
@@ -155,6 +156,7 @@ async function build(
 	const rooms = settings.panes.includes("rooms");
 	const schedules = settings.panes.includes("schedules");
 	const taskLedger = settings.openCoordinator && services.find(TASK_LEDGER);
+	if (taskLedger && rooms) taskLedger.excludeGeneratedWork?.(buttonTask);
 	const agents = services.find(AGENTS);
 	const team = agents?.team;
 	const guarded = protectedDirs(settings.dataDir);

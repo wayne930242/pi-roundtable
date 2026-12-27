@@ -432,7 +432,7 @@ export class SocketRoute {
 			frame,
 			who,
 			(key, text, stored, check) =>
-				say(this.#options, key, who, text, [], connection, stored, check),
+				say(this.#options, key, who, text, [], connection, stored, check, true),
 			connection,
 		);
 		this.#options.sockets.deliver(
@@ -452,7 +452,7 @@ export class SocketRoute {
 		);
 	}
 
-	/** Takes a message of the owner into a room; see `say`. */
+	/** Resumes a late card with the text the host composed from its answer. */
 	say(
 		room: ChannelKey,
 		who: Answerer,
@@ -461,6 +461,16 @@ export class SocketRoute {
 		except?: AppSocket,
 		stored?: (message: RoomMessage) => void | Promise<void>,
 	): Promise<void> {
-		return say(this.#options, room, who, text, files, except, stored);
+		return say(
+			this.#options,
+			room,
+			who,
+			text,
+			files,
+			except,
+			stored,
+			undefined,
+			true,
+		);
 	}
 }

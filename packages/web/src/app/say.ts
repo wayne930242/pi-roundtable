@@ -61,6 +61,7 @@ export async function say(
 	except?: AppSocket,
 	stored?: (message: RoomMessage) => void | Promise<void>,
 	check?: () => Promise<void>,
+	generated?: true,
 ): Promise<void> {
 	const { surface, uploads } = deps;
 	if (!who.actor)
@@ -88,6 +89,7 @@ export async function say(
 		if (except?.relinked) return;
 		const inbound: InboundMessage = {
 			channel: room,
+			...(generated && { generated }),
 			messageId: coreMessageId(message.id),
 			actor,
 			authorId: who.principalId,

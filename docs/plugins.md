@@ -939,6 +939,16 @@ If your plugin shows progress or transcripts to other people, leave out the call
 
 #### Learn what started a turn, and how it ended: `turn.handle`
 
+`ToolTurn.byMessage` is true only for a message the owner wrote directly to this session.
+A relay, a handoff, an agent's message, a worker, or a background turn does not count.
+A surface sets `InboundMessage.generated` to `true` for text it supplies on the owner's behalf, such as a Space button's question or a reply composed from a late card answer.
+The host marks `TurnHandle.generated` even when that text joins a running turn, so subsequent calls do not count it as the owner's words.
+This does not change which messages can release a late approval.
+
+`ToolTurn.waitForOwner(ask)` runs `ask` once and returns its result without charging the turn for time spent awaiting the owner.
+It uses `SessionContext.waitForOwner` when available and otherwise calls `ask` directly.
+Both `ToolTurn` members are optional on older hosts.
+
 `turn.handle` (`TurnHandle`) is the turn as a whole: the same object for each of its calls, and another one for any other turn, so it can be the key of what a plugin keeps for a turn.
 
 - `handle.cause` (`TurnCause`) says what started a turn that no person's message started: `kind` is `"schedule"`, `"hook"` (a post from outside, such as a webhook's) or `"report"` (of work done elsewhere), and `name` is the schedule's title, the webhook's name or the report's.
@@ -3929,6 +3939,13 @@ Pass the version the caller saw to either call; on `TaskLedgerError` with code `
 
 In a tool, call `ledger.forTurn(turn)` with the host's `ToolTurn`.
 Never pass the turn's speaker to `forOwner` or construct a turn from tool arguments.
+
+`await ledger.ownWork?.(turn)` returns `{ taskId, title, assignmentVersion, lock }` for an open assignment the owner made or confirmed by starting a draft, and `undefined` otherwise.
+A surface that creates tasks automatically registers a check with `TaskLedger.excludeGeneratedWork` so those tasks do not count, even when the surface used the owner's book to start them.
+The web app checks the receipts for Space buttons.
+Call `await lock(tx)` in the transaction that acts on the assignment, before locking the owner's login.
+It locks the task until the transaction ends and returns false if the assignment, agent or conversation no longer qualifies.
+The assignment alone does not say who started the current turn: check `turn.handle?.cause` separately.
 
 When an owner writes directly to the coordinator in its own room, `task_search` searches that owner's ledger and `task_get` returns one task with its history.
 `task_create` accepts `{}` for a blank, unassigned task.
