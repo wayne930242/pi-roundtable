@@ -70,6 +70,7 @@ import {
 } from "./lib/steady-roots.ts";
 import { installSteadyStyle } from "./lib/steady-style.ts";
 import { PrimaryStatus, useTaskStatus } from "./lib/task-status.ts";
+import { useVaultKeeper, VaultContext } from "./lib/vault-live.ts";
 import { warmPage } from "./lib/warm-page.ts";
 import { WorkContext, type WorkVisit } from "./lib/work-return.ts";
 import { installWorkStyle } from "./lib/work-style.ts";
@@ -95,6 +96,7 @@ export function SteadyShell(
 	const wide = useMedia("(min-width: 1024px)");
 	const pocket = config.app?.pocket === true;
 	const book = usePocketKeeper(pocket, work.memory.owner);
+	const vault = useVaultKeeper(config.app?.vault ? book : undefined);
 	const hasSpaces = config.app?.spaces === true;
 	const spaces = useSpacesKeeper(
 		hasSpaces,
@@ -126,7 +128,7 @@ export function SteadyShell(
 		.map((page) => entryOf(page.id))
 		.find((key) => key && inConversation(key));
 	const roots = useRoots(
-		lastEntry ?? coordinator,
+		vault.count ? coordinator : (lastEntry ?? coordinator),
 		shell.waiting,
 		wide,
 		pocket,
@@ -134,6 +136,7 @@ export function SteadyShell(
 			// Pressed inside a Space, or at the shelf, the place leads to the shelf.
 			open: route.pane === SHELF ? undefined : (spaces?.only ?? spaces?.last),
 		},
+		vault.count,
 	);
 	const single = new Map(
 		roots.flatMap((root) => (root.body ? [[root.pane, root] as const] : [])),
@@ -362,94 +365,101 @@ export function SteadyShell(
 				<SlideContext.Provider value={slide}>
 					<PrimaryStatus.Provider value={cards}>
 						<PocketContext.Provider value={book}>
-							<SpacesContext.Provider value={spaces}>
-								{boardMounted ? (
-									<WorkContext.Provider value={board.current.visit}>
-										<LiveContext.Provider value={board.current.live}>
-											<Kept name={BOARD}>
-												<TaskBoardPage
-													routeKey={board.current.key}
-													steady={{
-														index: shown(INDEX),
-														detail: shown(BOARD),
-														open: boardOpen,
-														room: route.pane === "room" ? route.key : undefined,
-														place: page ?? "",
-														forming: setForming,
-													}}
-												/>
-											</Kept>
-										</LiveContext.Provider>
-									</WorkContext.Provider>
-								) : null}
-								{kept.map((one) => {
-									const { id } = one;
-									if (id === INDEX || id === BOARD) return null;
-									const entry = entryOf(id);
-									const room = entry ?? (id.startsWith("room:") || undefined);
-									return (
-										<SteadyPane
-											key={id}
-											id={id}
-											place={id === aside ? "aside" : place(id)}
-											detail={!isRoot(id)}
-											bar={!!spaceOf(id)}
-											shown={shown(id)}
-										>
-											<WorkContext.Provider value={visit}>
-												<Kept name={id}>
-													{room && !listing.checked ? (
-														waitingPage
-													) : id === PAPER ? (
-														<PocketEditor
-															key={one.route.key}
-															id={one.route.key ?? ""}
-														/>
-													) : spaceOf(id) ? (
-														<SpacePage id={one.route.key ?? ""} />
-													) : entry ? (
-														<RoomPage roomKey={entry} primary={items} />
-													) : (
-														(single.get(id)?.body ?? (
-															<PageBody
-																page={one}
-																shell={shell}
-																phone={!wide}
-															/>
-														))
-													)}
+							<VaultContext.Provider value={vault.desk}>
+								<SpacesContext.Provider value={spaces}>
+									{boardMounted ? (
+										<WorkContext.Provider value={board.current.visit}>
+											<LiveContext.Provider value={board.current.live}>
+												<Kept name={BOARD}>
+													<TaskBoardPage
+														routeKey={board.current.key}
+														steady={{
+															index: shown(INDEX),
+															detail: shown(BOARD),
+															open: boardOpen,
+															room:
+																route.pane === "room" ? route.key : undefined,
+															place: page ?? "",
+															forming: setForming,
+														}}
+													/>
 												</Kept>
-											</WorkContext.Provider>
-										</SteadyPane>
-									);
-								})}
-								{!page && !coordinator ? (
-									<div className="steady-pane" data-place="main" data-shown="">
-										{listing.failed ? (
-											<div className="page">
-												<Failure message={t("This room is not available.")} />
-											</div>
-										) : (
-											waitingPage
-										)}
-									</div>
-								) : null}
-								{pocket && wide ? (
-									<Suspense fallback={null}>
-										<PocketPanel shown={panel} />
-									</Suspense>
-								) : null}
-								{pocket ? (
-									<Suspense fallback={null}>
-										<PocketLeave />
-									</Suspense>
-								) : null}
-								{spaces ? (
-									<Suspense fallback={null}>
-										<SpaceLeave />
-									</Suspense>
-								) : null}
-							</SpacesContext.Provider>
+											</LiveContext.Provider>
+										</WorkContext.Provider>
+									) : null}
+									{kept.map((one) => {
+										const { id } = one;
+										if (id === INDEX || id === BOARD) return null;
+										const entry = entryOf(id);
+										const room = entry ?? (id.startsWith("room:") || undefined);
+										return (
+											<SteadyPane
+												key={id}
+												id={id}
+												place={id === aside ? "aside" : place(id)}
+												detail={!isRoot(id)}
+												bar={!!spaceOf(id)}
+												shown={shown(id)}
+											>
+												<WorkContext.Provider value={visit}>
+													<Kept name={id}>
+														{room && !listing.checked ? (
+															waitingPage
+														) : id === PAPER ? (
+															<PocketEditor
+																key={one.route.key}
+																id={one.route.key ?? ""}
+															/>
+														) : spaceOf(id) ? (
+															<SpacePage id={one.route.key ?? ""} />
+														) : entry ? (
+															<RoomPage roomKey={entry} primary={items} />
+														) : (
+															(single.get(id)?.body ?? (
+																<PageBody
+																	page={one}
+																	shell={shell}
+																	phone={!wide}
+																/>
+															))
+														)}
+													</Kept>
+												</WorkContext.Provider>
+											</SteadyPane>
+										);
+									})}
+									{!page && !coordinator ? (
+										<div
+											className="steady-pane"
+											data-place="main"
+											data-shown=""
+										>
+											{listing.failed ? (
+												<div className="page">
+													<Failure message={t("This room is not available.")} />
+												</div>
+											) : (
+												waitingPage
+											)}
+										</div>
+									) : null}
+									{pocket && wide ? (
+										<Suspense fallback={null}>
+											<PocketPanel shown={panel} />
+										</Suspense>
+									) : null}
+									{pocket ? (
+										<Suspense fallback={null}>
+											<PocketLeave />
+										</Suspense>
+									) : null}
+									{spaces ? (
+										<Suspense fallback={null}>
+											<SpaceLeave />
+										</Suspense>
+									) : null}
+								</SpacesContext.Provider>
+							</VaultContext.Provider>
 						</PocketContext.Provider>
 					</PrimaryStatus.Provider>
 				</SlideContext.Provider>

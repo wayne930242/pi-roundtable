@@ -23,6 +23,7 @@ import { TaskHandoff } from "./task-handoff.tsx";
 import { TaskNeeds } from "./task-needs.tsx";
 import { TaskNotes } from "./task-notes.tsx";
 import type { Turn } from "./turns.tsx";
+import { VaultWait } from "./vault-wait.tsx";
 import { BranchText } from "./work-branch.tsx";
 
 const Attachments = lazy(() =>
@@ -242,6 +243,7 @@ function Conversation({ board, state, draft, raw, goOn }: TalkProps) {
 			{chat && !past && (
 				<FirstDraft chat={chat} draft={draft} writable={open && !hold} />
 			)}
+			{!past && <VaultWait task={task.id} />}
 			{closed && usable && data.task ? (
 				<div className="talk-choice">
 					<ClosedChoice

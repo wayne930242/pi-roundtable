@@ -10,8 +10,11 @@ import type { Paper } from "../lib/pocket-paper.ts";
 import { hrefFor } from "../lib/router.ts";
 import { Icon } from "./icons.tsx";
 import { KnightWords, standing, TaskChip } from "./pocket-chip.tsx";
+import { VaultPreview } from "./vault-preview.tsx";
 
 function Preview({ paper }: { paper: Paper }) {
+	if (paper.vault)
+		return <VaultPreview title={paper.title} vault={paper.vault} />;
 	const { rows, left } = previewRows(paper.body);
 	if (!paper.title.trim() && !rows.length)
 		return <p className="pocket-faint">{t("Empty note")}</p>;

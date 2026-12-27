@@ -50,7 +50,7 @@ const boot = async (
 	if (talk)
 		Object.assign(
 			server.knight("show", uuid(1), {}, { agent: "guide", place: guide.key }),
-			{ reply: 81 },
+			{ reply: 81, at: new Date().toISOString() },
 		);
 	await f.boot({
 		path: talk ? "/app/" : "/app/pocket",
@@ -59,6 +59,23 @@ const boot = async (
 			...(config.app && { app: { ...config.app, pocket: true, vault: setup } }),
 		},
 		answer: async (path, query, init) => {
+			if (talk && path.endsWith("/messages"))
+				return {
+					messages: [
+						{
+							id: 81,
+							room: guide.key,
+							agent: guide.name,
+							author: guide.displayName,
+							kind: "agent",
+							at: new Date().toISOString(),
+							text: "Found it.",
+							files: [],
+						},
+					],
+					more: false,
+					cards: [],
+				};
 			if (path.includes("/vault") || path === "api/pocket/uses")
 				principals.push(new Headers(init?.headers).get("x-task-principal"));
 			if (path === "api/pocket/uses") {
@@ -183,14 +200,21 @@ test("copy uses open without revealing the value; the reveal ends after 30 secon
 	await boot();
 	await click(".pocket-card");
 	await f.shown(".vault-editor");
-	const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue(
-		undefined,
-	);
+	const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+	let copied = "";
+	Object.defineProperty(navigator, "clipboard", {
+		configurable: true,
+		value: {
+			writeText: async (text: string) => {
+				copied = text;
+			},
+		},
+	});
 	const now = spyOn(Date, "now");
 	const start = Date.now();
 	try {
 		await button("Copy");
-		expect(copy).toHaveBeenCalledWith(secret);
+		expect(copied).toBe(secret);
 		privatePage();
 		await button("Show content");
 		await f.shown(".vault-value", secret);
@@ -198,7 +222,8 @@ test("copy uses open without revealing the value; the reveal ends after 30 secon
 		await f.page.act(() => Bun.sleep(1100));
 		privatePage();
 	} finally {
-		copy.mockRestore();
+		if (previous) Object.defineProperty(navigator, "clipboard", previous);
+		else Reflect.deleteProperty(navigator, "clipboard");
 		now.mockRestore();
 	}
 });

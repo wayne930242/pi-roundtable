@@ -19,6 +19,8 @@ import { useNotes } from "../lib/note-live.ts";
 import { coordinatorHome, listedCoordinator } from "../lib/primary-chat.ts";
 import { timeline } from "../lib/rooms.ts";
 import { useStickToEnd } from "../lib/stick-to-end.ts";
+import { useVault } from "../lib/vault-live.ts";
+import { useShown } from "../lib/visibility.ts";
 import { useWorkReading } from "../lib/work-reading.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { ConnectorCard, useConnectorCards } from "./connector-cards.tsx";
@@ -33,6 +35,7 @@ const ReadLog = lazy(() => hostUi().then((ui) => ({ default: ui.ReadLog })));
 
 // The chip that brings back a waiting card out of view, and a jump's card, load while a card waits here.
 const WaitingChip = lazy(() => import("./waiting-chip.tsx"));
+const VaultCards = lazy(() => import("./vault-use-card.tsx"));
 
 /**
  * Brings the end back in view when the log takes its stand-in's place. For a moment the scroller
@@ -101,6 +104,10 @@ export function RoomChat(props: {
 		(state) => listedCoordinator(state) === roomKey,
 		roomKey,
 	);
+	const vault = useVault();
+	const shown = useShown();
+	const uses =
+		main && primary && shown && vault?.cards.length ? vault : undefined;
 	const notes = useNotes(
 		roomKey,
 		main,
@@ -199,6 +206,7 @@ export function RoomChat(props: {
 					!props.tasks?.length &&
 					!approvals?.inline.size &&
 					!notes?.shown.turns.length &&
+					!uses &&
 					!requests.length ? (
 						<Empty>{t("No messages yet. Say hello.")}</Empty>
 					) : null}
@@ -221,6 +229,11 @@ export function RoomChat(props: {
 					{requests.map((card) => (
 						<ConnectorCard key={card.id} card={card} />
 					))}
+					{uses && (
+						<Suspense fallback={null}>
+							<VaultCards desk={uses} />
+						</Suspense>
+					)}
 					{!checking && room?.typing ? (
 						<ProgressStrip
 							name={lastAgent?.author ?? props.name}
