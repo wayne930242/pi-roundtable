@@ -7,10 +7,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { abandonedTempDirs } from "./test-temp-dirs.ts";
 
 // A bun run killed with SIGKILL cannot stop the PostgreSQL that usePostgresForTests started, so the
 // server keeps running under init (parent 1) beside its data directory. This stops those servers
-// and removes the stale roundtable-test-pg-* directories.
+// and removes the stale roundtable-test-pg-* directories, and the temporary directories of killed runs.
 
 const PREFIX = "roundtable-test-pg-";
 const STALE_AFTER_MS = 10 * 60 * 1000;
@@ -30,6 +31,10 @@ function orphaned(pid: number): boolean {
 
 if (import.meta.main) {
 	const root = tmpdir();
+	for (const dir of abandonedTempDirs(root)) {
+		rmSync(dir, { recursive: true, force: true });
+		console.log(`removed ${dir}`);
+	}
 	for (const name of readdirSync(root)) {
 		if (!name.startsWith(PREFIX)) continue;
 		const dir = join(root, name);
