@@ -466,8 +466,13 @@ describeDb("the real notebook tool", () => {
 				yolo: true,
 			});
 			const next = barrier();
+			const reading = barrier();
 			const turn = host.play([
-				() => calling("use", { id, path: "/echo", purpose: "read orders" }),
+				() => calling("use", { id, path: "/ok", purpose: "check account" }),
+				async () => {
+					await reading.wait();
+					return calling("use", { id, path: "/echo", purpose: "read orders" });
+				},
 				async () => {
 					await next.wait();
 					return calling("use", { id, path: "/ok", purpose: "confirm orders" });
@@ -487,19 +492,41 @@ describeDb("the real notebook tool", () => {
 				decision: "work",
 				digest: first.ask.digest,
 			});
+			await reading.reached;
+			try {
+				expect(
+					((await request("pocket/uses")) as Uses).uses[0]?.consent?.requests,
+				).toHaveLength(1);
+				host.say(ADA, "Check another account.");
+				await until(
+					async () =>
+						((await request("pocket/uses")) as Uses).uses.length === 0 ||
+						undefined,
+				);
+			} finally {
+				reading.release();
+			}
+			const fresh = await card();
+			expect(local.requests).toHaveLength(before + 1);
+			await request(`pocket/uses/${fresh.id}`, "POST", {
+				decision: "work",
+				digest: fresh.ask.digest,
+			});
 			await next.reached;
 			next.release();
 			const second = await card();
 			expect(second).toHaveProperty("previousWithheld", true);
 			host.say(ADA, "OK");
 			expect((await card()).id).toBe(second.id);
-			expect(local.requests).toHaveLength(before + 1);
+			expect(local.requests).toHaveLength(before + 2);
 			await request(`pocket/uses/${second.id}`, "POST", {
 				decision: "once",
 				digest: second.ask.digest,
 			});
 			await run;
-			expect(turn.answers[1]).toContain("made-up answer");
+			expect(turn.answers[0]).toContain("made-up answer");
+			expect(turn.answers[1]).toContain("withheld");
+			expect(turn.answers[2]).toContain("made-up answer");
 			await page.take((f) => f.type === "pocket" && "uses" in f);
 			const dir = dirname(host.socketPath);
 			const files = readdirSync(dir, { recursive: true, encoding: "utf8" })
