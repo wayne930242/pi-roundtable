@@ -46,6 +46,7 @@ const boot = async (use: object, route = "/app/", response = 200) => {
 	const sent: unknown[] = [];
 	const principals: (string | null)[] = [];
 	let current = use;
+	const reads = new Map<string, object>();
 	await f.boot({
 		path: route,
 		width: 390,
@@ -71,13 +72,15 @@ const boot = async (use: object, route = "/app/", response = 200) => {
 				};
 				return Response.json({ use: current }, { status: response });
 			}
-			if (query.has("use")) return { use: current };
+			if (query.has("use"))
+				return { use: reads.get(query.get("use") ?? "") ?? current };
 			return { uses: "gone" in current ? [] : [current], next: null };
 		},
 	});
 	return {
 		sent,
 		principals,
+		reads,
 		refresh: async (next: object) => {
 			current = next;
 			await f.page.act(() => {
@@ -173,6 +176,7 @@ test("the rendered operation spells out hidden text without changing the decisio
 	const op = waiting("POST");
 	const ctl = await boot({
 		...op,
+		agent: "scribe\u202E  \u3000x",
 		work: { ...op.work, title: "task\u2028t" },
 		noteTitle: "note\u2800n",
 		ask: {
@@ -192,6 +196,7 @@ test("the rendered operation spells out hidden text without changing the decisio
 		"purpose\\u000A\\u2029\\u0009\\u0001",
 		"task\\u2028t",
 		"note\\u2800n",
+		"scribe\\u202E x wants to change data",
 	])
 		expect(card.textContent).toContain(shown);
 	await press("Allow once");
@@ -268,12 +273,23 @@ test("a work consent lists live reads without inventing missing paths, stops onc
 	await f.shown(".vault-use", path);
 	expect(f.page.container.querySelectorAll(".vault-use li")).toHaveLength(2);
 	expect(f.find('[data-root="conversation"] .steady-pip')).toBeNull();
+	const second = { ...waiting(), id: uuid(11), ask: undefined, why: null };
+	ctl.reads.set(uuid(11), { ...second, state: "sending" });
 	await press("Stop");
 	expect(ctl.sent).toEqual([
 		{ url: `api/pocket/uses/${uuid(10)}/stop`, body: null },
 	]);
 	await f.shown(".vault-use", "permission has ended");
 	expect(f.find(".vault-use button")).toBeNull();
+	expect(f.find(".vault-use li:last-child")?.textContent).toContain("Sending");
+	ctl.reads.set(uuid(11), { ...second, state: "withheld", why: "stopped" });
+	await ctl.refresh({ ...live(), consent: undefined, gone: true });
+	const over = await f.shown(".vault-use", "You pressed Stop");
+	expect(over.textContent).not.toContain("Sending");
+	expect(f.find(".vault-use li")?.textContent).toContain("Received");
+	expect(f.find(".vault-use li:last-child")?.textContent).toContain(
+		"Answer withheld",
+	);
 });
 for (const [state, title] of [
 	["sending", "Sending"],

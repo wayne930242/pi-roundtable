@@ -181,8 +181,9 @@ function Ask({ desk, card: { use }, name }: Props) {
 		</>
 	);
 }
-function Consent({ desk, card: { use, ended }, name }: Props) {
+function Consent({ desk, card: { use, ended, held }, name }: Props) {
 	const consent = use.consent ?? ended;
+	const withheld = held ?? (use.state === "withheld" ? use : undefined);
 	if (!consent) return null;
 	const count = consent.requests.length;
 	return (
@@ -219,15 +220,18 @@ function Consent({ desk, card: { use, ended }, name }: Props) {
 							) : row.state === "answered" ? (
 								t("Received")
 							) : (
-								resultLabel(row.state)
+								resultLabel(
+									row.state,
+									row.id === withheld?.id ? withheld.why : null,
+								)
 							)}
 						</span>
 					</li>
 				))}
 			</ul>
 			{ended ? (
-				use.state === "withheld" ? (
-					<Result use={use} name={name} />
+				withheld ? (
+					<Result use={withheld} name={name} />
 				) : (
 					<small>{t("The work permission has ended.")}</small>
 				)
@@ -317,7 +321,7 @@ function Result({ use, name }: { use: VaultUse; name: string }) {
 }
 function UseCard({ desk, card }: { desk: VaultDesk; card: Card }) {
 	const { use, ended } = card;
-	const name = useKnightName(use.agent);
+	const name = visibleText(useKnightName(use.agent)).replace(/\p{Zs}+/gu, " ");
 	const ref = useRef<HTMLElement>(null);
 	useLayoutEffect(() => {
 		if (desk.target === use.id && ref.current) {
