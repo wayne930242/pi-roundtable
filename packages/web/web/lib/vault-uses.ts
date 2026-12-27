@@ -13,6 +13,8 @@ export type Decision = "work" | "once" | "decline" | "stop";
 export interface Card {
 	use: VaultUse;
 	ended?: VaultUse["consent"];
+	/** The latest read under an ended consent whose answer was held back. */
+	held?: VaultUse;
 }
 const live = ({ use }: Card) =>
 	!!use.consent || use.state === "waiting" || use.state === "sending";
@@ -43,6 +45,8 @@ export class VaultDesk {
 		window.addEventListener("online", this.#back);
 		this.#refresh();
 	}
+	/** Whether the use still waits, runs or may be stopped. */
+	readonly live = live;
 	get waiting() {
 		return this.cards.filter(
 			(card) => card.use.state === "waiting" && card.use.ask,
@@ -97,7 +101,11 @@ export class VaultDesk {
 		const at = this.cards.findIndex((card) => card.use.id === use.id);
 		const old = this.cards[at];
 		const ended = old?.use.consent ?? old?.ended;
-		const card = { use, ...(!use.consent && ended && { ended }) };
+		const card = {
+			use,
+			...(!use.consent && ended && { ended }),
+			...(old?.held && { held: old.held }),
+		};
 		if (at < 0) this.cards.push(card);
 		else this.cards[at] = card;
 		this.failed.delete(use.id);
@@ -131,6 +139,7 @@ export class VaultDesk {
 					}
 				}),
 			);
+			await this.#follow(generation);
 			// Keep the latest results of this visit, not an unbounded local history.
 			if (generation === this.#generation && this.cards.length > 24) {
 				const recent = this.cards.slice(-24);
@@ -149,6 +158,46 @@ export class VaultDesk {
 				this.#publish();
 			}
 		}
+	}
+	/** The server lists no single reads once their consent is over, so one still on its way then
+	 * is asked for by itself. */
+	async #follow(generation: number) {
+		await Promise.all(
+			this.cards.flatMap(({ use: { id: root }, ended }) =>
+				(ended?.requests ?? [])
+					.filter((row) => row.state === "sending")
+					.map(async ({ id }) => {
+						const use = await this.book.server
+							.ask<{ use: VaultUse }>(
+								`pocket/uses?use=${encodeURIComponent(id)}`,
+							)
+							.then(
+								(answer) => answer.use,
+								() => undefined,
+							);
+						if (
+							!use ||
+							use.state === "sending" ||
+							generation !== this.#generation
+						)
+							return;
+						this.cards = this.cards.map((card) =>
+							card.use.id === root && card.ended
+								? {
+										...card,
+										...(use.state === "withheld" && { held: use }),
+										ended: {
+											requests: card.ended.requests.map((row) =>
+												row.id === id ? { ...row, state: use.state } : row,
+											),
+										},
+									}
+								: card,
+						);
+						this.#publish();
+					}),
+			),
+		);
 	}
 	async decide(use: VaultUse, decision: Decision) {
 		const { id, ask } = use;

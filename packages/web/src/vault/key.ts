@@ -27,7 +27,9 @@ export function readVaultKeys(path?: string): KeyRing {
 			const file = fstatSync(fd);
 			if (!file.isFile())
 				return { state: { ready: false, reason: "unreadable" }, keys };
-			if ((file.mode & 0o066) !== 0)
+			// Another account that owns the file can read and replace it, whatever its mode.
+			const foreign = file.uid !== 0 && file.uid !== process.getuid?.();
+			if (foreign || (file.mode & 0o066) !== 0)
 				return { state: { ready: false, reason: "too-open" }, keys };
 			const text = readFileSync(fd, "utf8").replace(/\r?\n$/, "");
 			for (const line of text.split(/\r?\n/)) {

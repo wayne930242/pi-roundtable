@@ -97,9 +97,10 @@ export function validOperation(
 		typeof path !== "string" ||
 		!path.startsWith("/") ||
 		path.startsWith("//") ||
-		!path.isWellFormed() ||
-		Buffer.byteLength(path) > 2048 ||
-		/[\\#\p{Cc}]/u.test(path)
+		path.length > 2048 ||
+		// Printable ASCII alone, so that the path on the card is the path that is sent.
+		!/^[!-~]+$/.test(path) ||
+		/[\\#]/.test(path)
 	)
 		return false;
 	try {

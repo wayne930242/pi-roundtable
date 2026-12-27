@@ -2,13 +2,14 @@ import {
 	lazy,
 	type RefObject,
 	Suspense,
+	useContext,
 	useEffect,
 	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
 import { openMenu } from "../lib/action-menu.ts";
-import { useConfig } from "../lib/config.ts";
+import { ConfigContext } from "../lib/config.ts";
 import { composingKey } from "../lib/ime.ts";
 import { translate as t } from "../lib/messages.ts";
 import { useInView } from "../lib/pane.ts";
@@ -48,7 +49,7 @@ export function PocketWall({
 }) {
 	installPocketStyle();
 	const book = usePocket();
-	const vault = useConfig().app?.vault;
+	const vault = useContext(ConfigContext)?.app?.vault;
 	const [archived, setArchived] = useState(false);
 	const [searching, setSearching] = useState(false);
 	const [q, setQ] = useState("");

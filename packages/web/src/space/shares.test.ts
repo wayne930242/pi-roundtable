@@ -155,6 +155,7 @@ describeDb("a person a Space is shared with", () => {
 					":act",
 					":session",
 					":request",
+					":use",
 				].map((name) => [name, crypto.randomUUID()]),
 			),
 			...Object.fromEntries(

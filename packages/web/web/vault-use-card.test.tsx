@@ -1,9 +1,12 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import type { RoomMessage } from "../src/api-types.ts";
+import { store } from "./lib/app-store.ts";
 import { frameListeners } from "./lib/frame-taps.ts";
 import { pocketServer, uuid } from "./pocket-fixture.ts";
 import {
 	config,
 	desk,
+	guide,
 	type SteadyFixture,
 	steadyFixture,
 	task,
@@ -46,6 +49,7 @@ const boot = async (use: object, route = "/app/", response = 200) => {
 	const sent: unknown[] = [];
 	const principals: (string | null)[] = [];
 	let current = use;
+	const reads = new Map<string, object>();
 	await f.boot({
 		path: route,
 		width: 390,
@@ -71,13 +75,15 @@ const boot = async (use: object, route = "/app/", response = 200) => {
 				};
 				return Response.json({ use: current }, { status: response });
 			}
-			if (query.has("use")) return { use: current };
+			if (query.has("use"))
+				return { use: reads.get(query.get("use") ?? "") ?? current };
 			return { uses: "gone" in current ? [] : [current], next: null };
 		},
 	});
 	return {
 		sent,
 		principals,
+		reads,
 		refresh: async (next: object) => {
 			current = next;
 			await f.page.act(() => {
@@ -173,6 +179,7 @@ test("the rendered operation spells out hidden text without changing the decisio
 	const op = waiting("POST");
 	const ctl = await boot({
 		...op,
+		agent: "scribe\u202E  \u3000x",
 		work: { ...op.work, title: "task\u2028t" },
 		noteTitle: "note\u2800n",
 		ask: {
@@ -192,6 +199,7 @@ test("the rendered operation spells out hidden text without changing the decisio
 		"purpose\\u000A\\u2029\\u0009\\u0001",
 		"task\\u2028t",
 		"note\\u2800n",
+		"scribe\\u202E x wants to change data",
 	])
 		expect(card.textContent).toContain(shown);
 	await press("Allow once");
@@ -268,12 +276,23 @@ test("a work consent lists live reads without inventing missing paths, stops onc
 	await f.shown(".vault-use", path);
 	expect(f.page.container.querySelectorAll(".vault-use li")).toHaveLength(2);
 	expect(f.find('[data-root="conversation"] .steady-pip')).toBeNull();
+	const second = { ...waiting(), id: uuid(11), ask: undefined, why: null };
+	ctl.reads.set(uuid(11), { ...second, state: "sending" });
 	await press("Stop");
 	expect(ctl.sent).toEqual([
 		{ url: `api/pocket/uses/${uuid(10)}/stop`, body: null },
 	]);
 	await f.shown(".vault-use", "permission has ended");
 	expect(f.find(".vault-use button")).toBeNull();
+	expect(f.find(".vault-use li:last-child")?.textContent).toContain("Sending");
+	ctl.reads.set(uuid(11), { ...second, state: "withheld", why: "stopped" });
+	await ctl.refresh({ ...live(), consent: undefined, gone: true });
+	const over = await f.shown(".vault-use", "You pressed Stop");
+	expect(over.textContent).not.toContain("Sending");
+	expect(f.find(".vault-use li")?.textContent).toContain("Received");
+	expect(f.find(".vault-use li:last-child")?.textContent).toContain(
+		"Answer withheld",
+	);
 });
 for (const [state, title] of [
 	["sending", "Sending"],
@@ -298,4 +317,48 @@ for (const [state, title] of [
 		const card = await f.shown(".vault-use", title);
 		expect(card.textContent).not.toContain(path);
 		if (state === "dropped") expect(card.textContent).toContain("reassigned");
+	});
+/** The conversation from above: its messages from `first` on by id, and the uses. */
+const order = (first: number) =>
+	[...f.page.container.querySelectorAll<HTMLElement>("[data-mid], .vault-use")]
+		.filter((e) => !e.parentElement?.closest("[data-mid]"))
+		.map((e) => (e.dataset.mid ? Number(e.dataset.mid) : "use"))
+		.filter((row) => row === "use" || row >= first);
+const say = (id: number, kind: RoomMessage["kind"], at: number) =>
+	f.page.act(() =>
+		store.dispatch({
+			type: "message",
+			room: guide.key,
+			message: {
+				id,
+				room: guide.key,
+				kind,
+				author: kind === "owner" ? "Owner" : guide.displayName,
+				text: `Line ${id}`,
+				at: new Date(at).toISOString(),
+				files: [],
+			},
+		}),
+	);
+for (const [one, id] of [
+	["a single use", 90],
+	["an ended consent", 95],
+] as const)
+	test(`${one} waits below everything, and once over stands above its answer and what is said later`, async () => {
+		const asked = Date.now();
+		const ctl = await boot(one === "a single use" ? waiting() : live());
+		await f.shown(".vault-use", path);
+		await say(id, "agent", asked + 1000);
+		expect(order(id)).toEqual([id, "use"]);
+		await ctl.refresh({
+			...waiting(),
+			createdAt: new Date(asked).toISOString(),
+			state: one === "a single use" ? "declined" : "answered",
+			ask: undefined,
+			gone: true,
+		});
+		await f.shown(".messages .vault-use");
+		expect(order(id)).toEqual(["use", id]);
+		await say(id + 1, "owner", asked + 2000);
+		expect(order(id)).toEqual(["use", id, id + 1]);
 	});

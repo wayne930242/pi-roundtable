@@ -98,6 +98,68 @@ test("base64 and base64url in every byte alignment, including short values and a
 	}
 });
 
+test("entity, byte escape and two-layer echoes are withheld, including inside JSON and headers", () => {
+	const key = "Tr0ub&dor<3xyz";
+	const entities = Array.from(key, (c) => `&#${c.charCodeAt(0)};`).join("");
+	for (const body of [
+		"<p>Bad key Tr0ub&amp;dor&lt;3xyz</p>",
+		"Tr0ub&AMPdor&LT;3xyz",
+		entities,
+		entities.replaceAll(";", ""),
+		Array.from(key, (c) => `&#X${c.charCodeAt(0).toString(16)};`).join(""),
+		"Tr0ub\\x26dor\\x3C3xyz",
+		String.raw`{"error":"Tr0ub\u0026amp;dor&lt;3xyz"}`,
+		"Tr0ub&amp;#38;dor&amp;lt;3xyz",
+	]) {
+		expect(answer(body, [], key)).toEqual(hidden);
+		expect(answer("ok", ["Location", body], key)).toEqual(hidden);
+	}
+	for (const [escaped, plain] of [
+		["&QUOT", '"'],
+		["&Apos;", "'"],
+		["&gt", ">"],
+		["&#x3e;", ">"],
+		["&#62", ">"],
+	] as const)
+		expect(answer(`token${escaped}-echo`, [], `token${plain}-echo`)).toEqual(
+			hidden,
+		);
+	const words = "correct horse battery+staple";
+	for (const echo of [
+		new URLSearchParams({ key: words }).toString(),
+		`/login?error=1&key=${words.replaceAll(" ", "+")}`,
+		words.replaceAll(" ", "&nbsp;"),
+	]) {
+		expect(answer(echo, [], words)).toEqual(hidden);
+		expect(answer("ok", ["Location", echo], words)).toEqual(hidden);
+	}
+	const plus = "~~~>>>~~~>>>";
+	const encoded = encodeURIComponent(Buffer.from(plus).toString("base64"));
+	expect(encoded).toContain("%2B");
+	expect(answer(encoded, [], plus)).toEqual(hidden);
+	expect(answer("&#xFFFFFF; &#99999999999; ordinary text").state).toBe(
+		"answered",
+	);
+});
+
+test("scan a full 64 KiB without a hit, including overlapping hex and base64 runs", () => {
+	for (const sample of [
+		"a",
+		"abcdefabcdefabcd ",
+		"aBcD0123456789+/ ",
+		"&amp;%3C\\x41abcdef0123456789 ",
+	]) {
+		const body = sample
+			.repeat(Math.ceil(65536 / sample.length))
+			.slice(0, 65536);
+		const started = performance.now();
+		expect(answer(body).state).toBe("answered");
+		console.info(
+			`64 KiB, repeat unit ${sample.length}: ${(performance.now() - started).toFixed(1)} ms`,
+		);
+	}
+});
+
 test("the whole body must decode to text; never hand out a prefix", () => {
 	for (const [encoding, pack] of [
 		["gzip", gzipSync],

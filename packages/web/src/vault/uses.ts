@@ -116,12 +116,12 @@ export class Uses {
 				throw refused();
 			if (!validOperation(row, op))
 				throw new ToolRefusal(
-					"Invalid vault operation or writing not allowed.",
+					"Invalid vault operation or writing not allowed. The path takes printable ASCII only; percent-encode everything else.",
 				);
 			if (wide && (host !== wide.host || version !== wide.version))
 				throw refused();
 			const [count] =
-				await tx`SELECT count(*)::int AS n FROM web_vault_uses WHERE team_id=${team} AND owner_id=${owner} AND state='waiting'`;
+				await tx`SELECT count(*)::int AS n FROM web_vault_uses WHERE team_id=${team} AND owner_id=${owner} AND state='waiting' AND expires_at>clock_timestamp()`;
 			if (count.n >= 3) throw waiting();
 			const id = crypto.randomUUID();
 			const use = { id, note, work, version, host, op, purpose };

@@ -15,6 +15,10 @@
 .vault-use + .vault-use {
 	margin-top: 0;
 }
+/* A row of the conversation keeps its own distance. */
+.slot > .vault-use {
+	margin-top: 0;
+}
 @media (max-width: 719px) {
 	.vault-use + .vault-use {
 		margin-top: -2px;
