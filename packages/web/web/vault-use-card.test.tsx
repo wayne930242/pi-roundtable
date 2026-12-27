@@ -105,6 +105,24 @@ test("only the main conversation shows the operation; task and list lead to that
 	expect(f.find(".vault-use")?.textContent).toContain(purpose);
 	expect(f.find(".vault-use img[src=x],.vault-use b")).toBeNull();
 });
+test("only the requesting task shows that its work needs consent, until the use leaves waiting", async () => {
+	const ctl = await boot(waiting(), "/app/tasks");
+	await f.shown(".column-row", "Waiting for your consent");
+	await f.go("tasks", `task:${task.id}`);
+	await f.shown(".task-page .page-lead", "Waiting for your consent");
+	await ctl.refresh({
+		...waiting(),
+		work: { kind: "task", id: "another", title: "Other" },
+	});
+	expect(f.find(".task-page .page-lead")?.textContent).not.toContain(
+		"Waiting for your consent",
+	);
+	await f.go("tasks");
+	await f.shown(".column-row", task.title);
+	expect(f.find(".column-row")?.textContent).not.toContain(
+		"Waiting for your consent",
+	);
+});
 test("one press spends the displayed digest once, including a repeated press, then a socket refresh gets the ending", async () => {
 	const ctl = await boot(waiting());
 	const allow = await f.shown(".vault-use button", "Allow for this work");
