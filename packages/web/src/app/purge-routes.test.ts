@@ -367,7 +367,9 @@ describeDb("deleting for good through the owner's web API", () => {
 		const url = detail(await find(first.id));
 		const waiting =
 			"Something of this conversation is still running or waiting.";
-		expect(await refused(() => send("DELETE", url), 409)).toStartWith(waiting);
+		expect(await refused(() => send("DELETE", url), 409)).toStartWith(
+			"The room has not finished starting over.",
+		);
 		await line.complete();
 		expect(await refused(() => send("DELETE", url), 409)).toStartWith(waiting);
 		stop.abort();
@@ -419,6 +421,52 @@ describeDb("deleting for good through the owner's web API", () => {
 		expect(app.discarded).toMatchObject([
 			{ room, ended: { messages: [`app-${first.id}`, `app-${reply.id}`] } },
 		]);
+	});
+
+	test("files that cannot be removed keep nobody else's", async () => {
+		const room = agentRoomKey(app.surface, "scout");
+		const held: RoomFile[] = [];
+		app.controls.broken = true;
+		for (const name of ["ferry", "tram"]) {
+			const { first, file } = await conversation(room, name);
+			await restart(room);
+			held.push(file);
+			const link = detail(await find(first.id));
+			expect((await send("DELETE", link)).status).toBe(200);
+		}
+		app.controls.broken = false;
+		const agents = app.host.context.services.get(AGENTS);
+		const { endedRooms } = agents;
+		if (!endedRooms) throw new Error("this host cannot delete");
+		let first = true;
+		const warnings: unknown[] = [];
+		const sweep = (discard: typeof endedRooms.discard) =>
+			new SegmentPurge(
+				partial<PurgeHost>({
+					host: partial<PurgeHost["host"]>({
+						database: sql(),
+						agents: { ...agents, endedRooms: { ...endedRooms, discard } },
+						logger: partial<PurgeHost["host"]["logger"]>({
+							warn: (one: unknown) => warnings.push(one),
+						}),
+					}),
+					files,
+				}),
+			).finish();
+		await sweep(async (where, stretch) => {
+			if (first) {
+				first = false;
+				throw new Error("unreadable");
+			}
+			await endedRooms.discard(where, stretch);
+		});
+		expect(warnings).toHaveLength(1);
+		expect(held.map(({ id }) => files.has(id))).toEqual([false, false]);
+		const left = () =>
+			sql()`SELECT 1 FROM web_purged_segments WHERE pending IS NOT NULL`;
+		expect(await left()).toHaveLength(1);
+		await sweep(endedRooms.discard);
+		expect(await left()).toHaveLength(0);
 	});
 
 	test("an archived knight's last conversation can go, and the knight comes back without it", async () => {

@@ -97,9 +97,15 @@ export async function renewCheck(
 	if (!(await unconfirmed(tx, book, taskId))) return;
 	await tx`UPDATE ledger_task_checks k SET state='queued', version=version+1, attempts=0, failure=NULL, request_id=NULL,
 		schedules=NULL, agent=NULL, task_version=NULL, duplicate_check=NULL, document=NULL, assignee=NULL,
-		assignee_generation=NULL, reason=NULL
+		assignee_generation=NULL, reason=NULL, lease=NULL, lease_until=NULL
 		WHERE k.team_id=${book.team} AND k.owner_id=${book.owner} AND k.task_id=${taskId} AND k.fresh
 		AND NOT (${undecided(tx)})`;
+}
+
+/** The owner still is one, as `lockOwner` asks before a check begins. Nobody could be shown the findings otherwise. */
+function owned(sql: SQL, owner: SQL.Query<unknown>) {
+	return sql`EXISTS (SELECT 1 FROM principals p JOIN principal_roles o ON o.principal_id=p.id
+		WHERE p.id=${owner} AND p.disabled_at IS NULL AND o.role='owner')`;
 }
 
 /** A pending standing request without findings from before checks, or from an older host, is checked too. */
@@ -107,7 +113,7 @@ export async function adoptRequests(sql: SQL, team: string) {
 	await sql`INSERT INTO ledger_task_checks (id,team_id,owner_id,task_id,request_id,fresh)
 		SELECT r.id,r.team_id,r.owner_id,r.task_id,r.id,false FROM ledger_standing_requests r
 		JOIN ledger_tasks t ON t.team_id=r.team_id AND t.owner_id=r.owner_id AND t.id=r.task_id
-		WHERE r.team_id=${team} AND t.status='open' AND t.standing_request_id IS NULL
+		WHERE r.team_id=${team} AND t.status='open' AND t.standing_request_id IS NULL AND ${owned(sql, sql`r.owner_id`)}
 		AND NOT EXISTS (SELECT 1 FROM ledger_standing_decisions d WHERE d.request_id=r.id)
 		AND NOT EXISTS (SELECT 1 FROM ledger_standing_reviews v WHERE v.request_id=r.id)
 		AND NOT EXISTS (SELECT 1 FROM ledger_task_checks k WHERE k.id=r.id)
@@ -127,7 +133,7 @@ export async function dueChecks(sql: SQL, team: string): Promise<CheckRow[]> {
 		(tx) => tx`SELECT ${columns(tx)} FROM ledger_task_checks k
 		JOIN ledger_tasks t ON t.team_id=k.team_id AND t.owner_id=k.owner_id AND t.id=k.task_id
 		WHERE k.team_id=${team} AND k.state IN ('queued','running') AND t.status='open' AND ${undecided(tx)}
-		ORDER BY k.ordinal`,
+		AND ${owned(tx, tx`k.owner_id`)} ORDER BY k.ordinal`,
 	);
 }
 
@@ -137,6 +143,12 @@ export async function lockCheck(tx: TransactionSQL, id: string) {
 		await tx`SELECT ${columns(tx)}, ${undecided(tx)} AS open
 		FROM ledger_task_checks k WHERE k.id=${id} FOR UPDATE OF k`;
 	return row;
+}
+
+/** The request was dropped: whoever still looks at it, here or in another process, loses the lease. */
+export async function dropCheck(tx: TransactionSQL, requestId: string) {
+	await tx`UPDATE ledger_task_checks SET state='cancelled', version=version+1, lease=NULL, lease_until=NULL,
+		failure=NULL WHERE request_id=${requestId} AND state<>'cancelled'`;
 }
 
 /** The findings of a standing request are its own row; here only that they are there. */

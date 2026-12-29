@@ -1296,7 +1296,8 @@ Reading neither restores an agent nor marks messages as read, and files keep the
 
 Both answer `{ "ok": true }`, and `404` for what is already gone or what this owner cannot read.
 The room's agent, its notes, schedules and other conversations stay. A task made from a deleted one keeps its text and opens without a link to its origin.
-Not deleted: database backups, agents' memory notes, copies of the text in other tasks, threads and rooms, the log of key uses on a note, and scheduled run records of a room until they expire.
+Not deleted: database backups, agents' memory notes, copies of the text in other tasks, threads and rooms, the log of key uses on a note, the history of a note that names the conversation, the ids a page made its tasks with, and scheduled run records of a room until they expire.
+A conversation's transcript is found by when it began, so keep the clocks of the host and its database together.
 
 ## App protocol
 

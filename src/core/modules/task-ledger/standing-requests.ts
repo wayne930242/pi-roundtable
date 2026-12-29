@@ -29,7 +29,7 @@ import {
 	snapshot,
 	transfer,
 } from "./standing-transfer.ts";
-import { markReviewed, requestCheck } from "./task-check-records.ts";
+import { dropCheck, markReviewed, requestCheck } from "./task-check-records.ts";
 import type { CheckRunner } from "./task-check-runner.ts";
 import { archiveUnstarted } from "./task-checks.ts";
 
@@ -176,12 +176,12 @@ async function applyStanding(
 			(await transfer(tx, event.host, actor, event.input))
 		)
 			event.changed();
-		// Nothing is left of a task that was made only for this request.
-		if (
-			(event.kind === "cancel" || event.kind === "refuse") &&
-			(await archiveUnstarted(tx, event.host, actor, current.taskId, id))
-		)
-			event.changed();
+		if (event.kind === "cancel" || event.kind === "refuse") {
+			await dropCheck(tx, id);
+			// Nothing is left of a task that was made only for this request.
+			if (await archiveUnstarted(tx, event.host, actor, current.taskId, id))
+				event.changed();
+		}
 	}
 	const saved = await standingRecord(tx, actor, id);
 	if (!saved) throw new TaskLedgerError("conflict");

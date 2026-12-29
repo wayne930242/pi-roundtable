@@ -55,6 +55,41 @@ describeDb("a task made elsewhere is looked over first too", () => {
 		expect(host.turns.map(({ agent }) => agent?.name)).toEqual(["guide"]);
 	}, 30_000);
 
+	test("a Space button starts the task its owner kept, whatever words the check gave it", async () => {
+		const host = await spaceHost({ reviewNewTasks: true });
+		stop = host.stop;
+		const space = await seedSpace(host.sql, {
+			team: host.team,
+			owner: OWNER,
+			defs: [health],
+		});
+		const state = async () => (await host.view(space)).runs?.ask_health?.state;
+		const { task: id = "" } = await host.press(space, pressing("ask_health"));
+		await until(async () => (await state()) === "waiting" || undefined);
+		// This host's coordinator submits nothing, so the findings are written in.
+		await host.sql`UPDATE ledger_task_checks SET state='reviewed', failure=NULL, agent='guide', task_version=1,
+			duplicate_check='None', document='Findings' WHERE task_id=${id}`;
+		const book = await host.book();
+		const made = await book.get(id);
+		if (!made?.check) throw new Error("no check");
+		const guard = { taskId: id, checkSession: async () => true };
+		await book.ownerCheck?.({ ...guard, veto: () => false }).confirm({
+			id: made.check.id,
+			version: made.check.version,
+			taskVersion: made.version,
+			title: made.title,
+			document: "The handoff as confirmed.",
+			assignee: "health",
+		});
+		expect(await state()).toBe("unstarted");
+		expect(await host.press(space, pressing("ask_health"))).toMatchObject({
+			task: id,
+		});
+		await until(async () => (await state()) === "done" || undefined);
+		expect(await book.list()).toHaveLength(1);
+		expect(host.turns.at(-1)).toMatchObject({ agent: { name: "health" } });
+	}, 30_000);
+
 	test("a note's task goes to the coordinator with what the page submitted, and starts nobody", async () => {
 		const app = await pocketHost(true, false, [], { reviewNewTasks: true });
 		stop = app.stop;

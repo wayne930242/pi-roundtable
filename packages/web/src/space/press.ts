@@ -1,5 +1,5 @@
 import type { SQL, TransactionSQL } from "bun";
-import { TaskLedgerError } from "pi-roundtable";
+import { type LedgerTask, TaskLedgerError } from "pi-roundtable";
 import { missing } from "../app/task-http.ts";
 import { createOnce } from "../app/task-requests.ts";
 import { type ConsolePresentation, message } from "../features.ts";
@@ -265,10 +265,19 @@ export class Presses {
 		};
 		// One that nobody came for yet is this one, unless the button says something else by now.
 		const waiting = last.followed?.untouched ? last.followed.task : undefined;
+		const is = (it: Pick<LedgerTask, "title" | "description" | "assignee">) =>
+			it.title === brief.title &&
+			it.description === brief.description &&
+			it.assignee === brief.assignee;
+		// Confirming the coordinator's findings gives a task other words. It is still what the button asked for.
+		const asking = waiting?.history[0]?.change;
 		const same =
-			waiting?.title === brief.title &&
-			waiting.description === brief.description &&
-			waiting.assignee === brief.assignee;
+			!!waiting &&
+			(is(waiting) ||
+				(!!book.reviewsNewTasks &&
+					!!waiting.assignee &&
+					asking?.kind === "create" &&
+					is(asking)));
 		const pressed =
 			waiting && same
 				? await this.#again(space.id, ask, asked, waiting.id)

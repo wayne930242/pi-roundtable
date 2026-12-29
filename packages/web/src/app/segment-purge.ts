@@ -3,6 +3,7 @@ import type { ChannelKey, Migration, TaskLedger } from "pi-roundtable";
 import { type ArchivedSegment, START_OVER_TEXT } from "../api-types.ts";
 import { HttpError } from "./api-http.ts";
 import type { OwnerAppOptions } from "./app-options.ts";
+import type { CardLog } from "./card-log.ts";
 import type { OwnerDesk } from "./desk.ts";
 import type { FileDir } from "./files.ts";
 import { coreMessageId } from "./queued-delivery.ts";
@@ -19,6 +20,7 @@ type Detach = NonNullable<ReturnType<TaskLedger["forOwner"]>["detachSources"]>;
 export interface PurgeHost {
 	host: OwnerAppOptions;
 	desk: Pick<OwnerDesk, "openFrames">;
+	cards: Pick<CardLog, "settled">;
 	surface: Pick<AppSurface, "activityOf">;
 	rooms: Pick<Rooms, "resolve">;
 	/** The files of replies and sent messages. */
@@ -57,6 +59,11 @@ const busy = () =>
 	new HttpError(
 		409,
 		"Something of this conversation is still running or waiting. Try again when it has ended.",
+	);
+const unfinished = () =>
+	new HttpError(
+		409,
+		"The room has not finished starting over. Send it a message first, then try again.",
 	);
 
 interface Span {
@@ -140,13 +147,15 @@ export class SegmentPurge {
 				AND created_at>=${source.born}::timestamptz FOR UPDATE`;
 			const messages = rows.map(({ id }) => coreMessageId(Number(id)));
 			const stretch: Stretch = { from, until, messages };
+			if (span.restarting && source.kind) throw unfinished();
 			if (
-				(span.restarting && source.kind) ||
 				(!span.end && this.#app.surface.activityOf(room).typing) ||
 				this.#asks(name, stretch) ||
 				(await ended.waits(tx, room, stretch))
 			)
 				throw busy();
+			// One that was open a moment ago is still being written.
+			await this.#app.cards.settled();
 			// Tasks before messages: a start holds its task while it proves the source.
 			await access.detach(tx, { team }, links);
 			await eraseRows(tx, name, span, rows);
@@ -173,6 +182,11 @@ export class SegmentPurge {
 		const { host, files } = this.#app;
 		const ended = host.agents.endedRooms;
 		if (!ended) return;
+		const failed = (err: unknown) =>
+			host.logger.warn(
+				{ err },
+				"files of a deleted conversation were not removed; the next sweep tries again",
+			);
 		try {
 			const rows: {
 				segment: string;
@@ -184,15 +198,21 @@ export class SegmentPurge {
 				await host.database`SELECT segment::text, room, starts AS "from", ends AS until, pending
 				FROM web_purged_segments WHERE pending IS NOT NULL ORDER BY segment`;
 			for (const { segment, room, from, until, pending } of rows) {
-				for (const id of pending.files) files.remove(id);
-				await ended.discard(room, { from, until, messages: pending.messages });
-				await host.database`UPDATE web_purged_segments SET pending=NULL WHERE segment=${segment}`;
+				// One that fails each time must not keep the files of the others.
+				try {
+					for (const id of pending.files) files.remove(id);
+					await ended.discard(room, {
+						from,
+						until,
+						messages: pending.messages,
+					});
+					await host.database`UPDATE web_purged_segments SET pending=NULL WHERE segment=${segment}`;
+				} catch (err) {
+					failed(err);
+				}
 			}
 		} catch (err) {
-			host.logger.warn(
-				{ err },
-				"files of a deleted conversation were not removed; the next sweep tries again",
-			);
+			failed(err);
 		}
 	}
 

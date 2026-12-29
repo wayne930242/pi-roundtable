@@ -203,12 +203,17 @@ function Decide({
 						/>
 						<Select
 							name="assignee"
-							value={missing ? "" : (form.assignee ?? "")}
+							value={form.assignee ?? ""}
 							onChange={(event) =>
 								edit({ assignee: event.currentTarget.value || null })
 							}
 						>
 							<option value="">{t("Nobody yet")}</option>
+							{missing && (
+								<option value={form.assignee ?? ""} disabled>
+									{form.assignee}
+								</option>
+							)}
 							{rules.map((rule) => (
 								<option key={rule.name} value={rule.name}>
 									{rule.displayName || rule.name}

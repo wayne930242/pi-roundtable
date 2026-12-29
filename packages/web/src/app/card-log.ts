@@ -103,9 +103,14 @@ export class CardLog {
 			ON CONFLICT (prompt_id) DO NOTHING`;
 	}
 
+	/** Waits for the writes under way, so a card that just ended is in the table. */
+	async settled(): Promise<void> {
+		await Promise.allSettled([...this.#writing]);
+	}
+
 	/** Deletes every ended card of a room that is gone for good, once the writes under way are in. */
 	async removeRoom(room: string): Promise<void> {
-		await Promise.allSettled([...this.#writing]);
+		await this.settled();
 		await this.#sql`DELETE FROM web_room_cards WHERE room = ${room}`;
 	}
 
@@ -119,7 +124,7 @@ export class CardLog {
 		span: { from?: string; before?: number },
 	): Promise<ClosedCard[]> {
 		const { from, before } = span;
-		await Promise.allSettled([...this.#writing]);
+		await this.settled();
 		const rows: Row[] = await this.#sql`
 			SELECT room, frame, outcome, note, answered_by, answer, closed_at FROM web_room_cards
 			WHERE room = ${room}

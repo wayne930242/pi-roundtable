@@ -125,6 +125,10 @@ export function checkRunner(
 	let timer: ReturnType<typeof setInterval> | undefined;
 	let scanning: Promise<void> | undefined;
 	let again = false;
+	/** Checks that did not move on when they were looked at, longest ago first. They go behind the others, so they cannot take every place. */
+	const late = new Set<string>();
+	/** One that is not among those found no place in the last pass, so it need not wait for the timer. */
+	let crowded = false;
 	const stopping = () => !timer;
 	const teamId = () => team.teamId ?? team.guildId;
 
@@ -275,8 +279,18 @@ export function checkRunner(
 
 	async function pass(team: string) {
 		if (host.campaigns) await adoptRequests(sql, team);
-		for (const row of await dueChecks(sql, team)) {
-			if (stopping() || active.size >= PARALLEL) return;
+		const due = await dueChecks(sql, team);
+		for (const id of late)
+			if (!due.some((row) => row.id === id)) late.delete(id);
+		const last = [...late];
+		due.sort((a, b) => last.indexOf(a.id) - last.indexOf(b.id));
+		for (const row of due) {
+			if (stopping()) return;
+			if (active.size >= PARALLEL) {
+				crowded = !active.has(row.id) && !late.has(row.id);
+				if (crowded) return;
+				continue;
+			}
 			if (active.has(row.id) || held(row)) continue;
 			const done = look(row)
 				.catch((err: unknown) => {
@@ -285,7 +299,11 @@ export function checkRunner(
 				})
 				.then((moved) => {
 					active.delete(row.id);
-					if (moved) wake();
+					late.delete(row.id);
+					if (!moved) late.add(row.id);
+					if (!moved && !crowded) return;
+					crowded = false;
+					wake();
 				});
 			active.set(row.id, { done });
 		}

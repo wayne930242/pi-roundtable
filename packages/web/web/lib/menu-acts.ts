@@ -225,12 +225,11 @@ export async function archiveConversation(host: MenuHost, room: string) {
 	host.refresh();
 }
 
-/** Deletes for good, and says whether it is gone. A refusal is said, and the lists are read again. */
+/** Deletes for good, and says whether it is gone. A refusal is said in the host's words, and the lists are read again. */
 async function destroy(
 	host: MenuHost,
 	path: string,
-	body: unknown,
-	conflict: () => string,
+	body?: unknown,
 ): Promise<boolean> {
 	try {
 		await host.grant.access(path, undefined, body, "DELETE");
@@ -238,14 +237,7 @@ async function destroy(
 		return true;
 	} catch (failure) {
 		const gone = failure instanceof ApiFailure && failure.status === 404;
-		toast(
-			conflicts(failure)
-				? conflict()
-				: gone
-					? t("It is not there any more.")
-					: messageOf(failure),
-			"danger",
-		);
+		toast(gone ? t("It is not there any more.") : messageOf(failure), "danger");
 		return gone;
 	} finally {
 		host.refresh();
@@ -253,7 +245,7 @@ async function destroy(
 }
 
 export const deleteTask = (host: MenuHost, task: TaskSummaryView) =>
-	destroy(host, taskPath(task.id), { version: task.version }, stale);
+	destroy(host, taskPath(task.id), { version: task.version });
 
 export const deleteSegment = (host: MenuHost, segment: Segment) =>
 	destroy(
@@ -263,6 +255,4 @@ export const deleteSegment = (host: MenuHost, segment: Segment) =>
 			generation: segment.generation,
 			segment: String(segment.segment),
 		})}`,
-		undefined,
-		() => t("This conversation goes on now, so it cannot be deleted."),
 	);

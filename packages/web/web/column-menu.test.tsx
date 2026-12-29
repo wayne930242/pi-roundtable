@@ -687,6 +687,23 @@ test("an ended conversation segment is deleted by its place", async () => {
 	);
 });
 
+test("a refused delete says the host's reason, and the row stays", async () => {
+	const calls = await boot(board(), {
+		purge: true,
+		write: ({ method }) =>
+			method === "DELETE"
+				? Response.json({ error: "Still running." }, { status: 409 })
+				: undefined,
+	});
+	await openPast();
+	await menuOf(await row("Old notes", PAST));
+	await choose("Delete for good");
+	await press("Delete for good");
+	await shows("Still running.");
+	expect(writes(calls)).toEqual(["DELETE api/tasks/Old%20notes"]);
+	await row("Old notes", PAST);
+});
+
 test("a room the store does not list offers only what works", async () => {
 	await boot(board(), { unlisted: "quill" });
 	expect(await menuOf(await row("Quill"))).toEqual([

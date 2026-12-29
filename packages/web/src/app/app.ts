@@ -309,6 +309,7 @@ export class OwnerApp {
 		this.#purges = new PurgeRoutes({
 			host: options,
 			desk,
+			cards,
 			surface,
 			rooms,
 			files: stored,

@@ -48,6 +48,12 @@ export const ZH_TW_COLUMN: Readonly<Record<string, string>> = {
 		"和{name}在 {when} 的對話會永久刪除，無法復原。",
 	"Deleted for good.": "已永久刪除。",
 	"It is not there any more.": "這個項目已經不在了。",
-	"This conversation goes on now, so it cannot be deleted.":
-		"這段對話正在進行中，無法刪除。",
+	"The room still continues this conversation. Start it over first.":
+		"這段對話還在進行，請先封存再刪除。",
+	"The room has not finished starting over. Send it a message first, then try again.":
+		"上一段對話還沒封存完成。請先傳一則訊息，再試一次。",
+	"Something of this conversation is still running or waiting. Try again when it has ended.":
+		"這段對話還有工作在進行或等待回覆，結束後再試一次。",
+	"Something of this task is still running or waiting. Try again when it has ended.":
+		"這項任務還有工作在進行或等待回覆，結束後再試一次。",
 };

@@ -338,6 +338,64 @@ describeDb("the coordinator looks at a requested task", () => {
 		expect(checks(h)).toHaveLength(4);
 	});
 
+	test("checks that cannot be looked at keep nobody else waiting", async () => {
+		const h = await boot();
+		// Two of a person who is no owner any more, and two whose look fails each time.
+		const former = crypto.randomUUID();
+		const failing = crypto.randomUUID();
+		const ids = [];
+		for (const other of [former, former, failing, failing]) {
+			const { id } = await h.book.create(words);
+			await reach(h, id, "failed");
+			ids.push({ id, other });
+		}
+		for (const other of [former, failing]) {
+			await h.sql`INSERT INTO principals (id, display_name, disabled_at)
+				VALUES (${other}, 'Other', ${other === former ? new Date() : null})`;
+			await h.sql`INSERT INTO principal_roles (principal_id, role, source) VALUES (${other}, 'owner', 'cli')`;
+		}
+		for (const { id, other } of ids)
+			await h.sql.begin(async (tx) => {
+				await tx`UPDATE ledger_tasks SET owner_id=${other} WHERE id=${id}`;
+				await tx`UPDATE ledger_events SET owner_id=${other} WHERE task_id=${id}`;
+				await tx`UPDATE ledger_task_checks SET owner_id=${other}, state='queued', failure=NULL WHERE task_id=${id}`;
+			});
+		await h.sql`CREATE FUNCTION refuse_check() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no'; END $$`;
+		await h.sql.unsafe(`CREATE TRIGGER refuse_check BEFORE UPDATE ON ledger_task_checks
+			FOR EACH ROW WHEN (OLD.owner_id='${failing}') EXECUTE FUNCTION refuse_check()`);
+		try {
+			submits(h);
+			expect((await reviewed(h)).check.review).toMatchObject(findings);
+			expect((await reviewed(h)).check.review).toMatchObject(findings);
+		} finally {
+			await h.sql`DROP TRIGGER refuse_check ON ledger_task_checks`;
+			await h.sql`DROP FUNCTION refuse_check()`;
+		}
+	}, 30_000);
+
+	test("a standing request dropped while another process looks at it can be opened again", async () => {
+		const h = await boot();
+		const { id } = await h.book.create({ ...words, schedules: [weekly] });
+		const { check } = await reach(h, id, "failed");
+		await h.sql`UPDATE ledger_task_checks SET state='running', failure=NULL, lease=${crypto.randomUUID()},
+			lease_until=now()+interval '1 minute' WHERE id=${check.id}`;
+		await h.book.dismissStanding?.(
+			{ id: check.request ?? "", version: 1 },
+			"cancel",
+		);
+		const [row] =
+			await h.sql`SELECT state, lease FROM ledger_task_checks WHERE id=${check.id}`;
+		expect(row).toEqual({ state: "cancelled", lease: null });
+		const gone = await h.book.get(id);
+		if (!gone) throw new Error("no task");
+		expect(gone.status).toBe("archived");
+		submits(h);
+		await h.book.change(gone, { kind: "reopen" });
+		expect((await reach(h, id, "reviewed")).check).toMatchObject({
+			fresh: true,
+		});
+	});
+
 	test("cancelling ends the turn, takes no findings after it, and a reopened task is looked at again", async () => {
 		const h = await boot();
 		const gate = Promise.withResolvers<void>();
