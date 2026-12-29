@@ -309,7 +309,7 @@ test("Run now keeps the edited handoff and then starts it, once however often it
 	await f.shown(`${PAGE} .check-found`, "Nothing alike among 12 tasks");
 	await f.shown(`${PAGE} .check-ask`, "Run it now?");
 	await f.type(`${PAGE} [name="document"]`, "Draft twelve questions.");
-	const run = await f.shown(`${PAGE} .check-ask button`, "Run now");
+	const run = await f.shown(`${PAGE} .check-ask button`, "Run it now");
 	await f.page.act(() => {
 		run.click();
 		run.click();
@@ -365,7 +365,7 @@ test("another knight is only a suggestion, and nobody is not run", async () => {
 	await press(`${PAGE} .check-suggestion`, "Use this suggestion");
 	expect(select.value).toBe("quill");
 	await choose(`${PAGE} [name="assignee"]`, "");
-	await press(`${PAGE} .check-ask`, "Run now");
+	await press(`${PAGE} .check-ask`, "Run it now");
 	await f.shown(`${PAGE} .check-ask [role="alert"]`, "Choose a knight");
 	expect(host.writes).toEqual([]);
 });
@@ -380,7 +380,7 @@ test("a task that changed since is confirmed only once its words were seen", asy
 	await f.shown(`${PAGE} .task-check [role="alert"]`, "Other words");
 	const run = (await f.shown(
 		`${PAGE} .check-ask button`,
-		"Run now",
+		"Run it now",
 	)) as HTMLButtonElement;
 	expect(run.disabled).toBe(true);
 	await press(`${PAGE} .task-check`, "Use current version");
@@ -438,11 +438,15 @@ test("a standing task opens on its handoff, with the owner's own knight and time
 	expect(value("standing-kind")).toBe("weekly");
 	expect(value("standing-time")).toBe("09:00");
 	await f.shown(`${PAGE} .check-suggestion`, "Mornings are quiet");
+	// It is new, not made standing from work it did before, and Cancel says what it cancels.
+	await f.shown(`${PAGE} .standing-editor h2`, "New standing task");
+	await f.shown(`${PAGE} .standing-editor button`, "Cancel this task");
 	const confirm = (await f.shown(
 		`${PAGE} .standing-editor button`,
-		"Confirm standing task",
+		"Confirm as a standing task",
 	)) as HTMLButtonElement;
 	await until(() => !confirm.disabled, "ready");
+	expect(text(editor)).not.toMatch(/campaign|items/i);
 	expect(host.writes).toEqual([]);
 	await press(`${PAGE} .check-suggestion`, "Use this suggestion");
 	expect(value("standing-assignee")).toBe("quill");

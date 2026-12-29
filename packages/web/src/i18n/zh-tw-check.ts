@@ -2,7 +2,7 @@
 export const ZH_TW_CHECK: Readonly<Record<string, string>> = {
 	"The coordinator": "協調騎士",
 	Repeat: "重複執行",
-	"Let {name} suggest": "請 {name} 建議",
+	"Let {name} suggest": "由 {name} 挑",
 	"Have {name} look at it": "交給 {name} 看過",
 	"{name} looks for duplicates and drafts the handoff. No knight starts until you confirm it.":
 		"{name} 會先查有沒有重複，再擬好交接文件。你確認之前，騎士不會開始。",
@@ -26,6 +26,9 @@ export const ZH_TW_CHECK: Readonly<Record<string, string>> = {
 	"Use this suggestion": "採用建議",
 	"Write what the knight is to do.": "請寫下要騎士做什麼。",
 	"Run it now?": "要現在執行嗎？",
+	"Run it now": "現在執行",
+	"New standing task": "新的常駐任務",
+	"Confirm as a standing task": "確認常駐",
 	"Confirm once to apply these changes. Cancelling archives the task.":
 		"確認一次就會套用。取消會把任務封存。",
 	"The task changed after this draft. Check the current handoff before using it.":

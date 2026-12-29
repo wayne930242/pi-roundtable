@@ -151,6 +151,9 @@ export function StandingEditor({ state, request, close, check }: Props) {
 					schedules,
 				}
 			: undefined;
+	const heading = asked
+		? t("New standing task")
+		: t("Make this a standing task");
 	const title = useRef<HTMLHeadingElement>(null);
 	useLayoutEffect(() => {
 		title.current?.focus();
@@ -162,7 +165,7 @@ export function StandingEditor({ state, request, close, check }: Props) {
 			disabled={busy}
 			onClick={() => submit({ action: "cancel", request })}
 		>
-			{t("Cancel")}
+			{asked ? t("Cancel this task") : t("Cancel")}
 		</button>
 	);
 	return (
@@ -183,7 +186,7 @@ export function StandingEditor({ state, request, close, check }: Props) {
 				)}
 				{phone && (
 					<h2 ref={title} tabIndex={-1}>
-						{t("Make this a standing task")}
+						{heading}
 					</h2>
 				)}
 			</div>
@@ -193,7 +196,7 @@ export function StandingEditor({ state, request, close, check }: Props) {
 					<div>
 						{!phone && (
 							<h2 ref={title} tabIndex={-1}>
-								{t("Make this a standing task")}
+								{heading}
 							</h2>
 						)}
 						<span>
@@ -261,7 +264,7 @@ export function StandingEditor({ state, request, close, check }: Props) {
 						{!!all?.length && <OriginalInstructions all={all} />}
 						<TextArea
 							name="standing-document"
-							rows={phone ? 4 : 2}
+							rows={asked ? 8 : phone ? 4 : 2}
 							value={draft.document}
 							onChange={(e) => edit({ document: e.currentTarget.value })}
 						/>
@@ -366,7 +369,7 @@ export function StandingEditor({ state, request, close, check }: Props) {
 									)}
 								</fieldset>
 							) : (
-								<p>{t("No open campaign. No items will move.")}</p>
+								!asked && <p>{t("No open campaign. No items will move.")}</p>
 							)}
 							{source && !selected && (
 								<p role="alert">
@@ -394,16 +397,21 @@ export function StandingEditor({ state, request, close, check }: Props) {
 						</>
 					)}
 				</fieldset>
-				<p>
-					{t(
-						"All items still unfinished when you confirm keep their assignments, progress and dependencies. Completed results stay put.",
-					)}
-				</p>
-				<p>
-					{t(
-						"The new handoff starts next campaign. This won’t interrupt or repeat any work.",
-					)}
-				</p>
+				{/* What a task has done so far; one that was just made has done nothing. */}
+				{!asked && (
+					<>
+						<p>
+							{t(
+								"All items still unfinished when you confirm keep their assignments, progress and dependencies. Completed results stay put.",
+							)}
+						</p>
+						<p>
+							{t(
+								"The new handoff starts next campaign. This won’t interrupt or repeat any work.",
+							)}
+						</p>
+					</>
+				)}
 			</div>
 			<footer className="task-footer">
 				{notice && <p role="alert">{notice}</p>}
@@ -446,7 +454,9 @@ export function StandingEditor({ state, request, close, check }: Props) {
 								});
 							}}
 						>
-							{t("Confirm standing task")}
+							{asked
+								? t("Confirm as a standing task")
+								: t("Confirm standing task")}
 						</button>
 					</div>
 				)}

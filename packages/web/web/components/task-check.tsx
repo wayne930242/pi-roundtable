@@ -227,7 +227,7 @@ function Decide({
 						disabled={busy || stale}
 						onClick={() => void confirm(true)}
 					>
-						{t("Run now")}
+						{t("Run it now")}
 					</button>
 					<button
 						type="button"
