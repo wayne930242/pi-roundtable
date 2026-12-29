@@ -123,7 +123,7 @@ export async function verifyDelivery(
 		expect(shown).not.toContain(JSON.stringify(value).slice(1, -1));
 }
 
-export async function bootLogin(campaigns = false) {
+export async function bootLogin(campaigns = false, purge = false) {
 	const issuer = `https://${TEAM}`;
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
@@ -138,6 +138,8 @@ export async function bootLogin(campaigns = false) {
 	});
 	return bootHandoff({
 		campaigns,
+		purge,
+		ownDatabase: purge,
 		provider: ACCESS_PROVIDER,
 		auth: {
 			mode: "oidc",

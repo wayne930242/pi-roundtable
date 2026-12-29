@@ -40,7 +40,7 @@ const texts = (dir: string) =>
 	[...new Bun.Glob("**/*.jsonl").scanSync(dir)]
 		.map(
 			(file) =>
-				/one|two|three/.exec(readFileSync(join(dir, file), "utf8"))?.[0],
+				/one|two|three|four/.exec(readFileSync(join(dir, file), "utf8"))?.[0],
 		)
 		.sort();
 
@@ -80,9 +80,11 @@ test("only the transcripts begun in the stretch and the files of its messages go
 	mkdirSync(unread);
 	writeFileSync(join(unread, "broken.jsonl"), "{");
 	await converse(dir, "three");
+	archiveSessions(dir);
+	await converse(dir, "four");
 	const stretch = { from, until, messages: ["app-12", "../app-1"] };
 	await discardStretch(options, dir, channel, stretch);
-	const kept = ["one", "three", undefined];
+	const kept = ["four", "one", "three", undefined];
 	expect(texts(dir)).toEqual(kept);
 	expect(readdirSync(attachments).sort()).toEqual([
 		"app-1-0-one.txt",
