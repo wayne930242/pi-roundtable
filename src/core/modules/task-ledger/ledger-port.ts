@@ -9,6 +9,7 @@ import type {
 } from "../../plugin-api/managed-approvals.ts";
 import type { TaskLocation } from "./approval-origins.ts";
 import type { TaskLedgerView } from "./ledger.ts";
+import type { OwnerPurgeView } from "./purge-port.ts";
 
 export type { TaskChange } from "./ledger-tasks.ts";
 
@@ -37,43 +38,44 @@ export interface TaskLedger {
 	): Promise<(TaskLocation & { card: ManagedCard }) | undefined>;
 	/** Pass the signed-in owner's server-resolved speaker, never a tool's speaker. When
 	 * authenticated by a linked account, pin that identity through the final turn decision. */
-	forOwner(speaker: Speaker & { identity?: IdentityRef }): TaskLedgerView & {
-		webhooks?(guard: {
-			taskId: string;
-			checkSession(tx: TransactionSQL): Promise<boolean>;
-			veto(): boolean;
-		}): {
-			list(): Promise<{
-				webhooks: {
-					id: string;
+	forOwner(speaker: Speaker & { identity?: IdentityRef }): TaskLedgerView &
+		OwnerPurgeView & {
+			webhooks?(guard: {
+				taskId: string;
+				checkSession(tx: TransactionSQL): Promise<boolean>;
+				veto(): boolean;
+			}): {
+				list(): Promise<{
+					webhooks: {
+						id: string;
+						name: string;
+						once: boolean;
+						created: string;
+						createdBy: "owner";
+						expiresAt: string | null;
+						lastUsed: string | null;
+					}[];
+					unread: number;
+				}>;
+				create(input: {
 					name: string;
-					once: boolean;
-					created: string;
-					createdBy: "owner";
-					expiresAt: string | null;
-					lastUsed: string | null;
-				}[];
-				unread: number;
-			}>;
-			create(input: {
-				name: string;
-				once?: boolean;
-				expiresInMinutes?: number | null;
-			}): Promise<{
-				webhook: {
-					id: string;
-					name: string;
-					once: boolean;
-					created: string;
-					createdBy: "owner";
-					expiresAt: string | null;
-					lastUsed: string | null;
-				};
-				token: string;
-			}>;
-			revoke(id: string): Promise<boolean>;
+					once?: boolean;
+					expiresInMinutes?: number | null;
+				}): Promise<{
+					webhook: {
+						id: string;
+						name: string;
+						once: boolean;
+						created: string;
+						createdBy: "owner";
+						expiresAt: string | null;
+						lastUsed: string | null;
+					};
+					token: string;
+				}>;
+				revoke(id: string): Promise<boolean>;
+			};
 		};
-	};
 	/** A webhook token permits a deposit, never task reads or owner actions. */
 	incoming?: (
 		id: string,

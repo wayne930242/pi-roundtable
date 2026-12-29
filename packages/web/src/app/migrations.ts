@@ -22,6 +22,7 @@ import { CardLog } from "./card-log.ts";
 import { RoomLayout } from "./layout.ts";
 import { RoomLog } from "./room-log.ts";
 import { roomResetsMigration } from "./room-resets.ts";
+import { purgedSegmentsMigration } from "./segment-purge.ts";
 import { taskRequestsMigration } from "./task-requests.ts";
 import { WebThreads } from "./threads.ts";
 
@@ -63,4 +64,5 @@ export const APP_MIGRATIONS: readonly Migration[] = [
 	guestsMigration,
 	vaultNotesMigration,
 	vaultUsesMigration,
+	purgedSegmentsMigration,
 ];

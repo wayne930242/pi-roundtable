@@ -227,6 +227,8 @@ export interface TasksView {
 	standing?: true;
 	/** Owner boards, single-item controls and completed record lookup. */
 	todos?: true;
+	/** Archived tasks and ended conversations can be deleted for good. */
+	purge?: true;
 	tasks: TaskSummaryView[];
 	/** The only candidates for new assignments or starts, including on older clients. */
 	rules: TaskRuleView[];

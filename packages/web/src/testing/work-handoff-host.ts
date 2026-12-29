@@ -174,6 +174,8 @@ export async function bootHandoff(options?: {
 	fixedEntry?: string;
 	timeZone?: string;
 	campaigns?: boolean;
+	/** A runtime that can remove one ended conversation, as deleting for good needs. */
+	purge?: boolean;
 	/** Also serve the schedules pane. */
 	schedules?: boolean;
 	auth?: WebAuthOptions;
@@ -202,7 +204,14 @@ export async function bootHandoff(options?: {
 		verify?: (request: Request) => Promise<string | undefined>;
 		onGate?: () => Promise<void>;
 		during?: (turn: TurnRequest) => Promise<void>;
+		/** Fails the removal of a conversation's files. */
+		broken?: boolean;
 	} = {};
+	const discarded: { room: string; ended?: object }[] = [];
+	const discard = async (room: string, ended?: object) => {
+		if (controls.broken) throw new Error("the disk is gone");
+		discarded.push({ room, ...(ended && { ended }) });
+	};
 	const turns: TurnRequest[] = [];
 	const pending = new Map<string, (answer: TurnResult) => void>();
 	const stops: string[] = [];
@@ -268,7 +277,8 @@ export async function bootHandoff(options?: {
 			heldActions: async () => undefined,
 			steer: async () => false,
 			startFresh: async () => undefined,
-			deleteConversation: async () => undefined,
+			deleteConversation: (room) => discard(room),
+			...(options?.purge && { discardEnded: discard }),
 			pendingConfirmation: () => undefined,
 			recentTranscript: async () => [],
 		},
@@ -344,6 +354,8 @@ export async function bootHandoff(options?: {
 		turns,
 		pending,
 		stops,
+		discarded,
+		root,
 		log: new RoomLog(sql),
 		threads: new WebThreads(sql),
 		async stop() {

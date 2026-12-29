@@ -302,7 +302,7 @@ export class AppApi {
 					throw notFound();
 				return this.#options.sources.receivers.read(request, admission);
 			}
-			if (id === "sources") {
+			if (id === "sources" && method !== "DELETE") {
 				const { sources } = this.#options;
 				if (!sources) throw notFound();
 				if (

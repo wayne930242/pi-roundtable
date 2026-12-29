@@ -20,7 +20,7 @@ export class WorkWitness {
 	constructor(
 		private readonly host: OwnerAppOptions,
 		private readonly admission: Authenticated,
-		private readonly proof: Exclude<SourceProof, true>,
+		readonly proof: Exclude<SourceProof, true>,
 	) {}
 
 	veto() {

@@ -12,6 +12,7 @@ export type AgentTurnRunner = Pick<
 	| "hasHeldActions"
 	| "startFresh"
 	| "deleteConversation"
+	| "discardEnded"
 	| "contextUsage"
 >;
 

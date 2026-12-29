@@ -30,6 +30,7 @@ import { postHelpersEnded } from "./helpers-ended.ts";
 import { RoomLayout } from "./layout.ts";
 import { WebApprovals } from "./managed-source.ts";
 import { Presence } from "./presence.ts";
+import { PurgeRoutes } from "./purge-routes.ts";
 import { roomLayoutService } from "./room-layout-service.ts";
 import { RoomLog } from "./room-log.ts";
 import { Rooms, roomModeOf } from "./rooms.ts";
@@ -75,6 +76,7 @@ export class OwnerApp {
 	readonly #uploads: Uploads;
 	readonly #host: HostApp;
 	readonly #options: OwnerAppOptions;
+	readonly #purges: PurgeRoutes;
 	readonly #unsubscribe: (() => void)[] = [];
 	#sweeper: ReturnType<typeof setInterval> | undefined;
 	#pending: ReturnType<typeof setTimeout> | undefined;
@@ -304,6 +306,13 @@ export class OwnerApp {
 			push,
 		});
 		postHelpersEnded(agents, surface, options.surface, logger);
+		this.#purges = new PurgeRoutes({
+			host: options,
+			desk,
+			surface,
+			rooms,
+			files: stored,
+		});
 		const archive = options.archivedHistory;
 		const archivedHistory =
 			archive && new ArchivedHistory(options, archive, rooms, log, stored);
@@ -338,6 +347,7 @@ export class OwnerApp {
 						options.presentation,
 					),
 					{ host: options, rooms, log },
+					this.#purges,
 				),
 			}),
 			...(options.workspace ? { workspace: options.workspace } : {}),
@@ -463,5 +473,6 @@ export class OwnerApp {
 
 	#sweep(): void {
 		sweepApp(this.#uploads, this.#host, this.#options.logger);
+		void this.#purges.segments.finish();
 	}
 }

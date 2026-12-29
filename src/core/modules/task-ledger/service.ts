@@ -49,6 +49,7 @@ import type { TaskLedger } from "./ledger-port.ts";
 import type { TaskRunLease } from "./ledger-status.ts";
 import { PageCursors, TaskPages } from "./list-pages.ts";
 import { ownWork } from "./own-work.ts";
+import type { OwnerPurgeView } from "./purge-port.ts";
 import {
 	detail,
 	link,
@@ -63,9 +64,11 @@ import type { StandingPosition } from "./standing-records.ts";
 import { standingOperations } from "./standing-requests.ts";
 import { standingRows } from "./standing-rows.ts";
 import type { CardEvent } from "./status-flow.ts";
+import { statusListener } from "./status-listeners.ts";
 import { project, projectAvailability, statusCards } from "./status-store.ts";
 import { taskClaim } from "./task-claim.ts";
 import { ledgerPlaces } from "./task-places.ts";
+import { taskPurge } from "./task-purge.ts";
 import { ownerBoard, todoAccess } from "./todo-access.ts";
 import { boardAssignments } from "./todo-assignments.ts";
 import { todoDispatch } from "./todo-dispatch.ts";
@@ -90,6 +93,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 	const publish = (book: Book) =>
 		Promise.allSettled([...listeners].map((notify) => notify(book)));
 	const recovery = runnerRecovery(sql, host, publish);
+	const purges = taskPurge(sql, host, publish);
 	const unattended = (speaker: Speaker, source: Opening | Arrival) =>
 		view(bindActor(host, speaker), speaker.id, speaker, source);
 	const inbox = taskInbox(sql, host, publish, recovery.start, unattended);
@@ -106,7 +110,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		source?: Opening | Arrival,
 		campaignOnly?: Pick<ToolTurn, "signal">,
 		turn?: Parameters<TaskLedger["forTurn"]>[0],
-	): CampaignView & OwnerWebhookView {
+	): CampaignView & OwnerWebhookView & OwnerPurgeView {
 		const arrival = source && "message" in source ? source : undefined;
 		const opening = source && "lease" in source ? source : undefined;
 		const itemTurn = turn && dispatch.bind(turn);
@@ -177,8 +181,11 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				publish,
 				guard,
 			);
-		const scoped: CampaignView & OwnerWebhookView = {
-			...(owner && { webhooks: ownerWebhooks(transaction, identity) }),
+		const scoped: CampaignView & OwnerWebhookView & OwnerPurgeView = {
+			...(owner && {
+				webhooks: ownerWebhooks(transaction, identity),
+				...purges.bind(transaction, identity),
+			}),
 			...(campaignOnly && { campaignContext: campaignReader(todos) }),
 			...todoOperations(host, todos),
 			...dispatch.controls(todos, speakerId, identity),
@@ -399,28 +406,9 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				await recovery.recover(snapshot.lost, identity);
 				return run(read);
 			},
-			async onStatusChange(listener) {
-				const manager = () =>
-					run(async (_tx, actor) => {
-						if (!actor.manager) throw new TaskLedgerError("denied");
-						return actor;
-					});
-				const { owner, team } = await manager();
-				const notify = async (book: Book) => {
-					if (book.owner !== owner || book.team !== team) return;
-					const current = await manager();
-					if (
-						current.owner !== owner ||
-						current.team !== team ||
-						!listeners.has(notify)
-					)
-						return;
-					// Reconcile from statusCards on reconnect even when a hint was missed.
-					void Promise.resolve(listener()).catch(() => {});
-				};
-				listeners.add(notify);
-				return () => listeners.delete(notify);
-			},
+			onStatusChange: statusListener(listeners, () =>
+				run(async (_tx, actor) => actor),
+			),
 		};
 		bindTaskHistory(
 			scoped,
@@ -494,6 +482,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		background: (queue: Pick<QueuePort, "closed">) =>
 			taskClaim(sql, host, queue, unattended, recovery.start),
 		recover: recovery.start,
+		purges: purges.service,
 		sweep: archiveSweep(sql, host, publish),
 	};
 }

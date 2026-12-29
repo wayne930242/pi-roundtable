@@ -60,8 +60,8 @@ export const ROUTES: readonly Rule[] = [
 	row(["POST"], "api/approvals/:ref/stop", "V"),
 	// Each owner has a separate book, even where the agent rooms are shared.
 	row(["GET", "POST"], "api/tasks", "O", true),
-	row(["GET", "POST"], "api/tasks/:id", "O", true),
-	row(["GET"], "api/tasks/sources/:room", "O", true),
+	row(["GET", "POST", "DELETE"], "api/tasks/:id", "O", true),
+	row(["GET", "DELETE"], "api/tasks/sources/:room", "O", true),
 	row(["POST"], "api/tasks/sources/:room/resume", "O", true),
 	row(["POST"], "api/tasks/:id/start", "O", true),
 	row(["GET", "POST"], "api/tasks/:id/webhooks", "O", true),

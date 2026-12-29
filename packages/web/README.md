@@ -486,6 +486,7 @@ Archived room search is a [separate opt-in](#reading-archived-conversations).
 The board shows upcoming schedule reports on the current conversation.
 After a room starts over and before its first new message, search by room name and expand the **Scheduled work** row to see the next run.
 When browsing, that row appears under **Standing tasks**, or under **Past and archived** when the board lists fixed entries separately.
+An archived task or an ended conversation can also be [deleted for good](#deleting-tasks-and-conversations-for-good).
 [Incoming webhooks](#incoming-webhooks) normally report to their room; an owner can separately enable task filing for a fixed entry.
 
 With `taskLedger({ campaigns: true })`, the first dispatched turn of a new task conversation opens a campaign.
@@ -1275,6 +1276,17 @@ Valid history requests to either route return `404` while that capability is abs
 
 Starting over separates segments, and a new agent with the same name cannot inherit an old link.
 Reading neither restores an agent nor marks messages as read, and files keep their usual access checks and expiry.
+
+## Deleting tasks and conversations for good
+
+`GET api/tasks` answers `purge: true` where the host can do this. Only owners can, with the `Origin` and `X-Task-Principal` headers of the other task writes, and nothing brings back what was deleted.
+
+- `DELETE api/tasks/<id>` with the body `{ "version": <n> }` deletes one archived task: its record, conversations, files, to-dos, schedules and webhooks. `409` when the task has changed, is not archived, or still has something running or waiting.
+- `DELETE api/tasks/sources/<room>?generation=…&segment=…` deletes one ended conversation of a room: its messages, the line that started it, its files and cards, and the transcript the agent kept of it. `409` for the conversation the room continues now, and while something in it still waits.
+
+Both answer `{ "ok": true }`, and `404` for what is already gone or what this owner cannot read.
+The room's agent, its notes, schedules and other conversations stay. A task made from a deleted one keeps its text and opens without a link to its origin.
+Not deleted: database backups, agents' memory notes, copies of the text in other tasks, threads and rooms, the log of key uses on a note, and scheduled run records of a room until they expire.
 
 ## App protocol
 

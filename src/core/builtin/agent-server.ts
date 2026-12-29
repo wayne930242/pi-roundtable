@@ -49,6 +49,7 @@ import { agentPromptExtension } from "../runtime/extensions/agent-prompt.ts";
 import { soleOwner } from "../runtime/sole-owner.ts";
 import { approvalSeat } from "./approval-seat.ts";
 import { archiveSources } from "./archive-sources.ts";
+import { endedRooms } from "./ended-rooms.ts";
 import { agentOnly } from "./session-tool.ts";
 import { lockWorkSource, workSources } from "./work-sources.ts";
 
@@ -383,6 +384,13 @@ export function agentServerPlugin(
 				...(options.memory ? { memory: options.memory } : {}),
 			};
 			options.agents?.bind(agentSessions);
+			const ended = endedRooms(
+				{ runtime: running },
+				store,
+				places,
+				context.queue,
+				teamId,
+			);
 			context.services.provide(AGENTS, {
 				team: built,
 				directory: store,
@@ -390,6 +398,7 @@ export function agentServerPlugin(
 				workSources: workSources(() => context.database(), teamId),
 				lockWorkSource: lockWorkSource(teamId),
 				approvalSeat: approvalSeat(built, store, places),
+				...(ended && { endedRooms: ended }),
 				runtime: running,
 				approvals: confirmations,
 				avatars: studio,

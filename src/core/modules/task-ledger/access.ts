@@ -1,5 +1,6 @@
 import type { TransactionSQL } from "bun";
 import { isHelper } from "../../agents/agent-rules.ts";
+import type { QueuePort } from "../../contract/queue.ts";
 import { parseChannelKey } from "../../contract/surface.ts";
 import type { AgentTurnScope, ChannelKey } from "../../domain/sessions.ts";
 import { parseIdentity } from "../../identity/actor-facts.ts";
@@ -9,6 +10,7 @@ import { lockOwner } from "../../identity/owner-lock.ts";
 import { SYSTEM_PRINCIPAL } from "../../identity/principal-store.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
 import type { Speaker } from "../../identity/speakers.ts";
+import type { Logger } from "../../kernel/log.ts";
 import type { AgentServer } from "../../plugin-api/services.ts";
 import type { Producer } from "./approval-origins.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
@@ -27,6 +29,8 @@ export interface LedgerHost {
 	): Promise<void>;
 	identity: IdentityService;
 	server: AgentServer;
+	/** What deleting a task for good needs of the host; without it no task can be. */
+	purging?: { queue: Pick<QueuePort, "size">; logger: Logger };
 }
 
 type TaskScope = NonNullable<AgentTurnScope["task"]>;

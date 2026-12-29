@@ -1,12 +1,8 @@
-import { rmSync } from "node:fs";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { TransactionSQL } from "bun";
-import {
-	discardConversationFiles,
-	ownerAttachmentDir,
-} from "../attachments/attachment-dir.ts";
+import { ownerAttachmentDir } from "../attachments/attachment-dir.ts";
 import { withAttachmentsBlock } from "../attachments/prompt-block.ts";
-import type { AgentRuntime } from "../contract/runtime.ts";
+import type { AgentRuntime, EndedStretch } from "../contract/runtime.ts";
 import { NO_ATTACHMENTS, type TurnAttachments } from "../domain/attachment.ts";
 import type {
 	ChannelKey,
@@ -21,7 +17,6 @@ import { bindTodoRuntime } from "../domain/todo-runtime.ts";
 import { assistantName } from "../i18n/index.ts";
 import { promptScopeOf } from "../interactions/prompts.ts";
 import { HostStoppingError } from "../kernel/errors.ts";
-import { removeRunnerWorkspace } from "../runner/runner-session.ts";
 import { runnerTiers } from "../runner/runner-tiers.ts";
 import { withoutReplyFiles } from "../shared/reply-files.ts";
 import { AbortGuard } from "./abort-guard.ts";
@@ -43,6 +38,7 @@ import {
 	refusedSpeaker,
 	turnAddressee,
 } from "./session-conversation.ts";
+import { discardConversation, discardStretch } from "./session-discard.ts";
 import { SessionFactory } from "./session-factory.ts";
 import { sessionDeps } from "./session-factory-deps.ts";
 import { promptImages, SteerableRun } from "./steerable-run.ts";
@@ -439,10 +435,13 @@ export class PiAgentRuntime implements AgentRuntime {
 
 	async deleteConversation(channel: ChannelKey): Promise<void> {
 		await this.#forget(channel);
-		rmSync(this.#factory.sessionDir(channel), { recursive: true, force: true });
-		await discardConversationFiles(this.#options.dataDir, channel);
-		await removeRunnerWorkspace(this.#options, channel);
-		this.#options.logger.info({ channel }, "conversation deleted");
+		const dir = this.#factory.sessionDir(channel);
+		await discardConversation(this.#options, dir, channel);
+	}
+
+	discardEnded(channel: ChannelKey, ended: EndedStretch): Promise<void> {
+		const dir = this.#factory.sessionDir(channel);
+		return discardStretch(this.#options, dir, channel, ended);
 	}
 
 	/** The tiers of a session's tools: the runner's view for one the runner serves. */
