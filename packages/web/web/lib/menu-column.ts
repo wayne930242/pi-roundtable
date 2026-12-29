@@ -199,10 +199,9 @@ function roomMenu(
 	const { room } = row.entry;
 	const state = store.getState();
 	const view = state.rooms[room]?.view;
-	// The coordinator is the team's entry: nothing of it is deleted here.
 	const coordinator = view?.coordinator === true;
 	if (row.kind === "archive" || (row.kind === "room" && !row.entry.current)) {
-		if (!context.purge || coordinator) return [];
+		if (!context.purge) return [];
 		const { kind } = row;
 		const { generation, segment, preview, at } = row.entry;
 		return [
