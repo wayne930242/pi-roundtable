@@ -66,6 +66,8 @@ function boot() {
 	return { dir, options, attachments };
 }
 
+const places = (dir: string) => ({ sessionDir: () => dir });
+
 test("only the transcripts begun in the stretch and the files of its messages go", async () => {
 	const { dir, options, attachments } = boot();
 	await converse(dir, "one");
@@ -83,7 +85,7 @@ test("only the transcripts begun in the stretch and the files of its messages go
 	archiveSessions(dir);
 	await converse(dir, "four");
 	const stretch = { from, until, messages: ["app-12", "../app-1"] };
-	await discardStretch(options, dir, channel, stretch);
+	await discardStretch(options, places(dir), channel, stretch);
 	const kept = ["four", "one", "three", undefined];
 	expect(texts(dir)).toEqual(kept);
 	expect(readdirSync(attachments).sort()).toEqual([
@@ -92,9 +94,14 @@ test("only the transcripts begun in the stretch and the files of its messages go
 		"other.txt",
 	]);
 	// A retry after a crash finds nothing more to do.
-	await discardStretch(options, dir, channel, stretch);
+	await discardStretch(options, places(dir), channel, stretch);
 	expect(texts(dir)).toEqual(kept);
-	await discardStretch(options, join(dir, "missing"), channel, stretch);
+	await discardStretch(
+		options,
+		places(join(dir, "missing")),
+		channel,
+		stretch,
+	);
 });
 
 test("deleting the conversation takes its archives and files too", async () => {

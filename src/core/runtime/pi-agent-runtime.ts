@@ -440,12 +440,7 @@ export class PiAgentRuntime implements AgentRuntime {
 	}
 
 	discardEnded: NonNullable<AgentRuntime["discardEnded"]> = (channel, ended) =>
-		discardStretch(
-			this.#options,
-			this.#factory.sessionDir(channel),
-			channel,
-			ended,
-		);
+		discardStretch(this.#options, this.#factory, channel, ended);
 
 	/** The tiers of a session's tools: the runner's view for one the runner serves. */
 	#tiersOf(session: ChannelSession): ToolTiers {

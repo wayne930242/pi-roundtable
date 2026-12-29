@@ -17,6 +17,7 @@ import type { AgentRuntime } from "../contract/runtime.ts";
 import type { ChannelKey } from "../domain/conversation.ts";
 import { removeRunnerWorkspace } from "../runner/runner-session.ts";
 import type { PiAgentRuntimeOptions } from "./runtime-types.ts";
+import type { SessionFactory } from "./session-factory.ts";
 
 /** A part of a conversation between two restarts. */
 type EndedStretch = Parameters<NonNullable<AgentRuntime["discardEnded"]>>[1];
@@ -99,11 +100,14 @@ export async function discardConversation(
 /** Removes what one ended stretch of a conversation left; what it continues now stays. */
 export async function discardStretch(
 	options: PiAgentRuntimeOptions,
-	dir: string,
+	places: Pick<SessionFactory, "sessionDir">,
 	channel: ChannelKey,
 	ended: EndedStretch,
 ): Promise<void> {
-	const transcripts = await discardTranscripts(dir, ended);
+	const transcripts = await discardTranscripts(
+		places.sessionDir(channel),
+		ended,
+	);
 	await discardMessageFiles(
 		ownerAttachmentDir(options.dataDir, channel),
 		ended.messages,
