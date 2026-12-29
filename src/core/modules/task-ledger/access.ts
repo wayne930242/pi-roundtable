@@ -19,6 +19,8 @@ export interface LedgerHost {
 	approvalProducer?: Producer;
 	/** Applies only when preparing a link, never reinterprets a stored conversation. */
 	campaigns?: boolean;
+	/** The coordinator looks over each task an owner makes before the owner can start it. */
+	reviewNewTasks?: boolean;
 	/** A policy may veto a first closing under the task lock. Inspect durable state
 	 * on this transaction; a rejection rolls it back and never invalidates a retry. */
 	checkClosing?(

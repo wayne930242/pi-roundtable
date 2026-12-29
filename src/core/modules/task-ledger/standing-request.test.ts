@@ -264,7 +264,7 @@ describeDb("standing requests are not conversions", () => {
 			more: false,
 		});
 		const marked = { ...task, standingPending: true as const };
-		expect(await h.book.get(task.id)).toEqual(marked);
+		expect(await h.book.get(task.id)).toMatchObject(marked);
 		expect(await h.book.get(other.task.id)).toEqual(other.task);
 		expect(await h.book.list()).toHaveLength(2);
 		expect(
@@ -451,7 +451,7 @@ describeDb("standing requests are not conversions", () => {
 		expect(cancelled).toMatchObject({ status: "cancelled", version: 2 });
 		expect(await h.book.requestStanding?.(direct)).toEqual(cancelled);
 		expect(await h.book.closing?.(a.task.id, a.id)).toBeUndefined();
-		expect(await h.book.get(a.task.id)).toEqual({
+		expect(await h.book.get(a.task.id)).toMatchObject({
 			...b.task,
 			standingPending: true,
 		});

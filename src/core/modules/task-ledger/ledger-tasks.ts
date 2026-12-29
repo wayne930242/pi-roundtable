@@ -1,3 +1,5 @@
+import type { TaskCheck } from "./task-check-port.ts";
+
 /** A link into the runtime, never a transcript or a grant to open one. */
 export interface TaskSession {
 	conversationId: string;
@@ -27,6 +29,8 @@ export interface TaskSummary {
 	nextRun?: Date | null;
 	/** The time zone its schedules are kept in, beside a next run. */
 	nextRunZone?: string;
+	/** Owner only, on an open task. A check the owner still has to decide, or wait for. */
+	check?: TaskCheck;
 	assignee: string | null;
 	/** The version that began this assignment, even when the agent name repeats. */
 	assignmentVersion: number;

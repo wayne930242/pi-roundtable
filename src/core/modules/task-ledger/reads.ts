@@ -8,6 +8,8 @@ import {
 	type TaskSummary,
 } from "./ledger.ts";
 import { standingAssignment, standingReview } from "./standing-review.ts";
+import type { TaskCheck } from "./task-check-port.ts";
+import { openCheck } from "./task-check-records.ts";
 
 export interface TaskRow {
 	id: string;
@@ -19,6 +21,7 @@ export interface TaskRow {
 	standing_pending?: boolean;
 	standing_decision?: boolean;
 	standing_review?: string | null;
+	task_check?: TaskCheck | null;
 	admitted_branch?: boolean;
 	next_run?: Date | null;
 	next_run_zone?: string | null;
@@ -133,6 +136,7 @@ function summary(
 		...(actor.agent === null &&
 			t.standing_pending &&
 			t.standing_decision && { standingDecision: true as const }),
+		...(actor.agent === null && t.task_check && { check: t.task_check }),
 		...(actor.agent === null &&
 			t.standing_review && { standingReview: t.standing_review }),
 		...(actor.agent === null &&
@@ -198,7 +202,9 @@ export async function detail(
 		task.admitted_branch = next?.admitted_branch;
 	} else if (actor.agent === null && task.status === "open") {
 		const [row] = await tx`SELECT ${pending(tx, actor, task.id)} AS pending,
-			${pending(tx, actor, task.id, true)} AS decision`;
+			${pending(tx, actor, task.id, true)} AS decision,
+			${openCheck(tx, tx`${task.id}`, actor, true)} AS task_check`;
+		task.task_check = row?.task_check;
 		task.standing_pending = row?.pending;
 		task.standing_decision = row?.decision;
 	}
@@ -294,6 +300,7 @@ export async function listTasks(
 		actor.agent === null
 			? tx`, (t.status='open' AND t.standing_request_id IS NULL AND ${pending(tx, actor)}) AS standing_pending,
 			(t.status='open' AND t.standing_request_id IS NULL AND ${pending(tx, actor, undefined, true)}) AS standing_decision,
+			CASE WHEN t.status='open' THEN ${openCheck(tx, tx`t.id`, actor)} END AS task_check,
 			${standingFields(tx)}`
 			: tx``;
 	const notes = actor.manager

@@ -45,10 +45,21 @@ export const coordinatorSupport: CoordinatorSupport = bookRealm[bookKey] ?? {
 if (!bookRealm[bookKey])
 	Object.defineProperty(bookRealm, bookKey, { value: coordinatorSupport });
 
+// A runtime that predates checks isolates the turn and then offers it no tool. Never start one there.
+const checkKey = Symbol.for("pi-roundtable.task-check.v1");
+const checkRealm: typeof globalThis & { [checkKey]?: TodoSupport } = globalThis;
+export const checkSupport: TodoSupport = checkRealm[checkKey] ?? {
+	hosts: new WeakSet(),
+	tools: new WeakSet(),
+};
+if (!checkRealm[checkKey])
+	Object.defineProperty(checkRealm, checkKey, { value: checkSupport });
+
 export function bindTodoRuntime(runtime: { runTurn: Invoke }) {
 	runtimes.set(runtime, runtime.runTurn.bind(runtime));
 	todoSupport.hosts.add(runtime);
 	coordinatorSupport.hosts.add(runtime);
+	checkSupport.hosts.add(runtime);
 }
 
 export function todoRuntime(runtime: object) {

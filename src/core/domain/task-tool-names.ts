@@ -3,6 +3,7 @@ export const LEDGER_TOOLS = [
 	"rt",
 	"task_archive",
 	"task_assign",
+	"task_check",
 	"task_complete",
 	"task_create",
 	"task_current",

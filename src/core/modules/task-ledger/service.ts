@@ -13,7 +13,6 @@ import type { ToolTurn } from "../../plugin-api/define.ts";
 import { bindStandingSchedules } from "../schedules/standing.ts";
 import {
 	type Actor,
-	type Book,
 	bindActor,
 	coordinatorIdentity,
 	guardChange,
@@ -30,7 +29,6 @@ import {
 	applyChange,
 	checkRevision,
 	command,
-	createTask,
 	deferTask,
 	listFilters,
 	text,
@@ -63,8 +61,13 @@ import type { StandingPosition } from "./standing-records.ts";
 import { standingOperations } from "./standing-requests.ts";
 import { standingRows } from "./standing-rows.ts";
 import type { CardEvent } from "./status-flow.ts";
+import { statusListeners } from "./status-listeners.ts";
 import { project, projectAvailability, statusCards } from "./status-store.ts";
+import { checkRunner } from "./task-check-runner.ts";
+import { checkTool } from "./task-check-tool.ts";
+import { ownerChecks } from "./task-checks.ts";
 import { taskClaim } from "./task-claim.ts";
+import { taskCreator } from "./task-create.ts";
 import { ledgerPlaces } from "./task-places.ts";
 import { ownerBoard, todoAccess } from "./todo-access.ts";
 import { boardAssignments } from "./todo-assignments.ts";
@@ -76,7 +79,7 @@ import {
 	reopen,
 	turnGuard,
 } from "./turn-requests.ts";
-import { draft, draftStarter, messageStarter } from "./work-drafts.ts";
+import { draftStarter, messageStarter } from "./work-drafts.ts";
 
 export function ledgerService(sql: SQL, host: LedgerHost) {
 	const pages = new TaskPages();
@@ -86,9 +89,9 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 	const todoPages = new PageCursors<string>();
 	const completed = new CompletedTodos();
 	const dispatch = todoDispatch(sql, host);
-	const listeners = new Set<(book: Book) => Promise<void>>();
-	const publish = (book: Book) =>
-		Promise.allSettled([...listeners].map((notify) => notify(book)));
+	const listeners = statusListeners();
+	const { publish } = listeners;
+	const checks = checkRunner(sql, host, publish);
 	const recovery = runnerRecovery(sql, host, publish);
 	const unattended = (speaker: Speaker, source: Opening | Arrival) =>
 		view(bindActor(host, speaker), speaker.id, speaker, source);
@@ -175,6 +178,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				speakerId,
 				identity,
 				publish,
+				checks,
 				guard,
 			);
 		const scoped: CampaignView & OwnerWebhookView = {
@@ -231,6 +235,10 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				speakerId,
 				identity,
 			),
+			...(owner && {
+				...(host.reviewNewTasks && { reviewsNewTasks: true as const }),
+				ownerCheck: ownerChecks(host, transaction, identity, checks, publish),
+			}),
 			startDraft: draftStarter(sql, host, owner, opener),
 			...(host.campaigns && {
 				startNextCampaign: draftStarter(sql, host, owner, opener, true),
@@ -245,20 +253,7 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 					"read",
 				);
 			},
-			async create(input = {}, checkSource) {
-				const values = {
-					title: text(input.title ?? ""),
-					description: text(input.description ?? ""),
-					assignee: input.assignee == null ? null : text(input.assignee),
-				};
-				const work = draft(input.work);
-				return run(async (tx, actor) => {
-					const task = await createTask(tx, host, actor, values, work);
-					if (checkSource && (await checkSource(tx, task.id)) !== true)
-						throw new TaskLedgerError("denied");
-					return task;
-				});
-			},
+			create: taskCreator(host, run, checks),
 			async defer(input) {
 				const title = text(input?.title);
 				const description = text(input.description ?? "");
@@ -274,6 +269,8 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 					? write(guardChange(apply, guard, identity))
 					: write(apply, run));
 				if (change.kind === "assign" || change.kind === "reopen") inbox.scan();
+				if (result.status !== "open") checks.stop(id);
+				else if (result.check && change.kind === "reopen") checks.wake();
 				return result;
 			},
 			async get(id) {
@@ -399,28 +396,15 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 				await recovery.recover(snapshot.lost, identity);
 				return run(read);
 			},
-			async onStatusChange(listener) {
-				const manager = () =>
-					run(async (_tx, actor) => {
-						if (!actor.manager) throw new TaskLedgerError("denied");
-						return actor;
-					});
-				const { owner, team } = await manager();
-				const notify = async (book: Book) => {
-					if (book.owner !== owner || book.team !== team) return;
-					const current = await manager();
-					if (
-						current.owner !== owner ||
-						current.team !== team ||
-						!listeners.has(notify)
-					)
-						return;
-					// Reconcile from statusCards on reconnect even when a hint was missed.
-					void Promise.resolve(listener()).catch(() => {});
-				};
-				listeners.add(notify);
-				return () => listeners.delete(notify);
-			},
+			onStatusChange: (listener) =>
+				listeners.listen(
+					() =>
+						run(async (_tx, actor) => {
+							if (!actor.manager) throw new TaskLedgerError("denied");
+							return actor;
+						}),
+					listener,
+				),
 		};
 		bindTaskHistory(
 			scoped,
@@ -491,6 +475,8 @@ export function ledgerService(sql: SQL, host: LedgerHost) {
 		itemChannel: dispatch.itemChannel,
 		availability,
 		inbox: inbox.service,
+		checks: checks.service,
+		checkTool: checkTool(sql, host, checks, publish, view),
 		background: (queue: Pick<QueuePort, "closed">) =>
 			taskClaim(sql, host, queue, unattended, recovery.start),
 		recover: recovery.start,

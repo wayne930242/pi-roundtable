@@ -1,6 +1,10 @@
 import type { TurnConversation, TurnRequest } from "../domain/ports.ts";
-import { isTodoChannel } from "../domain/task-channel.ts";
-import { coordinatorSupport, todoSupport } from "../domain/todo-runtime.ts";
+import { isCheckChannel, isTodoChannel } from "../domain/task-channel.ts";
+import {
+	checkSupport,
+	coordinatorSupport,
+	todoSupport,
+} from "../domain/todo-runtime.ts";
 import type { OwnerIdentity } from "../identity/owner-identity.ts";
 import type { ConfirmationGate } from "./extensions/confirmation-gate.ts";
 import { loadsMemory } from "./extensions/private-memory.ts";
@@ -54,6 +58,14 @@ export async function selectTurn(
 		)
 			registered.delete("todo");
 	}
+	const check = tools.find((tool) => tool.name === "task_check");
+	if (check) {
+		const ledger = factory.plan.tools.find((tool) =>
+			checkSupport.tools.has(tool),
+		);
+		if (!ledger || check.sourceInfo.path !== `<inline:${ledger.name}>`)
+			registered.delete("task_check");
+	}
 	const coordinator = tools.find((tool) => tool.name === "task_todo");
 	if (coordinator) {
 		const ledger = factory.plan.tools.find((tool) =>
@@ -72,11 +84,12 @@ export async function selectTurn(
 		tier !== "owner";
 	// Single-item dispatches must not inherit the implicit attachment, image
 	// or approval tools that an ordinary session adds to the requested tools.
+	const only = isCheckChannel(request.channel) ? "task_check" : "todo";
 	const wanted = isolated
 		? request.provenance === "handoff" &&
 			tier === "owner" &&
-			request.selection.tools.includes("todo")
-			? ["todo"]
+			request.selection.tools.includes(only)
+			? [only]
 			: []
 		: turnTools(
 				{

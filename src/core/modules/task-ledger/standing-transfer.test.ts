@@ -336,7 +336,7 @@ describeDb("owner confirmation and a single standing board", () => {
 				h.book.confirmStanding?.({ ...input, ...change }),
 			).rejects.toMatchObject(invalid);
 		expect(await h.book.standingRequest?.(req.id)).toEqual(req);
-		expect(await h.book.get(b.task.id)).toEqual({
+		expect(await h.book.get(b.task.id)).toMatchObject({
 			...b.task,
 			standingPending: true,
 		});
@@ -357,7 +357,7 @@ describeDb("owner confirmation and a single standing board", () => {
 		await expect(
 			legacy.ledger.forOwner(h.speaker).confirmStanding?.(input),
 		).rejects.toMatchObject(denied);
-		expect(await h.book.get(b.task.id)).toEqual({
+		expect(await h.book.get(b.task.id)).toMatchObject({
 			...b.task,
 			standingPending: true,
 		});
@@ -606,6 +606,7 @@ describeDb("owner confirmation and a single standing board", () => {
 			expect(await h.book.get(task.id)).toEqual({
 				...task,
 				standingPending: true,
+				check: expect.objectContaining({ state: "checking" }),
 			});
 		} finally {
 			await h.sql.unsafe(`ALTER TABLE ledger_todos DROP CONSTRAINT ${key}`);

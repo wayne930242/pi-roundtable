@@ -4,17 +4,13 @@ import type { StandingRecurrence } from "../schedules/recurrence.ts";
 import type { TaskChange } from "./ledger-port.ts";
 import type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
 import type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
+import type { TaskChecksView } from "./task-check-port.ts";
 
 export { TaskLedgerError } from "./ledger-error.ts";
 export type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
-/** Recheck the authenticated owner's team and principal on every operation. */ export interface TaskLedgerView {
-	/** Draft: work: {}. After insert, checkSource receives the transaction and new task ID
-	 * to pin owner-only sources or record a link. Returning false rolls back both. */ create(
-		input?: Partial<Pick<TaskSummary, "title" | "description" | "assignee">> & {
-			work?: { source?: string };
-		},
-		checkSource?: (tx: TransactionSQL, taskId?: string) => Promise<boolean>,
-	): Promise<LedgerTask>;
+
+/** Recheck the authenticated owner's team and principal on every operation. */
+export interface TaskLedgerView extends TaskChecksView {
 	/** Owner confirms via fresh UUID and withSubmission login checks. After interruption reread; resume work.initial, never restart. */
 	startDraft(
 		task: Pick<TaskSummary, "id" | "version" | "assignmentVersion">,

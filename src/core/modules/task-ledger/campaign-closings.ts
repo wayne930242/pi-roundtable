@@ -6,7 +6,7 @@ import type { campaignAccess } from "./campaign-access.ts";
 import { text } from "./commands.ts";
 import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
 import type { PageCursors } from "./list-pages.ts";
-import { checkStandingClosing } from "./standing-requests.ts";
+import { checkStandingClosing } from "./standing-replay.ts";
 
 type Close = NonNullable<TaskLedgerView["closeCampaign"]>;
 type Closing = Awaited<ReturnType<Close>>;

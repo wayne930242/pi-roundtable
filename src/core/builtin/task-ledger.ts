@@ -39,6 +39,8 @@ import {
 	standingTransferMigration,
 } from "../modules/task-ledger/standing-schema.ts";
 import { standingDispatchMigration } from "../modules/task-ledger/standing-timing.ts";
+import { taskChecksMigration } from "../modules/task-ledger/task-check-schema.ts";
+import { CHECK_TOOL } from "../modules/task-ledger/task-check-tool.ts";
 import {
 	campaignTodosMigration,
 	todoAssignmentsMigration,
@@ -55,6 +57,7 @@ export const TASK_LEDGER: ServiceKey<TaskLedger> = serviceKey<TaskLedger>(
 export function taskLedger({
 	autoArchive = false,
 	campaigns = false,
+	reviewNewTasks = false,
 	approvals,
 }: {
 	autoArchive?: boolean;
@@ -62,6 +65,8 @@ export function taskLedger({
 	approvals?: TaskApprovalPolicy;
 	/** Track actual dispatches on newly prepared links. Never backfill old conversations. */
 	campaigns?: boolean;
+	/** Have the coordinator look over each task an owner makes, and start none before the owner confirmed it. */
+	reviewNewTasks?: boolean;
 } = {}): RoundtablePlugin {
 	let register: (() => void) | undefined;
 	return {
@@ -92,6 +97,7 @@ export function taskLedger({
 			legacyDispatchMigration,
 			inboxDispatchedMigration,
 			failuresMigration,
+			taskChecksMigration,
 		],
 		requires: autoArchive ? [AGENTS, IDENTITY, SCHEDULES] : [AGENTS, IDENTITY],
 		provides: [TASK_LEDGER],
@@ -102,6 +108,7 @@ export function taskLedger({
 				identity: services.get(IDENTITY),
 				server,
 				campaigns,
+				reviewNewTasks,
 			};
 			const sql = context.database();
 			const {
@@ -112,6 +119,8 @@ export function taskLedger({
 				itemChannel,
 				availability,
 				inbox,
+				checks,
+				checkTool,
 				background,
 				recover,
 				sweep,
@@ -133,12 +142,14 @@ export function taskLedger({
 				coordinatorTodo,
 				entryCreator(sql, host),
 			);
+			tools.sessionTools.push(checkTool);
+			tools.toolTiers[CHECK_TOOL] = "owner";
 			const recovery = { name: "task-recovery", start: recover };
 			const monitors = approvals
 				? [recovery, approvalStatus(sql, host, publish, context.logger)]
 				: [recovery];
 			const { claim, service } = background(context.queue);
-			monitors.push(inbox(context.logger), service);
+			monitors.push(inbox(context.logger), checks(context.logger), service);
 			const channels = [claim];
 			if (!autoArchive) return { ...tools, channels, services: monitors };
 			return {

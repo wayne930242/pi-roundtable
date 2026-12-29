@@ -1,6 +1,7 @@
 import type { TransactionSQL } from "bun";
 import { lockOwner } from "../../identity/owner-lock.ts";
 import type { IdentityRef } from "../../identity/principal-types.ts";
+import type { StandingRecurrence } from "../schedules/recurrence.ts";
 import {
 	type Actor,
 	assignmentGeneration,
@@ -17,6 +18,7 @@ import {
 	type StandingRequest,
 	standingRecord,
 } from "./standing-records.ts";
+import { previous, type StandingAsk } from "./standing-replay.ts";
 import { disableTiming, readTimings } from "./standing-timing.ts";
 import {
 	type Confirmation,
@@ -27,11 +29,13 @@ import {
 	snapshot,
 	transfer,
 } from "./standing-transfer.ts";
+import { markReviewed, requestCheck } from "./task-check-records.ts";
+import type { CheckRunner } from "./task-check-runner.ts";
+import { archiveUnstarted } from "./task-checks.ts";
 
 type OwnerStanding = NonNullable<TaskLedgerView["ownerStanding"]>;
 type Operations = ReturnType<OwnerStanding> &
 	Pick<TaskLedgerView, "proposeStanding">;
-type Proposal = Parameters<NonNullable<Operations["proposeStanding"]>>[0];
 type Decision = Parameters<NonNullable<Operations["dismissStanding"]>>[1];
 type Work<T> = (tx: TransactionSQL, actor: Actor) => Promise<T>;
 interface Review {
@@ -43,23 +47,20 @@ interface Review {
 	draft: Omit<NonNullable<StandingRequest["review"]>, "agent"> & {
 		taskId: string;
 	};
+	/** Why it suggests otherwise than the owner chose. */
+	reason?: string;
 }
 
 type Event =
 	| Review
+	| StandingAsk
 	| {
-			kind: "propose";
-			taskId: string;
-			conversationId: string;
-			proposal: Proposal;
+			kind: Decision;
+			id: string;
+			version: number;
+			host: LedgerHost;
+			changed(): void;
 	  }
-	| {
-			kind: "initiate";
-			taskId: string;
-			conversationId: string | null;
-			key: string;
-	  }
-	| { kind: Decision; id: string; version: number }
 	| {
 			kind: "confirm";
 			id: string;
@@ -81,62 +82,6 @@ export const standingFlow = [
 function required(value: string) {
 	if (!text(value).trim()) throw new TaskLedgerError("invalid");
 	return value;
-}
-
-/** Called after taking the same task lock as todo and closing writes. The
- * submitted unfinished list and the worker's own item visibility are irrelevant. */
-export async function checkStandingClosing(
-	tx: TransactionSQL,
-	conversationId: string,
-) {
-	const [held] = await tx`SELECT 1 FROM ledger_standing_requests r
-		JOIN ledger_tasks t ON t.id=r.task_id AND t.team_id=r.team_id AND t.owner_id=r.owner_id
-		WHERE r.conversation_id=${conversationId} AND t.standing_request_id IS NULL
-		AND NOT EXISTS (SELECT 1 FROM ledger_standing_decisions d WHERE d.request_id=r.id)
-		AND EXISTS (SELECT 1 FROM ledger_todos i WHERE i.conversation_id=r.conversation_id AND i.result IS NULL)
-		LIMIT 1`;
-	if (held) throw new TaskLedgerError("transition");
-}
-
-/** Never replace a proposal, infer an origin, or revive an already spent request.
- * Only the submitting campaign's own identical payload is a worker replay. */
-async function previous(
-	tx: TransactionSQL,
-	actor: Actor,
-	event: Extract<Event, { taskId: string }>,
-) {
-	const { taskId, conversationId } = event;
-	const replay =
-		event.kind === "initiate"
-			? tx`r.owner_key=${event.key}`
-			: tx`r.owner_key IS NULL AND r.conversation_id=${conversationId} AND r.reason=${event.proposal.reason}
-			AND r.suggested_schedule=${event.proposal.suggestedSchedule} AND r.future_work=${event.proposal.futureWork}`;
-	const [match]: { id: string; conversationId: string | null }[] =
-		await tx`SELECT r.id, r.conversation_id AS "conversationId"
-		FROM ledger_standing_requests r WHERE r.team_id=${actor.team} AND r.owner_id=${actor.owner}
-		AND r.task_id=${taskId} AND ${replay}`;
-	if (match) {
-		if (match.conversationId !== conversationId)
-			throw new TaskLedgerError("conflict");
-		return match.id;
-	}
-	const [standing] =
-		await tx`SELECT 1 FROM ledger_tasks WHERE team_id=${actor.team}
-		AND owner_id=${actor.owner} AND id=${taskId} AND standing_request_id IS NOT NULL`;
-	if (standing) throw new TaskLedgerError("transition");
-	const [pending] = await tx`SELECT 1 FROM ledger_standing_requests r
-		WHERE r.team_id=${actor.team} AND r.owner_id=${actor.owner} AND r.task_id=${taskId}
-		AND r.conversation_id IS NOT DISTINCT FROM ${conversationId}
-		AND NOT EXISTS (SELECT 1 FROM ledger_standing_decisions d WHERE d.request_id=r.id)`;
-	if (pending) throw new TaskLedgerError("conflict");
-	if (conversationId !== null) {
-		const [open] =
-			await tx`SELECT 1 FROM ledger_events e JOIN ledger_campaigns c USING (conversation_id)
-			WHERE e.team_id=${actor.team} AND e.owner_id=${actor.owner} AND e.task_id=${taskId}
-			AND e.conversation_id=${conversationId}
-			AND NOT EXISTS (SELECT 1 FROM ledger_campaign_closings WHERE conversation_id=${conversationId})`;
-		if (!open) throw new TaskLedgerError("transition");
-	}
 }
 
 /** The campaign path already holds the assignment, turn and task locks. Owner
@@ -166,6 +111,13 @@ async function applyStanding(
 				VALUES (${id},${actor.team},${actor.owner},${event.taskId},${event.conversationId},
 					${event.kind === "initiate" ? event.key : null},${proposal?.reason ?? null},
 					${proposal?.suggestedSchedule ?? null},${proposal?.futureWork ?? null})`;
+			await requestCheck(
+				tx,
+				actor,
+				event.taskId,
+				id,
+				event.kind === "initiate" ? event.fresh : undefined,
+			);
 		}
 	} else if (event.kind === "review") {
 		id = event.id;
@@ -204,6 +156,7 @@ async function applyStanding(
 			(request_id,agent,generation,task_version,duplicate_check,document,assignee,assignee_generation,schedules)
 			VALUES (${id},${actor.agent},${actor.generation},${taskVersion},${duplicateCheck},${document},
 				${assignee},${birth},${schedules}::jsonb)`;
+		await markReviewed(tx, id, event.reason);
 	} else {
 		id = event.id;
 		const current = await standingRecord(tx, actor, id);
@@ -223,6 +176,12 @@ async function applyStanding(
 			(await transfer(tx, event.host, actor, event.input))
 		)
 			event.changed();
+		// Nothing is left of a task that was made only for this request.
+		if (
+			(event.kind === "cancel" || event.kind === "refuse") &&
+			(await archiveUnstarted(tx, event.host, actor, current.taskId, id))
+		)
+			event.changed();
 	}
 	const saved = await standingRecord(tx, actor, id);
 	if (!saved) throw new TaskLedgerError("conflict");
@@ -235,6 +194,23 @@ export function recordReview(tx: TransactionSQL, actor: Actor, event: Review) {
 	return applyStanding(tx, actor, event);
 }
 
+/** Asks for a task that is standing from the start. The caller has just made the task. */
+export function requestFresh(
+	tx: TransactionSQL,
+	actor: Actor,
+	taskId: string,
+	schedules: readonly StandingRecurrence[],
+) {
+	const key = crypto.randomUUID();
+	const event = {
+		kind: "initiate",
+		taskId,
+		conversationId: null,
+		key,
+	} as const;
+	return applyStanding(tx, actor, { ...event, fresh: { schedules } });
+}
+
 export function standingOperations(
 	host: LedgerHost,
 	campaign: ReturnType<typeof campaignAccess>,
@@ -243,6 +219,7 @@ export function standingOperations(
 	speaker: string | undefined,
 	identity: IdentityRef | undefined,
 	publish: (book: Book) => Promise<unknown>,
+	checks: Pick<CheckRunner, "wake" | "stop">,
 	guard?: Parameters<OwnerStanding>[0],
 ): Operations {
 	function manager<T>(
@@ -281,7 +258,7 @@ export function standingOperations(
 				)
 					throw new TaskLedgerError("denied");
 			};
-			// Only confirmation also locks assignment definitions. Stage that
+			// Only a decision also locks assignment definitions. Stage that
 			// transfer before locking the owner, login and original draft source.
 			// A rejected revision needs the same proof as a successful transfer.
 			const transferring = guard && mode === "confirm";
@@ -395,7 +372,7 @@ export function standingOperations(
 				suggestedSchedule: required(input.suggestedSchedule),
 				futureWork: required(input.futureWork),
 			};
-			return transaction((tx, actor) =>
+			const receipt = await transaction((tx, actor) =>
 				campaign.run(tx, actor, "write", async (tx, worker) => {
 					if (worker.manager) throw new TaskLedgerError("denied");
 					const { taskId, conversationId } = worker;
@@ -408,6 +385,8 @@ export function standingOperations(
 					return { id, taskId, conversationId };
 				}),
 			);
+			checks.wake();
+			return receipt;
 		},
 		async requestStanding(input) {
 			const taskId = required(input?.taskId);
@@ -422,7 +401,7 @@ export function standingOperations(
 				input.conversationId === undefined
 					? null
 					: required(input.conversationId);
-			return manager(
+			const request = await manager(
 				(tx, actor) =>
 					applyStanding(tx, actor, {
 						kind: "initiate",
@@ -432,6 +411,8 @@ export function standingOperations(
 					}),
 				{ taskId },
 			);
+			checks.wake();
+			return request;
 		},
 		async dismissStanding(input, kind) {
 			const id = required(input?.id);
@@ -442,10 +423,24 @@ export function standingOperations(
 				(kind !== "refuse" && kind !== "cancel")
 			)
 				throw new TaskLedgerError("invalid");
-			return manager(
-				(tx, actor) => applyStanding(tx, actor, { kind, id, version }),
+			let notify: Book | undefined;
+			const result = await manager(
+				(tx, actor) =>
+					applyStanding(tx, actor, {
+						kind,
+						id,
+						version,
+						host,
+						changed: () => {
+							notify = actor;
+						},
+					}),
 				{ id },
+				"confirm",
 			);
+			checks.stop(id);
+			if (notify) await publish(notify);
+			return result;
 		},
 	};
 }
