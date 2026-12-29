@@ -9,6 +9,7 @@ export type PocketTask = Pick<
 	| "progress"
 	| "standingPending"
 	| "standingDecision"
+	| "check"
 	| "nextRun"
 	| "nextRunZone"
 >;
@@ -154,4 +155,6 @@ export interface PocketFromTaskInput {
 export interface PocketPage {
 	notes: PocketNote[];
 	next: string | null;
+	/** The coordinator looks over a task made of a note before its knight can start. */
+	checks?: true;
 }

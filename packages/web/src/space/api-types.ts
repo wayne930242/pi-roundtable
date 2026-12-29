@@ -127,14 +127,23 @@ export interface SpaceRun {
 	/**
 	 * - `starting`: it is made, and its knight is being called, which takes two minutes at most
 	 *   unless this very host still waits for it.
+	 * - `checking`: the coordinator looks over the task first; no knight is called.
 	 * - `running`: the knight is at it.
-	 * - `waiting`: the knight waits for the owner, for an answer or an approval.
+	 * - `waiting`: the knight waits for the owner, for an answer or an approval, or the coordinator
+	 *   looked over the task and the owner has to decide it on the task's page.
 	 * - `stopped`: it ended without an answer, or its knight never came. Then another press calls it
 	 *   for this same task.
 	 * - `done`: the knight has answered.
 	 * - `unstarted`: its knight was never called. Another press starts this same task.
 	 */
-	state: "starting" | "running" | "waiting" | "stopped" | "done" | "unstarted";
+	state:
+		| "starting"
+		| "checking"
+		| "running"
+		| "waiting"
+		| "stopped"
+		| "done"
+		| "unstarted";
 	/** When it was pressed. */
 	at: string;
 	when: string;

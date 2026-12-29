@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { translate as t } from "../lib/messages.ts";
+import { useCoordinatorName } from "../lib/task-check.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
 import { MessageMarkdown } from "./message-markdown.tsx";
 import { PageLead } from "./page-lead.tsx";
@@ -26,6 +27,8 @@ export function NewTalk({
 		context?.writes.direct(assignee, flow),
 	)({ taskId: flow, assignmentVersion: 0 }, false);
 	const written = useSyncExternalStore(draft.subscribe, draft.read, draft.read);
+	const checks = context?.checks;
+	const coordinator = useCoordinatorName();
 	const sent = written?.status === "sending" ? written.text : undefined;
 	return (
 		<section
@@ -60,11 +63,16 @@ export function NewTalk({
 			>
 				{sent === undefined && (
 					<p className="talk-empty">
-						{rule
+						{rule && checks
 							? t(
-									"The knight starts, and the task appears in the list, when you send the first message.",
+									"What you send goes to {name} first. No knight starts until you confirm the handoff.",
+									{ name: coordinator },
 								)
-							: t("That knight is no longer available. Choose another.")}
+							: rule
+								? t(
+										"The knight starts, and the task appears in the list, when you send the first message.",
+									)
+								: t("That knight is no longer available. Choose another.")}
 					</p>
 				)}
 			</Talk>

@@ -6,6 +6,7 @@ import { translate as t } from "../lib/messages.ts";
 import type { useStandingProposal } from "../lib/standing-proposal.ts";
 import { installStandingStyle } from "../lib/standing-style.ts";
 import { currentAssignment } from "../lib/task-board-model.ts";
+import { failureOf, useCoordinatorName } from "../lib/task-check.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
 import { useKnight } from "./campaign-history.tsx";
 import { Icon } from "./icons.tsx";
@@ -56,13 +57,24 @@ function Proposal({
 		origin && !origin.closed ? origin : undefined,
 	);
 	const reviewed = row.review;
+	const { check } = state.task;
+	const looked = check?.request === row.id ? check : undefined;
+	const failed = looked?.state === "failed" && looked;
+	const writes = useHandoff()?.writes;
+	const name = useCoordinatorName();
 	return (
 		<>
 			<article className="standing-request">
 				<header>
 					<Icon name="refresh" size={18} />
 					<strong>{t("Standing request")}</strong>
-					<span>{reviewed ? t("Your decision") : t("Awaiting review")}</span>
+					<span>
+						{reviewed
+							? t("Your decision")
+							: failed
+								? t("The check did not finish")
+								: t("Awaiting review")}
+					</span>
 					<small>
 						{origin &&
 							`${t("Campaign {number}", { number: origin.number })} · `}
@@ -96,11 +108,24 @@ function Proposal({
 					) : (
 						<>
 							<dt>{t("Duplicate check")}</dt>
-							<dd>{t("Waiting for the coordinator’s check and draft.")}</dd>
+							<dd>
+								{failed
+									? failureOf(failed, name)
+									: t("Waiting for the coordinator’s check and draft.")}
+							</dd>
 						</>
 					)}
 				</dl>
 				<div className="standing-actions">
+					{failed && writes && (
+						<button
+							type="button"
+							disabled={writes.busy.has(`task:${state.task.id}`)}
+							onClick={() => void writes.check.retry()}
+						>
+							{t("Try again")}
+						</button>
+					)}
 					{reviewed && canPreview && (
 						<button
 							type="button"
@@ -127,7 +152,7 @@ function Proposal({
 							disabled={state.busy}
 							onClick={() => state.submit({ action: "cancel", request: row })}
 						>
-							{t("Cancel request")}
+							{looked?.fresh ? t("Cancel this task") : t("Cancel request")}
 						</button>
 					)}
 					<small>

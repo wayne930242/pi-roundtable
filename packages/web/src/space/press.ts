@@ -245,7 +245,12 @@ export class Presses {
 			throw new SpaceError("gone");
 		const last = await runs.last(this.#whose, space.id, ask.el, book);
 		const state = last.followed?.run.state;
-		if (state === "starting" || state === "running" || state === "waiting") {
+		if (
+			state === "starting" ||
+			state === "checking" ||
+			state === "running" ||
+			state === "waiting"
+		) {
 			// It may be the task of this very press, which came to another host as well.
 			const first = await this.desk.sql.begin((tx) =>
 				receiptOf<SpacePressed>(tx, this.access, ask.requestId, asked),

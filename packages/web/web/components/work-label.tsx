@@ -3,7 +3,7 @@ import { listPreview } from "../../src/list-preview.ts";
 import { useConfig } from "../lib/config.ts";
 import { stamp, when } from "../lib/format.ts";
 import { plural, translate as t } from "../lib/messages.ts";
-import { stateLabel } from "../lib/task-view.ts";
+import { stateLabel, taskWords } from "../lib/task-view.ts";
 import { schedulesOf } from "../lib/work-segment.ts";
 import type { WorkRow } from "../lib/work-tree.ts";
 import { describeRecurrence, ScheduleToggle } from "../pages/schedules.tsx";
@@ -137,15 +137,17 @@ export function rowLabel(
 		return {
 			title,
 			agent: task.assignee,
-			state: task.standingPending
-				? pendingLabel(task.id, requests)
-				: stateLabel(state),
+			state: task.check?.fresh
+				? taskWords({ state, check: task.check })
+				: task.standingPending
+					? pendingLabel(task.id, requests)
+					: stateLabel(state),
 			note:
 				listPreview(hit || (phone && preview) || "") ||
 				task.assignee?.name ||
 				"",
 			date: task.updated,
-			tone: task.standingPending ? "waiting" : state,
+			tone: task.standingPending || task.check?.fresh ? "waiting" : state,
 		};
 	}
 	const { entry } = row;

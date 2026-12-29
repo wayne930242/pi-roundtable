@@ -1,5 +1,6 @@
-import type { TaskSummaryView } from "../../src/api-types.ts";
+import type { TaskCheckView, TaskSummaryView } from "../../src/api-types.ts";
 import { plural, translate as t } from "./messages.ts";
+import { coordinatorName } from "./task-check.ts";
 import { askOf, askWords, strongest } from "./task-words.ts";
 import type {
 	TaskConversation,
@@ -122,6 +123,7 @@ export function taskWords(task: {
 	approval?: boolean | undefined;
 	standingDecision?: boolean | undefined;
 	standingPending?: boolean | undefined;
+	check?: Pick<TaskCheckView, "state" | "fresh"> | undefined;
 	/** When a standing task goes out next, for a place that says so. */
 	next?: string | undefined;
 }): string {
@@ -132,6 +134,8 @@ export function taskWords(task: {
 		: askOf({ ...task, decision: task.standingDecision });
 	if (ask) return askWords(ask);
 	if (over || state === "working") return steadyLabel(state);
+	if (task.check?.fresh)
+		return t("{name} is looking at it", { name: coordinatorName() });
 	if (task.next) return task.next;
 	return task.standingPending
 		? t("Standing request pending")

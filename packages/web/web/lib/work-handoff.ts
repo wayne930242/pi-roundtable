@@ -70,6 +70,8 @@ export const HandoffContext = createContext<
 			writes: ReturnType<typeof useTaskWrites>;
 			phone: boolean;
 			todos?: boolean;
+			/** The coordinator looks over what is made here before any knight starts. */
+			checks?: boolean;
 			cards?: readonly TaskStatusCardView[];
 	  }
 	| undefined

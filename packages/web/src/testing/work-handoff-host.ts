@@ -174,6 +174,8 @@ export async function bootHandoff(options?: {
 	fixedEntry?: string;
 	timeZone?: string;
 	campaigns?: boolean;
+	/** The coordinator looks over each new task of an owner. */
+	reviewNewTasks?: boolean;
 	/** Also serve the schedules pane. */
 	schedules?: boolean;
 	auth?: WebAuthOptions;
@@ -234,6 +236,9 @@ export async function bootHandoff(options?: {
 		},
 		runtime: {
 			async runTurn(turn) {
+				// Without the option the coordinator's checks stay open, beside what a suite is about.
+				if (turn.selection.id === "task_check" && !options?.reviewNewTasks)
+					return Promise.withResolvers<TurnResult>().promise;
 				turns.push(turn);
 				await controls.during?.(turn);
 				if (
@@ -273,7 +278,10 @@ export async function bootHandoff(options?: {
 			recentTranscript: async () => [],
 		},
 		plugins: [
-			taskLedger({ campaigns: options?.campaigns ?? false }),
+			taskLedger({
+				campaigns: options?.campaigns ?? false,
+				reviewNewTasks: options?.reviewNewTasks ?? false,
+			}),
 			webConsole({
 				dataDir: root,
 				assetDir,

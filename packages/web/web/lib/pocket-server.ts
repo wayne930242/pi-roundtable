@@ -22,9 +22,16 @@ export class PocketServer {
 		this.#owner = owner;
 	}
 
-	read(query: URLSearchParams): Promise<PocketPage> {
+	/** The coordinator looks over a task made of a note first, by the last page that was read. */
+	checks = false;
+
+	async read(query: URLSearchParams): Promise<PocketPage> {
 		const search = query.toString();
-		return this.ask<PocketPage>(`pocket${search ? `?${search}` : ""}`);
+		const page = await this.ask<PocketPage>(
+			`pocket${search ? `?${search}` : ""}`,
+		);
+		this.checks = page.checks === true;
+		return page;
 	}
 	ask<T>(
 		path: string,

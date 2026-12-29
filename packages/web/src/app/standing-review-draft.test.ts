@@ -115,6 +115,8 @@ describeDb("coordinator drafts standing settings without applying them", () => {
 			...task,
 			standingPending: true,
 			standingDecision: true,
+			// What the coordinator found stands on the card too.
+			check: expect.objectContaining({ state: "reviewed", fresh: false }),
 		});
 		expect(await app.book.standingSchedules?.(task.id)).toEqual([]);
 		expect(await app.book.standingSettings?.(task.id)).toBeUndefined();
@@ -260,6 +262,8 @@ describeDb("coordinator drafts standing settings without applying them", () => {
 			...task,
 			standingPending: true,
 			standingDecision: true,
+			// What the coordinator found stands on the card too.
+			check: expect.objectContaining({ state: "reviewed", fresh: false }),
 		});
 		expect(await app.book.standingSchedules?.(task.id)).toEqual([]);
 		expect((await read(`${exact}/confirm`, confirm)).status).toBe("confirmed");

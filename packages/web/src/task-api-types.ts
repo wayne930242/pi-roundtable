@@ -1,3 +1,4 @@
+import type { StandingRecurrence } from "pi-roundtable";
 import type { CharacterSpec } from "pi-roundtable/characters";
 import type { ArchivedSegment } from "./archived-history-types.ts";
 
@@ -187,6 +188,43 @@ export interface TaskWorkView {
 	};
 }
 
+/** The coordinator's look at a task or a standing request, until the owner has decided it. */
+export interface TaskCheckView {
+	id: string;
+	/** Changes with every state. Send the one shown. */
+	version: number;
+	/** The standing request it is for, which is then confirmed or cancelled under …/standing/requests. */
+	request?: string;
+	/** The task was made with it and starts nobody before the owner confirmed it. */
+	fresh: boolean;
+	state: "checking" | "failed" | "reviewed";
+	/** No coordinator was there, or its turn ended without findings. */
+	failure?: "unavailable" | "unfinished";
+	/** When the owner asked for a standing task to run. */
+	schedules?: readonly StandingRecurrence[];
+	/** Why the coordinator suggests another knight or other times than the owner chose. */
+	reason?: string;
+	/** Of a one-off task, on a read of that task alone. */
+	review?: {
+		agent: string;
+		taskVersion: number;
+		duplicateCheck: string;
+		document: string;
+		assignee?: string;
+	};
+}
+/** POST tasks/:taskId/check/:id/cancel (a one-off, whose task is archived) or /retry. Both answer the task. */
+export interface TaskCheckInput {
+	version: number;
+}
+/** POST tasks/:taskId/check/:id/confirm. The task stays saved; POST …/start runs it. Sent again, it answers the task. */
+export interface TaskCheckConfirmInput extends TaskCheckInput {
+	taskVersion: number;
+	title: string;
+	document: string;
+	assignee: string | null;
+}
+
 export interface TaskSummaryView {
 	id: string;
 	version: number;
@@ -198,6 +236,7 @@ export interface TaskSummaryView {
 	standingPending?: true;
 	/** One of those requests is drafted and waits for the owner's decision, not for the coordinator. */
 	standingDecision?: true;
+	check?: TaskCheckView;
 	/** When present, review description and assignee before the first manual start. */
 	standingReview?: string;
 	/** Standing tasks only. Null when no schedule remains due. */
@@ -225,6 +264,8 @@ export interface TasksView {
 	campaigns?: true;
 	/** Host supports owner-scoped standing requests, confirmation and timing controls. */
 	standing?: true;
+	/** The coordinator looks over each new task: it needs words, and starts nobody before `check` is confirmed. */
+	checks?: true;
 	/** Owner boards, single-item controls and completed record lookup. */
 	todos?: true;
 	tasks: TaskSummaryView[];
@@ -252,6 +293,8 @@ export type TaskWorkInput =
 
 export type TaskCreateInput = Partial<TaskFields> & {
 	work?: TaskWorkInput;
+	/** Asks for a standing task, only where the book has `checks` and `standing`. */
+	schedules?: readonly StandingRecurrence[];
 	/** A UUID of this request. Sent again, as after a lost answer, it returns the task it made and changes nothing of it. */
 	requestId?: string;
 };

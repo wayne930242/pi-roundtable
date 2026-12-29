@@ -104,7 +104,9 @@ export function TaskAbout({
 		<div ref={box} className="task-content">
 			{notes}
 			{task.source && <WorkOrigin source={task.source} />}
-			{standing && <StandingProposal model={standing} closed />}
+			{standing && !state.checked && (
+				<StandingProposal model={standing} closed />
+			)}
 			{task.description && (
 				<Part title={t("Description")}>{task.description}</Part>
 			)}

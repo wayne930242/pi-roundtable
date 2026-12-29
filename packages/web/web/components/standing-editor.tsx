@@ -10,11 +10,12 @@ import { translate as t } from "../lib/messages.ts";
 import { unfinished } from "../lib/standing-pages.ts";
 import type { StandingContext } from "../lib/standing-proposal.ts";
 import { installStandingStyle } from "../lib/standing-style.ts";
-import { sameRequest, todoPath } from "../lib/standing-transport.ts";
+import { same, sameRequest, todoPath } from "../lib/standing-transport.ts";
 import { useRead } from "../lib/task-board-reads.ts";
 import { useHandoff } from "../lib/work-handoff.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { useKnight } from "./campaign-history.tsx";
+import { Suggestion } from "./check-suggestion.tsx";
 import { Radio, Select, TextArea } from "./fields.tsx";
 import { Icon } from "./icons.tsx";
 import {
@@ -85,6 +86,9 @@ export function StandingEditor({ state, request, close, check }: Props) {
 	const { rules = [], phone } = useHandoff() ?? {};
 	const coordinator = useKnight(request.review?.agent ?? null);
 	const currentKnight = useKnight(task.assignee);
+	const look = task.check?.request === request.id ? task.check : undefined;
+	/** The task was made to be standing, so the owner has chosen its times, and perhaps its knight. */
+	const asked = look?.fresh ? look : undefined;
 	const [draft, set] = useState<StandingDraft>(() => {
 		const saved = board?.standingDrafts.get(request.id);
 		if (
@@ -98,8 +102,12 @@ export function StandingEditor({ state, request, close, check }: Props) {
 			assignment: task.assignmentVersion,
 			taskVersion: request.review?.taskVersion ?? task.version,
 			document: request.review?.document ?? "",
-			assignee: request.review?.assignee ?? task.assignee ?? "",
-			fields: request.review?.schedules?.map(draftTiming) ?? [blankTiming()],
+			assignee:
+				(asked && task.assignee) ||
+				(request.review?.assignee ?? task.assignee ?? ""),
+			fields: (asked?.schedules ?? request.review?.schedules)?.map(
+				draftTiming,
+			) ?? [blankTiming()],
 		};
 	});
 	const knight = useKnight(draft.assignee || null);
@@ -118,6 +126,11 @@ export function StandingEditor({ state, request, close, check }: Props) {
 	const missing =
 		!!draft.assignee && !rules.some((rule) => rule.name === draft.assignee);
 	const schedules = timings(draft.fields);
+	const { assignee: advised, schedules: better } = request.review ?? {};
+	const suggested = {
+		knight: advised !== draft.assignee ? advised : undefined,
+		schedules: better && !same(better, schedules) ? better : undefined,
+	};
 	const input: StandingConfirmInput | undefined =
 		!busy &&
 		!stale &&
@@ -221,6 +234,26 @@ export function StandingEditor({ state, request, close, check }: Props) {
 							{t("Use current version")}
 						</button>
 					</div>
+				)}
+				{request.review && (
+					<section>
+						<strong>
+							{t("Duplicate check by {name}", { name: coordinator.name })}
+						</strong>
+						<p className="work-text">{request.review.duplicateCheck}</p>
+					</section>
+				)}
+				{asked && (
+					<Suggestion
+						{...suggested}
+						reason={asked.reason}
+						use={() =>
+							edit({
+								...(advised && { assignee: advised }),
+								...(better && { fields: better.map(draftTiming) }),
+							})
+						}
+					/>
 				)}
 				<fieldset className="standing-form" disabled={busy || stale}>
 					<label>
@@ -381,9 +414,13 @@ export function StandingEditor({ state, request, close, check }: Props) {
 				) : (
 					<div className="standing-actions">
 						<small>
-							{t(
-								"Confirm once to apply these changes. Cancelling ends this request only.",
-							)}
+							{asked
+								? t(
+										"Confirm once to apply these changes. Cancelling archives the task.",
+									)
+								: t(
+										"Confirm once to apply these changes. Cancelling ends this request only.",
+									)}
 						</small>
 						{!phone && cancel}
 						<button

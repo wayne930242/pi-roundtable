@@ -6,6 +6,7 @@ import { useConfig } from "../../lib/config.ts";
 import { translate as t } from "../../lib/messages.ts";
 import { coordinatorEnabled } from "../../lib/primary-chat.ts";
 import { navigate } from "../../lib/router.ts";
+import { coordinatorName } from "../../lib/task-check.ts";
 import { coordinatorRoom, elementOf } from "../press.ts";
 import { useSpace } from "../space-context.ts";
 import { Dots, PressNote } from "./press-note.tsx";
@@ -101,6 +102,8 @@ function told({ state, when }: SpaceRun): string {
 		case "starting":
 		case "running":
 			return t("At work on it");
+		case "checking":
+			return t("{name} is looking at it", { name: coordinatorName() });
 		case "waiting":
 			return t("It waits for you.");
 		case "stopped":
@@ -124,7 +127,10 @@ function TaskButton({
 	const name = space.view?.knights[knight];
 	const state = space.presses.of(el);
 	const run = space.view?.runs?.[el];
-	const works = run?.state === "starting" || run?.state === "running";
+	const works =
+		run?.state === "starting" ||
+		run?.state === "checking" ||
+		run?.state === "running";
 	const busy = state?.is === "busy" || works;
 	const text =
 		state?.is === "busy" ? t("At work on it") : run ? told(run) : about;

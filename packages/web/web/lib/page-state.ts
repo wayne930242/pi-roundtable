@@ -4,6 +4,7 @@ import type { useBoard } from "./board-state.ts";
 import { waitingPlaces, waitsIn } from "./column-rows.ts";
 import { useConfig } from "./config.ts";
 import { workspaceTasks } from "./task-board-model.ts";
+import { checked } from "./task-check.ts";
 import { useChoice } from "./task-choice.ts";
 import {
 	allowsNewConversation,
@@ -52,6 +53,8 @@ export interface PageState {
 	running: boolean;
 	/** The next campaign of a standing task, or a handoff never sent, can be started by hand. */
 	campaign: boolean;
+	/** The coordinator looks over it, or the owner has yet to decide what it found. */
+	checked: boolean;
 	note: string;
 	act: PageAct | undefined;
 	canOpen: boolean;
@@ -81,11 +84,14 @@ function stepOf({
 	stranded,
 	running,
 	campaign,
+	checked,
 }: Omit<PageState, "act" | "note" | "canOpen">): PageAct | undefined {
 	const { task } = view;
 	// A message to a finished task works before the task is open again.
 	if (running) return "stop";
 	if (task.status !== "open") return "reopen";
+	// What it found is decided where it is told.
+	if (checked) return;
 	// What the task needs next is not of a conversation of an assignment before this one.
 	if (past) return;
 	// The document has the way to start it at its foot, beside what it would send.
@@ -126,6 +132,7 @@ function noteOf(
 		approval,
 		standingDecision: summary.standingDecision,
 		standingPending: task.standingPending,
+		check: summary.check,
 		next: task.standing ? standingWords(summary, zone) : undefined,
 	});
 }
@@ -162,7 +169,8 @@ export function usePageState(
 			? history
 			: undefined;
 	const editable = workspace.status === "open";
-	const draft = editable && unsent(workspace) && !chat;
+	const looked = !!checked(summary);
+	const draft = editable && !looked && unsent(workspace) && !chat;
 	const running = !!chat && !past && !chat.readOnly && chat.state === "working";
 	const stranded =
 		editable &&
@@ -182,7 +190,8 @@ export function usePageState(
 		draft,
 		stranded,
 		running,
-		campaign: editable && !draft && startsCampaigns(workspace),
+		campaign: editable && !draft && !looked && startsCampaigns(workspace),
+		checked: looked,
 	};
 	const approval = chat
 		? waitsIn(waiting, chat.conversationId)

@@ -238,6 +238,18 @@ export function useStandingProposal(
 		)
 			select(undefined);
 	}, [selection, scope, failed, rows, editing]);
+	// What a task was made for opens by itself once, with what the coordinator found.
+	const shown = useRef<object>(undefined);
+	const { check: look } = task ?? {};
+	const found =
+		look?.fresh && canPreview && !write
+			? rows?.find((row) => row.id === look.request && row.review)
+			: undefined;
+	useLayoutEffect(() => {
+		if (!found || shown.current === scope) return;
+		shown.current = scope;
+		select({ scope, row: found });
+	}, [found, scope]);
 	if (!id || !task || !book) return;
 	const current = () => latest.current === epoch && active();
 	function finish(operation: StandingAction, found = false) {

@@ -10,6 +10,7 @@ import type {
 	TaskUpdateInput,
 } from "../../src/api-types.ts";
 import { type CampaignMode, campaignKey } from "./campaign-link.ts";
+import { checkWrites } from "./check-writes.ts";
 import { currentRoute, navigate } from "./router.ts";
 import { standingWrites } from "./standing-writes.ts";
 import {
@@ -419,7 +420,9 @@ export function useTaskWrites(
 			save,
 			select,
 			allocate,
+			checks: book.book?.checks === true,
 		}),
+		check: checkWrites({ grant, task, once, save, start: confirm }),
 		handoff,
 		confirmStanding,
 		change,
