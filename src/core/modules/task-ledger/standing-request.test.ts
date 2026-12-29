@@ -185,8 +185,13 @@ test("standing request writes and chart follow the registered flow", () => {
 	for (const file of new Bun.Glob("{src,packages}/**/*.ts").scanSync({
 		cwd: root,
 	})) {
-		// Development scripts are not published.
-		if (/\.test\.ts$|\/(node_modules|scripts)\//.test(file)) continue;
+		// Development scripts and fixtures are not published. A task deleted for good takes its requests along.
+		if (
+			/\.test\.ts$|\/(node_modules|scripts|fixtures)\/|\/task-purge\.ts$/.test(
+				file,
+			)
+		)
+			continue;
 		const source = readFileSync(join(root, file), "utf8");
 		for (const match of source.matchAll(writes)) {
 			const fn = [
