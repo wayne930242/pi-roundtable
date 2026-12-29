@@ -6,7 +6,6 @@ import { SelectTextSheetHost } from "./components/select-text-sheet.tsx";
 import { closeMenu } from "./lib/action-menu.ts";
 import { currentAgentSheet } from "./lib/agent-sheet.ts";
 import { ConfigContext } from "./lib/config.ts";
-import { draftOf } from "./lib/drafts.ts";
 import { closeSelectText } from "./lib/message-sheets.ts";
 import {
 	choose,
@@ -26,13 +25,13 @@ import {
 
 menusPage();
 
-test("a message's menu: copy, copy as Markdown, quote, select, and share when the browser can", async () => {
+test("a message's menu: copy, copy as Markdown, reply, select, and share when the browser can", async () => {
 	await page.render(<Message />);
 	await rightClick(q("li.message"));
 	expect(labels()).toEqual([
 		"Copy",
 		"Copy as Markdown",
-		"Quote reply",
+		"Reply",
 		"Select text",
 	]);
 	await page.act(() => closeMenu());
@@ -44,7 +43,7 @@ test("a message's menu: copy, copy as Markdown, quote, select, and share when th
 	expect(labels()).toEqual([
 		"Copy",
 		"Copy as Markdown",
-		"Quote reply",
+		"Reply",
 		"Select text",
 		"Share",
 	]);
@@ -63,40 +62,10 @@ test("Copy puts the message's words on the clipboard; Copy as Markdown puts its 
 	expect(written[1]).toBe("hello **bold**\nsecond line");
 });
 
-test("Quote reply puts the message as a quote into the room's message box, below what is there", async () => {
-	await page.render(<Message composer />);
-	const box = q<HTMLTextAreaElement>("textarea");
-	await rightClick(q("li.message"));
-	await choose("Quote reply");
-	expect(draftOf(SCOUT)).toBe("> hello **bold**\n> second line\n\n");
-	expect(box?.value).toBe("> hello **bold**\n> second line\n\n");
-	expect(document.activeElement).toBe(box);
-
-	await page.act(() => {
-		if (box) {
-			Object.getOwnPropertyDescriptor(
-				HTMLTextAreaElement.prototype,
-				"value",
-			)?.set?.call(box, "my take");
-			box.dispatchEvent(new Event("input", { bubbles: true }));
-		}
-	});
-	await rightClick(q("li.message"));
-	await choose("Quote reply");
-	expect(draftOf(SCOUT)).toBe("my take\n\n> hello **bold**\n> second line\n\n");
-});
-
-test("with no message box on the page the quote waits in the room's draft", async () => {
-	await page.render(<Message />);
-	await rightClick(q("li.message"));
-	await choose("Quote reply");
-	expect(draftOf(SCOUT)).toBe("> hello **bold**\n> second line\n\n");
-});
-
-test("a message of a read-only room offers no quote", async () => {
+test("a message of a read-only room offers no reply", async () => {
 	await page.render(<Message quotable={false} />);
 	await rightClick(q("li.message"));
-	expect(labels()).not.toContain("Quote reply");
+	expect(labels()).not.toContain("Reply");
 });
 
 test("on a phone Select text opens the message's text alone in a sheet, where nothing else can be selected and Copy all copies it", async () => {

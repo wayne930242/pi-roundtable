@@ -298,6 +298,7 @@ export function reduce(state: RoomsState, action: Action): RoomsState {
 						files: action.files,
 						...(action.mode ? { mode: action.mode } : {}),
 						...(action.generated && { generated: action.generated }),
+						...(action.replyTo && { replyTo: action.replyTo }),
 					},
 				],
 			}));

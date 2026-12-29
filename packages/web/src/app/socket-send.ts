@@ -38,11 +38,21 @@ export async function sendMessage(
 	if (!surface.started) return refuse("not_accepted");
 	try {
 		if (note)
-			await keepNote(options, connection, who, room.key, frame.id, text, files);
+			await keepNote(
+				options,
+				connection,
+				who,
+				room.key,
+				frame.id,
+				text,
+				files,
+				frame.replyTo,
+			);
 		else
 			await say(options, room.key, who, text, files, {
 				except: connection,
 				generated: frame.generated,
+				replyTo: frame.replyTo,
 				stored: (message) =>
 					sockets.deliver(
 						{ type: "accepted", id: frame.id, room: room.key, message },

@@ -34,6 +34,9 @@ export const MAX_MESSAGE_FILES = 4;
 /** The longest message text in characters. */
 export const MAX_MESSAGE_CHARS = 32_000;
 
+/** The most characters of a message the small card of a reply to it is given; the page clips them to two lines. */
+export const REPLY_CARD_CHARS = 300;
+
 /** What a room is: an agent's, a group's, or a dispatch thread (read only). */
 export type RoomKind = "agent" | "group" | "thread";
 
@@ -62,6 +65,15 @@ export const START_OVER_TEXT = "Conversation started over";
 /** Whether a message is the line a start-over wrote. */
 export const isStartOver = (message: Pick<RoomMessage, "kind" | "text">) =>
 	message.kind === "system" && message.text === START_OVER_TEXT;
+
+/**
+ * The message another one replies to, as the small card over the reply shows it: who wrote it, the
+ * start of its text, and its first file's name. `gone` when the room holds no such message (any
+ * more), which is all that is said of a number that never was one of the room's.
+ */
+export type RoomReply =
+	| { id: number; author: string; text: string; file?: string }
+	| { id: number; gone: true };
 
 /**
  * One message of a room. `id` is the room log's own number, ascending; a live message (an
@@ -112,6 +124,8 @@ export interface RoomMessage {
 	answers?: RoomBlockAnswer[];
 	/** An `owner` message: it carries the answer to a block, so it cannot be edited while it waits; cancelling it opens the block again. */
 	answer?: true;
+	/** An `owner` message that replies to one of the room's. */
+	replyTo?: RoomReply;
 }
 
 /** A button a host card or header offers, and the form it opens first. */

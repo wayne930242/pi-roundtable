@@ -70,6 +70,8 @@ export interface Booted {
 	seen: TurnRequest[];
 	scripts: Map<string, Script>;
 	stops: string[];
+	/** The texts of the messages offered to a running turn. */
+	steers: string[];
 	/** The sockets `Client.open` opened on this host and nobody has closed. */
 	clients: Set<Client>;
 	/** Closes every socket still open, so a test that failed before it closed its own leaves none to hear the next test's frames. */
@@ -100,6 +102,7 @@ export async function boot(options: {
 	const scripts = new Map<string, Script>();
 	const running = new Map<string, AbortController>();
 	const stops: string[] = [];
+	const steers: string[] = [];
 	const runtime = {
 		runTurn: async (request: TurnRequest): Promise<TurnResult> => {
 			seen.push(request);
@@ -116,7 +119,10 @@ export async function boot(options: {
 			}
 		},
 		// A message that says so is taken into the running turn; the others wait for their own.
-		steer: async (_channel: string, text: string) => text.includes("steer-me"),
+		steer: async (_channel: string, text: string) => {
+			steers.push(text);
+			return text.includes("steer-me");
+		},
 		stop: (channel: string) => {
 			stops.push(channel);
 			const controller = running.get(channel as never);
@@ -218,6 +224,7 @@ export async function boot(options: {
 		seen,
 		scripts,
 		stops,
+		steers,
 		clients,
 		closeClients,
 		reset: async () => {
@@ -232,6 +239,7 @@ export async function boot(options: {
 			seen.length = 0;
 			scripts.clear();
 			stops.length = 0;
+			steers.length = 0;
 		},
 		stop: () => host.stop(),
 	};

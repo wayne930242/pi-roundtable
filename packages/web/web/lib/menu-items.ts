@@ -15,7 +15,7 @@ import { messageOf } from "./api.ts";
 import { store } from "./app-store.ts";
 import { helperItems, unreadIn } from "./bulk-items.ts";
 import { COUNCIL_MIN } from "./council.ts";
-import { quoteInto } from "./drafts.ts";
+import { replyTo } from "./drafts.ts";
 import { openSelectText } from "./message-sheets.ts";
 import { translate as t } from "./messages.ts";
 import { changeMode } from "./modes.ts";
@@ -336,10 +336,10 @@ export function messageMenu(
 	);
 	if (quotable)
 		items.push({
-			id: "quote",
-			label: t("Quote reply"),
-			icon: "conversations",
-			run: () => quoteInto(message.room, message.text),
+			id: "reply",
+			label: t("Reply"),
+			icon: "reply",
+			run: () => replyTo(message),
 		});
 	items.push({
 		id: "select",

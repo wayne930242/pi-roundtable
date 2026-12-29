@@ -110,9 +110,19 @@ export class AppConnection {
 		files: PendingSend["files"] = [],
 		mode?: "note" | "turn",
 		generated?: true,
+		replyTo?: PendingSend["replyTo"],
 	): void {
 		const id = crypto.randomUUID();
-		store.dispatch({ type: "queued", id, room, text, files, mode, generated });
+		store.dispatch({
+			type: "queued",
+			id,
+			room,
+			text,
+			files,
+			mode,
+			generated,
+			replyTo,
+		});
 		const sent = this.send({
 			type: "send",
 			id,
@@ -121,6 +131,7 @@ export class AppConnection {
 			...(files.length ? { uploads: files.map((file) => file.id) } : {}),
 			...(mode ? { mode } : {}),
 			...(generated && { generated }),
+			...(replyTo && { replyTo: replyTo.id }),
 		});
 		if (!sent) store.dispatch({ type: "refused", id, code: "not_accepted" });
 	}
@@ -134,6 +145,7 @@ export class AppConnection {
 			pending.files,
 			pending.mode,
 			pending.generated,
+			pending.replyTo,
 		);
 	}
 

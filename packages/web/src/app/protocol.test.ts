@@ -45,6 +45,10 @@ describe("client frames", () => {
 			room: "r",
 			text: "",
 		});
+		const reply = { type: "send", id: "1", room: "r", text: "yes", replyTo: 4 };
+		expect(parse({ ...reply, replyText: "never taken" })).toEqual(
+			reply as never,
+		);
 		expect(parse({ type: "stop", room: "r" })).toEqual({
 			type: "stop",
 			room: "r",
@@ -169,6 +173,9 @@ describe("client frames", () => {
 				uploads: ["1", "2", "3", "4", "5"],
 			},
 			{ type: "send", id: "1", room: "r", text: "", uploads: [3] },
+			{ type: "send", id: "1", room: "r", text: "a", replyTo: 0 },
+			{ type: "send", id: "1", room: "r", text: "a", replyTo: "4" },
+			{ type: "send", id: "1", room: "r", text: "a", replyTo: null },
 			{ type: "approval", prompt: "p", approved: "yes" },
 			{ type: "answer", prompt: "p", answer: { choices: [1] } },
 			{ type: "answers", prompt: "p", answers: [] },

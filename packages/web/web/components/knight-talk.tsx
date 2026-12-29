@@ -11,6 +11,7 @@ import { useConfig } from "../lib/config.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { usePageBack } from "../lib/page-back.ts";
 import { useReadReporting } from "../lib/read-reporting.ts";
+import { ReaderContext, useReader } from "../lib/reply-jump.ts";
 import { hrefFor } from "../lib/router.ts";
 import { useFocusBack, useSheetAt } from "../lib/sheet-at.ts";
 import { taskDirectory } from "../lib/task-board-model.ts";
@@ -28,7 +29,7 @@ import {
 import type { Branch } from "./handoff-editor.tsx";
 import { Icon } from "./icons.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
-import { Files } from "./message-row.tsx";
+import { Files, RepliedTo } from "./message-row.tsx";
 import { PageLead } from "./page-lead.tsx";
 import { MenuGroup, MenuLink, MenuRow, PageMenu } from "./page-menu.tsx";
 import { TalkComposer } from "./talk-composer.tsx";
@@ -56,6 +57,7 @@ function bodyOf(message: RoomMessage, raw: boolean): ReactNode {
 			{message.delivery === "cancelled" && (
 				<small className="turn-tag">{t("Cancelled")}</small>
 			)}
+			<RepliedTo reply={message.replyTo} />
 			<BranchText message={message} raw={raw}>
 				{message.text && <MessageMarkdown source={message.text} />}
 			</BranchText>
@@ -156,6 +158,12 @@ export function KnightTalk({
 		messages: page?.messages,
 		partial: page?.more || page?.newer,
 	});
+	const reader = useReader({
+		older: async () => {
+			if (page?.more) await extend("before");
+			return page?.more === true;
+		},
+	});
 	const run = (then: () => void) => () => {
 		setMenu(false);
 		then();
@@ -218,7 +226,11 @@ export function KnightTalk({
 								{t("Load earlier messages")}
 							</button>
 						)}
-						{page && <Turns turns={turns} />}
+						{page && (
+							<ReaderContext.Provider value={reader}>
+								<Turns turns={turns} />
+							</ReaderContext.Provider>
+						)}
 						{page?.newer && (
 							<button
 								type="button"

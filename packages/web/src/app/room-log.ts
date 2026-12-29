@@ -10,6 +10,7 @@ import {
 } from "../api-types.ts";
 import { jsonValuesMigration, storedJson } from "../host/stored-json.ts";
 import { BlockAnswers } from "./block-answers.ts";
+import { ReplyCards } from "./replies.ts";
 import { reserveReset } from "./room-resets.ts";
 
 /** A message to store; the log numbers it and stamps its time. */
@@ -35,6 +36,8 @@ export interface NewRoomMessage {
 	ownQuestion?: boolean;
 	/** A message between agents, drawn as a small card. */
 	intercom?: RoomIntercom;
+	/** The message of the room it replies to, by its number. */
+	replyTo?: number;
 }
 
 export interface RoomMessageRow {
@@ -99,10 +102,13 @@ export class RoomLog {
 	readonly #sql: SQL;
 	/** The interactive blocks of agent replies that the owner has answered. */
 	readonly answers: BlockAnswers;
+	/** What the owners' messages reply to. */
+	readonly #replies: ReplyCards;
 
 	constructor(sql: SQL) {
 		this.#sql = sql;
 		this.answers = new BlockAnswers(sql);
+		this.#replies = new ReplyCards(sql);
 	}
 
 	static readonly questionOriginMigration: Migration = {
@@ -111,6 +117,8 @@ export class RoomLog {
 			await sql`ALTER TABLE web_room_messages ADD COLUMN IF NOT EXISTS own_question boolean NOT NULL DEFAULT false`;
 		},
 	};
+
+	static readonly replyMigration: Migration = ReplyCards.migration;
 
 	/** The table of the blocks the owner answered. */
 	static readonly blockAnswersMigration: Migration = BlockAnswers.migration;
@@ -206,7 +214,7 @@ export class RoomLog {
 	async append(message: NewRoomMessage): Promise<RoomMessage> {
 		const [row] = await this.#insert(message, false);
 		if (!row) throw new Error("the room log stored nothing");
-		return messageOf(row);
+		return this.#replies.onOne(messageOf(row));
 	}
 
 	/**
@@ -249,11 +257,12 @@ export class RoomLog {
 				RETURNING *`
 			: await this.#sql`
 				INSERT INTO web_room_messages (room, kind, principal_id, agent, author_name, text, files,
-					author_kind, author_label, picture, reference, created_at, note, intercom, own_question)
+					author_kind, author_label, picture, reference, created_at, note, intercom, own_question, reply_to)
 				VALUES (${message.room}, ${message.kind}, ${message.principalId ?? null},
 					${message.agent ?? null}, ${message.author}, ${message.text}, ${files}::text::jsonb,
 					${message.authorKind ?? null}, ${message.authorLabel ?? null}, ${picture}::text::jsonb,
-					${message.reference ?? null}, ${at}, ${message.note === true}, ${intercom}::text::jsonb, ${message.ownQuestion === true})
+					${message.reference ?? null}, ${at}, ${message.note === true}, ${intercom}::text::jsonb, ${message.ownQuestion === true},
+					${message.replyTo ?? null})
 				RETURNING *`;
 	}
 
@@ -274,7 +283,7 @@ export class RoomLog {
 			: await this.#sql`
 				UPDATE web_room_messages SET text = ${text}
 				WHERE id = ${id} AND room = ${room} RETURNING *`;
-		return row && messageOf(row);
+		return this.#replies.onOne(row && messageOf(row));
 	}
 
 	/**
@@ -289,7 +298,7 @@ export class RoomLog {
 		const [row]: Row[] = await this.#sql`
 			UPDATE web_room_messages SET delivery = ${delivery}
 			WHERE id = ${id} AND room = ${room} RETURNING *`;
-		return row && messageOf(row);
+		return this.#replies.onOne(row && messageOf(row));
 	}
 
 	/** The message the host's reference names, if the room holds one. */
@@ -339,8 +348,9 @@ export class RoomLog {
 		return this.#answered(rows.map(messageOf));
 	}
 
-	/** The messages with the blocks the owner answered in each of them. */
-	async #answered(messages: RoomMessage[]): Promise<RoomMessage[]> {
+	/** The messages with the blocks the owner answered in each of them, and with what they reply to. */
+	async #answered(stored: RoomMessage[]): Promise<RoomMessage[]> {
+		const messages = await this.#replies.on(stored);
 		const replies = messages.filter((one) => one.kind === "agent");
 		const owners = messages.filter((one) => one.kind === "owner");
 		const [any] = messages;

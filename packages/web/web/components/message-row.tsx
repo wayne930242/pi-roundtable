@@ -13,6 +13,7 @@ import {
 	isStartOver,
 	type RoomFile,
 	type RoomMessage,
+	type RoomReply,
 } from "../../src/api-types.ts";
 import { store, useSelector } from "../lib/app-store.ts";
 import { BlockScopeContext } from "../lib/block-scope.ts";
@@ -104,6 +105,20 @@ export function FilesJump({ files }: { files: readonly RoomFile[] }) {
 	);
 }
 
+// The card of the message a reply is about, and its styles, are read when the first reply is shown.
+const ReplyCard = lazy(() =>
+	import("./reply-card.tsx").then((m) => ({ default: m.ReplyCard })),
+);
+
+/** The card over a reply's own words; nothing over a message that replies to none. */
+export function RepliedTo({ reply }: { reply: RoomReply | undefined }) {
+	return reply ? (
+		<Suspense fallback={null}>
+			<ReplyCard reply={reply} />
+		</Suspense>
+	) : null;
+}
+
 /** One stored message of a room. Memoized: it redraws only when the message or its look changes. */
 export const MessageRow = memo(function MessageRow(props: {
 	/** Draw an owner's message sent during a turn as an ordinary one; the lazy row that adds its state line does. */
@@ -120,7 +135,7 @@ export const MessageRow = memo(function MessageRow(props: {
 	/** The message was unread as the room opened or arrived out of sight: it wears a frame until seen. */
 	unread?: boolean;
 	timeZone: string;
-	/** The room takes a reply, so a message can be quoted into its box. */
+	/** The room takes a message, so one can reply to this. */
 	quotable: boolean;
 	/** The interactive blocks of an agent's reply may be answered here: the row is of the room's current conversation, in a room that takes messages. */
 	answerable?: boolean;
@@ -227,6 +242,7 @@ export const MessageRow = memo(function MessageRow(props: {
 					</div>
 				) : null}
 				<div className="bubble">
+					<RepliedTo reply={message.replyTo} />
 					<FilesJump files={message.files} />
 					{message.text ? (
 						<BlockScopeContext.Provider
@@ -305,6 +321,7 @@ export const PendingRow = memo(function PendingRow(props: {
 			</span>
 			<div className="message-main">
 				<div className="bubble">
+					<RepliedTo reply={pending.replyTo} />
 					{pending.text ? <MessageMarkdown source={pending.text} /> : null}
 					{pending.files.length ? (
 						<ul className="files">

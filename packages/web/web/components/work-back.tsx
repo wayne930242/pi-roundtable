@@ -3,7 +3,7 @@ import type { TaskDetailView, TaskTodoView } from "../../src/api-types.ts";
 import { ApiFailure, api, taskRequest } from "../lib/api.ts";
 import { store, useSelector } from "../lib/app-store.ts";
 import { useConfig } from "../lib/config.ts";
-import { keepDraft } from "../lib/drafts.ts";
+import { dropDraft } from "../lib/drafts.ts";
 import { frameListeners } from "../lib/frame-taps.ts";
 import { useLive } from "../lib/live.ts";
 import { useCharacterStyle } from "../lib/look.ts";
@@ -214,7 +214,7 @@ function useDirectDestination(source: WorkSource | undefined, fresh: boolean) {
 					error instanceof ApiFailure &&
 					[401, 403, 404].includes(error.status ?? 0)
 				)
-					keepDraft(key, "");
+					dropDraft(key);
 				setHeld(undefined);
 			},
 		);

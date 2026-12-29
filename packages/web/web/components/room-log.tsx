@@ -82,6 +82,11 @@ export async function loadOlderMessages(roomKey: string): Promise<boolean> {
 	}
 }
 
+/** The same for a reader of the log: only where there is an older page. */
+export const olderPageOf = (roomKey: string) => async (): Promise<boolean> =>
+	store.getState().rooms[roomKey]?.more === true &&
+	(await loadOlderMessages(roomKey));
+
 /** What a room's log adds around its messages: a divider before one, marks after one, or the message itself drawn another way. */
 export interface RowDecor {
 	/** The id of a trailing answer shown on an earlier card. */
