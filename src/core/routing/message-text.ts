@@ -37,10 +37,12 @@ export function withReference(
 ): string {
 	const { reference } = message;
 	const quoted = reference?.text.trim();
-	const replied =
+	const both =
 		reference && quoted
-			? `${message.text}\n\n${repliedTo(reference, quoted)}`.trimStart()
+			? `${message.text}\n\n${repliedTo(reference, quoted)}`
 			: message.text;
+	// Only a quotation that names its author starts the text of a message without words.
+	const replied = reference?.from ? both.trimStart() : both;
 	const forwarded = message.forwarded;
 	if (!forwarded) return replied;
 	return `${replied}\n\n## Forwarded by ${owner.name} from ${sourceLabel(forwarded.source)} (${forwarded.url})\n${forwarded.text.trim() || "(no text; see the attachments)"}`.trim();

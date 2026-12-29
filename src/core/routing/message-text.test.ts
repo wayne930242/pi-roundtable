@@ -22,6 +22,9 @@ test("a reference that names no author reads as before", () => {
 	expect(
 		textOf({ text: "why?", reference: { text: "it failed", attachments: [] } }),
 	).toBe("why?\n\n## The message this replies to\nit failed");
+	expect(textOf({ reference: { text: "it failed", attachments: [] } })).toBe(
+		"\n\n## The message this replies to\nit failed",
+	);
 });
 
 test("a reference that names its author reads as a quotation under the message, every line of it marked", () => {

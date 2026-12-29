@@ -160,6 +160,7 @@ export function KnightTalk({
 	});
 	const reader = useReader({
 		older: async () => {
+			if (moving) return "busy";
 			if (page?.more) await extend("before");
 			return page?.more === true;
 		},

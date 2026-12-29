@@ -239,6 +239,28 @@ test("a message further back is read page by page until it is there", async () =
 	expect(await shown('li.message[data-mid="7"][data-lit]')).not.toBeNull();
 });
 
+test("a page that is on its way already is waited for, however long it takes", async () => {
+	const older = [said(), said({ id: 12 })];
+	let arrive = () => {};
+	function Slow() {
+		const [from, setFrom] = useState(1);
+		arrive = () => setFrom(0);
+		const reader = useReader({ older: async () => from > 0 && "busy" });
+		return (
+			<ReaderContext.Provider value={reader}>
+				<Room messages={[...older, answer(TO_FIRST)].slice(from)} />
+			</ReaderContext.Provider>
+		);
+	}
+	await page.render(<Slow />);
+	await shown(".bubble > button.reply-card");
+	await page.click(q(".bubble > button.reply-card"));
+	// Longer than the tries a page that was read is given.
+	await page.act(async () => void (await settle(2500)));
+	await page.act(async () => arrive());
+	expect(await shown('li.message[data-mid="7"][data-lit]')).not.toBeNull();
+});
+
 test("a message that cannot be reached is said to be, and one that is gone has nothing to press", async () => {
 	await page.render(<Room messages={[said({ id: 12 }), answer(TO_FIRST)]} />);
 	await shown(".bubble > button.reply-card");

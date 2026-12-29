@@ -2,8 +2,8 @@ import { createContext, useMemo, useRef } from "react";
 
 /** What the list a reply stands in can do to bring the message it replies to into view. */
 export interface Reader {
-	/** Reads the page of messages before the first one shown; false when there is none, or it could not be read. */
-	older(): Promise<boolean>;
+	/** Reads the page of messages before the first one shown; false when there is none, or it could not be read, and `busy` while another page is on its way. */
+	older(): Promise<boolean | "busy">;
 	/** Scrolls the list so the row stands in view, where the list has a say in its own scrolling. */
 	show?(row: HTMLElement): void;
 }
@@ -31,6 +31,8 @@ export function useReader(reader: Reader): Reader {
 const LIT_MS = 1600;
 /** How often a page that was read is waited for before the list counts as at its start. */
 const TRIES = 20;
+/** The pause before a list that is reading a page already is asked again. */
+const BUSY_MS = 100;
 
 /** The next time the page is drawn, or a moment later where nothing paints. */
 const drawn = () =>
@@ -73,8 +75,12 @@ export async function showMessage(
 			seen = first;
 			tries = 0;
 		} else if (++tries > TRIES) return false;
-		if (!(await reader?.older())) return false;
-		await drawn();
+		const read = await reader?.older();
+		if (!read) return false;
+		if (read === "busy") {
+			tries = 0;
+			await new Promise((done) => setTimeout(done, BUSY_MS));
+		} else await drawn();
 		if (!list.isConnected) return true;
 	}
 	const show = () => {

@@ -87,6 +87,7 @@ function ArchivedLog(props: { room: string; until: number }) {
 
 	const reader = useReader({
 		older: async () => {
+			if (loading) return "busy";
 			if (more) await older();
 			return more;
 		},
