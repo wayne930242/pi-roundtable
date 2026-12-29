@@ -1,5 +1,6 @@
 import type { testHost } from "pi-roundtable/testing";
 import type { WebConsoleOptions } from "../src/options-types.ts";
+import { reviewOn, seedChecks } from "./fixture-check.ts";
 import { knightPlugin } from "./fixture-knight.ts";
 import { fixtureSpaces, seedSpaces } from "./fixture-spaces.ts";
 
@@ -33,7 +34,7 @@ export async function taskPlugins() {
 	if (!tasksOn) return [];
 	const { definePlugin, taskLedger } = await import("pi-roundtable");
 	return [
-		taskLedger({ campaigns: true }),
+		taskLedger({ campaigns: true, reviewNewTasks: reviewOn }),
 		await knightPlugin(),
 		definePlugin({
 			name: "fixture-entry",
@@ -66,6 +67,8 @@ export async function seedTasks(
 	const book = services
 		.get(TASK_LEDGER)
 		.forOwner(await services.get(IDENTITY).speakerFor(owner));
+
+	if (reviewOn) return seedChecks(book);
 
 	// Enough of the past to page through.
 	for (let issue = 1; issue <= 60; issue += 1) {
