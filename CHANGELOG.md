@@ -5,6 +5,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.69.0] - 2026-12-30
+
+### Added
+
+- An `InboundMessage`'s `reference` takes `from`, the name and kind of the author of the message replied to. With it the turn's text marks the message as a quotation; without it the text is as before.
+- pi-roundtable-web: Every row of the task column opens a menu of what can be done with it on a long press, a right click, the Menu key or a ⋯ button: a knight's schedules can be managed, paused, resumed and ended, a conversation archived, and a task edited, reassigned, completed, archived or reopened without opening it.
+- pi-roundtable-web: On a host that can delete, an archived task and an ended conversation can be deleted for good from the past, after a question that names it.
+- Owners can delete an archived task or an ended conversation for good, through `DELETE api/tasks/:id` and `DELETE api/tasks/sources/:room`. The task's or conversation's messages, files, cards and model transcripts go with it, and nothing brings them back. `GET api/tasks` answers `purge: true` where the host can do this. Both answer `409` while something of it still runs or waits. The web README lists what a deletion does not reach, such as database backups.
+- An `AgentRuntime` can add `discardEnded` to remove one ended conversation. On a host whose runtime has no such method, `purge` is absent and both routes answer `404`.
+- `taskLedger({ reviewNewTasks: true })` has the coordinator look over each task an owner makes before any knight starts. It checks for duplicates and drafts the handoff; the owner edits and confirms it, then runs it now or keeps it for later. **New task** can also ask for a task that repeats. Off by default.
+
+### Changed
+
+- pi-roundtable-web: A message's menu says "Reply" instead of "Quote reply". It puts a card over the message box with the author and the first lines of the message, and leaves what was typed as it is. The sent message shows the card over its words; pressing it goes to the original, also when that is further back.
+- pi-roundtable-web: The app's `send` frame takes `replyTo`, the id of a message in the room, and a stored message carries `replyTo` with the author and the start of the text of the message replied to, or `gone`. The agent's turn quotes at most 4,000 characters of it, marked line by line and named as the words of a person, an agent or an untrusted outside source. In a group, the member replied to answers.
+
+### Fixed
+
+- A standing request now wakes the coordinator by itself. It used to wait at "Waiting for the coordinator's check and draft." until the coordinator happened to list the requests. If the check fails, the request says why and offers **Try again**. This applies to every host with `campaigns: true`, and to requests that already waited.
+
 ## [0.68.2] - 2026-12-28
 
 ### Fixed
