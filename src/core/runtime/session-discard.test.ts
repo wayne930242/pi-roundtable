@@ -96,12 +96,7 @@ test("only the transcripts begun in the stretch and the files of its messages go
 	// A retry after a crash finds nothing more to do.
 	await discardStretch(options, places(dir), channel, stretch);
 	expect(texts(dir)).toEqual(kept);
-	await discardStretch(
-		options,
-		places(join(dir, "missing")),
-		channel,
-		stretch,
-	);
+	await discardStretch(options, places(join(dir, "missing")), channel, stretch);
 });
 
 test("deleting the conversation takes its archives and files too", async () => {

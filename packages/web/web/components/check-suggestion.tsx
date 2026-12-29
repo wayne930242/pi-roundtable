@@ -6,6 +6,9 @@ import { describeRecurrence } from "../pages/schedules.tsx";
 import css from "../styles/task-check.css" with { type: "text" };
 import { useKnight } from "./campaign-history.tsx";
 
+/** One style for every part of a check, wherever it stands. */
+export const useCheckStyle = () => installStyle("task-check", css);
+
 export const times = (schedules: readonly StandingRecurrence[]) =>
 	schedules.map((one) => describeRecurrence(one)).join("\n");
 
@@ -23,7 +26,7 @@ export function Suggestion({
 	schedules: readonly StandingRecurrence[] | undefined;
 	use(): void;
 }) {
-	installStyle("task-check", css);
+	useCheckStyle();
 	const coordinator = useCoordinatorName();
 	const { name } = useKnight(knight ?? null);
 	if (!reason && !knight && !schedules) return null;

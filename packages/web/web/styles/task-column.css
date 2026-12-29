@@ -255,6 +255,10 @@
 	transform: translateY(-50%);
 }
 
+.task-column .column-row-more:hover {
+	background: color-mix(in srgb, var(--surface-2) 80%, var(--text));
+}
+
 @media (hover: hover) {
 	.column-item:hover .column-row-more {
 		opacity: 1;

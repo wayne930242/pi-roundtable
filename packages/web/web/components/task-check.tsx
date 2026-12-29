@@ -1,15 +1,13 @@
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import type { TaskCheckView, TaskSummaryView } from "../../src/api-types.ts";
-import { installStyle } from "../lib/lazy-style.ts";
 import { translate as t } from "../lib/messages.ts";
 import type { useStandingProposal } from "../lib/standing-proposal.ts";
 import { failureOf, useCoordinatorName } from "../lib/task-check.ts";
 import { titleOf } from "../lib/task-creates.ts";
 import { type HandoffFields, useHandoff } from "../lib/work-handoff.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
-import css from "../styles/task-check.css" with { type: "text" };
 import { useKnight } from "./campaign-history.tsx";
-import { Suggestion, times } from "./check-suggestion.tsx";
+import { Suggestion, times, useCheckStyle } from "./check-suggestion.tsx";
 import { Select, TextArea, TextField } from "./fields.tsx";
 import { Icon, type IconName } from "./icons.tsx";
 import { StandingProposal } from "./standing-proposal.tsx";
@@ -267,7 +265,7 @@ export function TaskCheck({
 	check: TaskCheckView;
 	standing: ReturnType<typeof useStandingProposal>;
 }) {
-	installStyle("task-check", css);
+	useCheckStyle();
 	const writes = useHandoff()?.writes;
 	const coordinator = useCoordinatorName();
 	const request = standing?.rows?.find((row) => row.id === check.request);
