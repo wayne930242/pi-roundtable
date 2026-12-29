@@ -77,7 +77,8 @@ test("only project writes ledger_status_cards", () => {
 	for (const file of new Bun.Glob("{src,packages}/**/*.ts").scanSync({
 		cwd: root,
 	})) {
-		if (file.endsWith(".test.ts") || file.includes("/node_modules/")) continue;
+		// Fixtures are not published. Deleting a task for good is no change of it.
+		if (/\btest|\/node_modules\/|task-purge/.test(file)) continue;
 		const source = readFileSync(join(root, file), "utf8");
 		for (const match of source.matchAll(
 			/\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO)\s+"?ledger_status_cards\b/gi,

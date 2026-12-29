@@ -4,13 +4,14 @@ import type { StandingRecurrence } from "../schedules/recurrence.ts";
 import type { TaskChange } from "./ledger-port.ts";
 import type { TaskRunLease, TaskStatusCard } from "./ledger-status.ts";
 import type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
+import type { OwnerPurgeView } from "./purge-port.ts";
 import type { TaskChecksView } from "./task-check-port.ts";
 
 export { TaskLedgerError } from "./ledger-error.ts";
 export type { LedgerTask, TaskSession, TaskSummary } from "./ledger-tasks.ts";
 
 /** Recheck the authenticated owner's team and principal on every operation. */
-export interface TaskLedgerView extends TaskChecksView {
+export interface TaskLedgerView extends TaskChecksView, OwnerPurgeView {
 	/** Owner confirms via fresh UUID and withSubmission login checks. After interruption reread; resume work.initial, never restart. */
 	startDraft(
 		task: Pick<TaskSummary, "id" | "version" | "assignmentVersion">,

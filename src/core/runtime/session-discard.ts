@@ -13,10 +13,13 @@ import {
 	ownerAttachmentDir,
 	removeIfEmpty,
 } from "../attachments/attachment-dir.ts";
-import type { EndedStretch } from "../contract/runtime.ts";
+import type { AgentRuntime } from "../contract/runtime.ts";
 import type { ChannelKey } from "../domain/conversation.ts";
 import { removeRunnerWorkspace } from "../runner/runner-session.ts";
 import type { PiAgentRuntimeOptions } from "./runtime-types.ts";
+
+/** A part of a conversation between two restarts. */
+type EndedStretch = Parameters<NonNullable<AgentRuntime["discardEnded"]>>[1];
 
 /** Enough of a transcript for its first line, which says when the conversation began. */
 const HEADER_BYTES = 4096;

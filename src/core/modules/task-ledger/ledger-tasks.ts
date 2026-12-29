@@ -1,4 +1,4 @@
-import type { TaskCheck } from "./task-check-port.ts";
+import type { StandingRecurrence } from "../schedules/recurrence.ts";
 
 /** A link into the runtime, never a transcript or a grant to open one. */
 export interface TaskSession {
@@ -29,8 +29,32 @@ export interface TaskSummary {
 	nextRun?: Date | null;
 	/** The time zone its schedules are kept in, beside a next run. */
 	nextRunZone?: string;
-	/** Owner only, on an open task. A check the owner still has to decide, or wait for. */
-	check?: TaskCheck;
+	/** Owner only, on an open task. The coordinator's look at it, for as long as the owner has not decided it. */
+	check?: {
+		id: string;
+		/** Changes whenever the state does. Retry, confirm or cancel at the version shown. */
+		version: number;
+		/** The standing request the check is for; without one the check is of a one-off task. */
+		request?: string;
+		/** The task was made with this check: it starts nobody before the owner confirmed it. */
+		fresh: boolean;
+		/** The coordinator still looks, could not finish, or left its findings for the owner. */
+		state: "checking" | "failed" | "reviewed";
+		/** There was no coordinator to ask, or its turn ended without findings. */
+		failure?: "unavailable" | "unfinished";
+		/** When the owner asked for it to run. */
+		schedules?: readonly StandingRecurrence[];
+		/** Why the coordinator suggests another knight or other times than the owner chose. */
+		reason?: string;
+		/** On a single one-off task only. A standing request has its findings itself. */
+		review?: {
+			agent: string;
+			taskVersion: number;
+			duplicateCheck: string;
+			document: string;
+			assignee?: string;
+		};
+	};
 	assignee: string | null;
 	/** The version that began this assignment, even when the agent name repeats. */
 	assignmentVersion: number;

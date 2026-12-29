@@ -2,17 +2,7 @@ import type { TransactionSQL } from "bun";
 import type { ChannelKey } from "../../domain/sessions.ts";
 import type { TaskSummary } from "./ledger-tasks.ts";
 
-/** What is about to go: ids the ledger read under the task lock, never a caller's text. */
-export interface ErasedTask {
-	team: string;
-	owner: string;
-	taskId: string;
-	conversations: string[];
-	/** The same conversations as the channel keys other tables name them by. */
-	channels: ChannelKey[];
-}
-
-/** Absent on a host that cannot remove a conversation's files. */
+/** Owner only, and absent on a host that cannot remove a conversation's files. */
 export interface OwnerPurgeView {
 	/**
 	 * Deletes one archived task for good: its record, conversations, webhooks and schedules in one
@@ -25,8 +15,21 @@ export interface OwnerPurgeView {
 			/** Check the login on this transaction, after the task is locked. */
 			checkSession(tx: TransactionSQL): Promise<boolean>;
 			veto(): boolean;
-			/** Delete what the surface keeps of the task, on the same transaction. False when something of it still waits there. */
-			erase(tx: TransactionSQL, task: ErasedTask): Promise<boolean>;
+			/**
+			 * Delete what the surface keeps of the task, on the same transaction. False when something of
+			 * it still waits there. The ids are those the ledger read under the task lock, never a
+			 * caller's text; `channels` are the same conversations as other tables name them.
+			 */
+			erase(
+				tx: TransactionSQL,
+				task: {
+					team: string;
+					owner: string;
+					taskId: string;
+					conversations: string[];
+					channels: ChannelKey[];
+				},
+			): Promise<boolean>;
 		},
 	): Promise<void>;
 	/**
@@ -40,3 +43,8 @@ export interface OwnerPurgeView {
 		sources: readonly string[],
 	): Promise<void>;
 }
+
+/** What is about to go. */
+export type ErasedTask = Parameters<
+	Parameters<NonNullable<OwnerPurgeView["purge"]>>[1]["erase"]
+>[1];

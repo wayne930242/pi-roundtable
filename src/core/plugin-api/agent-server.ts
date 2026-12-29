@@ -1,6 +1,6 @@
 import type { TransactionSQL } from "bun";
 import type { RoutingTable } from "../agents/routes.ts";
-import type { AgentRuntime, EndedStretch } from "../contract/runtime.ts";
+import type { AgentRuntime } from "../contract/runtime.ts";
 import type {
 	ChannelKey,
 	PendingConfirmation,
@@ -113,16 +113,19 @@ export interface AgentServer {
 		waits(
 			tx: TransactionSQL,
 			room: ChannelKey,
-			stretch: EndedStretch,
+			stretch: Parameters<NonNullable<AgentRuntime["discardEnded"]>>[1],
 		): Promise<boolean>;
 		/** Delete its rows, on the transaction that deletes the surface's own. */
 		erase(
 			tx: TransactionSQL,
 			room: ChannelKey,
-			stretch: EndedStretch,
+			stretch: Parameters<NonNullable<AgentRuntime["discardEnded"]>>[1],
 		): Promise<void>;
 		/** Remove its files, after that transaction. Safe to repeat. */
-		discard(room: ChannelKey, stretch: EndedStretch): Promise<void>;
+		discard(
+			room: ChannelKey,
+			stretch: Parameters<NonNullable<AgentRuntime["discardEnded"]>>[1],
+		): Promise<void>;
 	};
 	/** The runtime every agent-server turn runs on: the same one `RUNTIME` provides. */
 	runtime: AgentRuntime;

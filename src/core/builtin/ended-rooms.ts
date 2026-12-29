@@ -1,11 +1,13 @@
 import type { SQL, TransactionSQL } from "bun";
 import type { TeamPlaces } from "../agents/team-places.ts";
 import type { QueuePort } from "../contract/queue.ts";
-import type { EndedStretch } from "../contract/runtime.ts";
 import type { ChannelKey } from "../domain/conversation.ts";
 import type { AgentDirectory, AgentServer } from "../plugin-api/services.ts";
 
 type Tx = SQL | TransactionSQL;
+type EndedStretch = Parameters<
+	NonNullable<AgentServer["runtime"]["discardEnded"]>
+>[1];
 
 /** Phases of an approval that nobody has settled. */
 const LIVE = ["open", "queued", "dispatched", "stopping"];

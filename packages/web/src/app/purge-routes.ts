@@ -115,6 +115,8 @@ export class PurgeRoutes {
 			this.#app.desk.openFrames().some(({ room }) => open.has(room))
 		)
 			return false;
+		// One that was open a moment ago is still being written.
+		await this.#app.cards.settled();
 		await book.detachSources?.(
 			tx,
 			{ team, owner },

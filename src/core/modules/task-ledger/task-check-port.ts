@@ -2,32 +2,8 @@ import type { TransactionSQL } from "bun";
 import type { StandingRecurrence } from "../schedules/recurrence.ts";
 import type { LedgerTask, TaskSummary } from "./ledger-tasks.ts";
 
-/** Owner only. The coordinator's look at a requested task, for as long as the owner has not decided it. */
-export interface TaskCheck {
-	id: string;
-	/** Changes whenever the state does. Retry, confirm or cancel at the version shown. */
-	version: number;
-	/** The standing request the check is for; without one the check is of a one-off task. */
-	request?: string;
-	/** The task was made with this check: it starts nobody before the owner confirmed it. */
-	fresh: boolean;
-	/** The coordinator still looks, could not finish, or left its findings for the owner. */
-	state: "checking" | "failed" | "reviewed";
-	/** There was no coordinator to ask, or its turn ended without findings. */
-	failure?: "unavailable" | "unfinished";
-	/** When the owner asked for it to run. */
-	schedules?: readonly StandingRecurrence[];
-	/** Why the coordinator suggests another knight or other times than the owner chose. */
-	reason?: string;
-	/** On a single one-off task only. A standing request has its findings itself. */
-	review?: {
-		agent: string;
-		taskVersion: number;
-		duplicateCheck: string;
-		document: string;
-		assignee?: string;
-	};
-}
+/** The coordinator's look at a requested task. */
+export type TaskCheck = NonNullable<TaskSummary["check"]>;
 
 /** What makes a task, and what an owner decides about its check. */
 export interface TaskChecksView {

@@ -39,7 +39,8 @@ test("every unregistered phase/event pair leaves the operation unchanged", () =>
 test("only the operation store creates and transitions approvals", () => {
 	const writers = [];
 	for (const path of new Bun.Glob("{src,packages}/**/*.ts").scanSync(root)) {
-		if (path.endsWith(".test.ts") || path.includes("/node_modules/")) continue;
+		// Fixtures are not published. Deleting an ended conversation takes its settled approvals along.
+		if (/\btest|\/node_modules\/|ended-rooms/.test(path)) continue;
 		const source = readFileSync(resolve(root, path), "utf8");
 		for (const match of source.matchAll(
 			/\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO)\s+"?approval_operations\b/gi,

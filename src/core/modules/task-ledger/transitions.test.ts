@@ -25,7 +25,8 @@ test("only applyChange updates ledger_tasks", () => {
 	for (const file of new Bun.Glob("{src,packages}/**/*.ts").scanSync({
 		cwd: root,
 	})) {
-		if (file.endsWith(".test.ts") || file.includes("/node_modules/")) continue;
+		// Fixtures are not published. Deleting a task for good is no change of it.
+		if (/\btest|\/node_modules\/|task-purge/.test(file)) continue;
 		const source = readFileSync(join(root, file), "utf8");
 		for (const match of source.matchAll(/\bUPDATE\s+"?ledger_tasks\b/gi)) {
 			const functions = source

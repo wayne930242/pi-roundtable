@@ -2,7 +2,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { TransactionSQL } from "bun";
 import { ownerAttachmentDir } from "../attachments/attachment-dir.ts";
 import { withAttachmentsBlock } from "../attachments/prompt-block.ts";
-import type { AgentRuntime, EndedStretch } from "../contract/runtime.ts";
+import type { AgentRuntime } from "../contract/runtime.ts";
 import { NO_ATTACHMENTS, type TurnAttachments } from "../domain/attachment.ts";
 import type {
 	ChannelKey,
@@ -439,10 +439,13 @@ export class PiAgentRuntime implements AgentRuntime {
 		await discardConversation(this.#options, dir, channel);
 	}
 
-	discardEnded(channel: ChannelKey, ended: EndedStretch): Promise<void> {
-		const dir = this.#factory.sessionDir(channel);
-		return discardStretch(this.#options, dir, channel, ended);
-	}
+	discardEnded: NonNullable<AgentRuntime["discardEnded"]> = (channel, ended) =>
+		discardStretch(
+			this.#options,
+			this.#factory.sessionDir(channel),
+			channel,
+			ended,
+		);
 
 	/** The tiers of a session's tools: the runner's view for one the runner serves. */
 	#tiersOf(session: ChannelSession): ToolTiers {
