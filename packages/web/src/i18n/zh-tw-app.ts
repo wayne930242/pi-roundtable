@@ -1,8 +1,10 @@
+import { ZH_TW_COLUMN } from "./zh-tw-column.ts";
 import { ZH_TW_PAGES } from "./zh-tw-pages.ts";
 import { ZH_TW_ROWS } from "./zh-tw-rows.ts";
 
 /** The built-in zh-TW wording of the app frame, files, cards, the character creator, the composer and room rows: part of `ZH_TW`. */
 export const ZH_TW_APP: Readonly<Record<string, string>> = {
+	...ZH_TW_COLUMN,
 	// 應用程式外框
 	Live: "即時",
 	Panes: "頁面",

@@ -26,9 +26,12 @@ export function scheduleSummary(schedules: WorkSchedule[], zone: string) {
 export function ScheduleList({
 	schedules,
 	refresh,
+	cancel,
 }: {
 	schedules: WorkSchedule[];
 	refresh?: () => void;
+	/** Asks to cancel one for good, where the list offers it. */
+	cancel?: (schedule: WorkSchedule) => void;
 }) {
 	const { timeZone } = useConfig();
 	return (
@@ -43,6 +46,16 @@ export function ScheduleList({
 							: t("Paused")}
 					</time>
 					{refresh && <ScheduleToggle schedule={s} refresh={refresh} />}
+					{cancel && (
+						<button
+							type="button"
+							className="secondary"
+							aria-label={t("Cancel {title}", { title: s.title })}
+							onClick={() => cancel(s)}
+						>
+							{t("Cancel schedule")}
+						</button>
+					)}
 				</li>
 			))}
 		</ul>

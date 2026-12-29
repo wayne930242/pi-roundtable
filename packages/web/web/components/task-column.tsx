@@ -11,6 +11,9 @@ import type { ColumnRow, Section } from "../lib/column-rows.ts";
 import { type OpenList, useColumn } from "../lib/column-state.ts";
 import { useConfig } from "../lib/config.ts";
 import { installStyle } from "../lib/lazy-style.ts";
+import { useMedia } from "../lib/media.ts";
+import type { MenuHost } from "../lib/menu-acts.ts";
+import { type ColumnAsk, columnMenu } from "../lib/menu-column.ts";
 import { plural, translate as t } from "../lib/messages.ts";
 import { useInView } from "../lib/pane.ts";
 import { navigate } from "../lib/router.ts";
@@ -22,6 +25,7 @@ import { useVault } from "../lib/vault-live.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { segmentKey } from "../lib/work-segment.ts";
 import css from "../styles/task-column.css" with { type: "text" };
+import { ColumnDialogs } from "./column-dialogs.tsx";
 import { ColumnItem } from "./column-row.tsx";
 import { Icon } from "./icons.tsx";
 import { SearchField } from "./search-field.tsx";
@@ -73,7 +77,7 @@ const places = (count: number) =>
 export function TaskColumn(props: Props) {
 	installStyle("task-column", css);
 	const { data, place } = props;
-	const { timeZone } = useConfig();
+	const { timeZone, panes } = useConfig();
 	const board = useWorkVisit()?.memory.board;
 	const [typed, setTyped] = useState(board?.query ?? "");
 	useLayoutEffect(() => {
@@ -82,11 +86,16 @@ export function TaskColumn(props: Props) {
 	const query = typed.trim();
 
 	// ── The past stays open over the record it opened, and closes with any other place ──
-	const [past, setPast] = useState<{ place: string; record?: string }>();
+	const [past, setPast] = useState<{
+		place: string;
+		record?: string;
+		/** The next place is one the column itself went to, so the past stays open. */
+		follow?: boolean;
+	}>();
 	if (past && past.place !== place)
 		setPast(
-			place === boardPlace() || place === past.record
-				? { ...past, place }
+			past.follow || place === boardPlace() || place === past.record
+				? { ...past, place, follow: false }
 				: undefined,
 		);
 	const column = useColumn(data, query, !!past, props.running);
@@ -179,6 +188,29 @@ export function TaskColumn(props: Props) {
 		if (past) setPast({ ...past, record: boardPlace(key) });
 		props.open(key);
 	}
+	// ── What can be done with a row ──
+	const [ask, setAsk] = useState<ColumnAsk>();
+	const phone = useMedia("(max-width: 1023px)");
+	const host: MenuHost = {
+		grant: data.grant,
+		save: data.save,
+		refresh: again,
+	};
+	const menu = (row: ColumnRow) =>
+		columnMenu(row, {
+			purge: !!column.book?.purge,
+			standing: !!column.book?.standing,
+			schedules: panes.includes("schedules"),
+			unread: unread(row),
+			host,
+			ask: setAsk,
+		});
+	/** Beside the list the open page gives way to the coordinator; a phone's goes back to the list. */
+	function closed(key: string) {
+		if (key !== props.selected) return;
+		if (past) setPast({ ...past, follow: true });
+		navigate(phone ? "tasks" : "");
+	}
 	const item = (row: ColumnRow, more?: { query: string; past: boolean }) => (
 		<ColumnItem
 			key={row.key}
@@ -194,6 +226,7 @@ export function TaskColumn(props: Props) {
 					: row.key === props.selected
 			}
 			pick={pick}
+			menu={menu}
 			{...more}
 		/>
 	);
@@ -231,114 +264,126 @@ export function TaskColumn(props: Props) {
 			{!!cards.length && <WaitingButton rows={cards} work="index" />}
 		</>
 	);
+	const dialogs = (
+		<ColumnDialogs
+			ask={ask}
+			data={data}
+			host={host}
+			onClose={() => setAsk(undefined)}
+			closed={closed}
+		/>
+	);
 	return (
-		<nav
-			ref={nav}
-			className="task-index work-index task-column"
-			aria-label={t("Tasks")}
-		>
-			<div className="column-top" inert={!!past}>
-				<div className="task-index-head">
-					<h1>{t("Tasks")}</h1>
-					<button className="task-blank" type="button" onClick={props.create}>
-						<Icon name="plus" size={18} />
-						{t("New task")}
-					</button>
-				</div>
-				<SearchField
-					value={typed}
-					onChange={setTyped}
-					label={t("Search tasks and conversations")}
-				/>
-				{!past && failure}
-				<div className="column-views">
-					<div
-						className="work-scroll"
-						data-view="sections"
-						inert={!!query}
-						aria-busy={!sections}
-					>
-						{waiting && !sections?.some(({ id }) => id === "waiting") && (
-							<section>
-								<h2>
-									{heading("waiting")}{" "}
-									<span className="task-count">{waitCount}</span>
-								</h2>
-								{waiting}
-							</section>
-						)}
-						{sections?.map(({ id, rows }) => (
-							<section key={id} data-section={id}>
-								<h2>
-									{heading(id)}{" "}
-									{id !== "recent" && (
-										<span className="task-count">
-											{rows.length + (id === "waiting" ? waitCount : 0)}
-										</span>
-									)}
-								</h2>
-								{id === "waiting" && waiting}
-								{rows.map((row) => item(row))}
-							</section>
-						))}
-						{sections && !sections.length && !waiting && (
-							<div className="column-empty">
-								<p>{t("Nothing on the list yet.")}</p>
-								<button type="button" onClick={props.create}>
-									{t("New task")}
-								</button>
-							</div>
-						)}
-						{!sections &&
-							(shape.current ?? FIRST).map(({ head, rows }, at) => (
-								// biome-ignore lint/suspicious/noArrayIndexKey: the places of the sections that were there
-								<div key={at}>
-									{head && <div className="head-hold" />}
-									{places(rows)}
-								</div>
+		<>
+			<nav
+				ref={nav}
+				className="task-index work-index task-column"
+				aria-label={t("Tasks")}
+			>
+				<div className="column-top" inert={!!past}>
+					<div className="task-index-head">
+						<h1>{t("Tasks")}</h1>
+						<button className="task-blank" type="button" onClick={props.create}>
+							<Icon name="plus" size={18} />
+							{t("New task")}
+						</button>
+					</div>
+					<SearchField
+						value={typed}
+						onChange={setTyped}
+						label={t("Search tasks and conversations")}
+					/>
+					{!past && failure}
+					<div className="column-views">
+						<div
+							className="work-scroll"
+							data-view="sections"
+							inert={!!query}
+							aria-busy={!sections}
+						>
+							{waiting && !sections?.some(({ id }) => id === "waiting") && (
+								<section>
+									<h2>
+										{heading("waiting")}{" "}
+										<span className="task-count">{waitCount}</span>
+									</h2>
+									{waiting}
+								</section>
+							)}
+							{sections?.map(({ id, rows }) => (
+								<section key={id} data-section={id}>
+									<h2>
+										{heading(id)}{" "}
+										{id !== "recent" && (
+											<span className="task-count">
+												{rows.length + (id === "waiting" ? waitCount : 0)}
+											</span>
+										)}
+									</h2>
+									{id === "waiting" && waiting}
+									{rows.map((row) => item(row))}
+								</section>
 							))}
-						{shape.current && (
+							{sections && !sections.length && !waiting && (
+								<div className="column-empty">
+									<p>{t("Nothing on the list yet.")}</p>
+									<button type="button" onClick={props.create}>
+										{t("New task")}
+									</button>
+								</div>
+							)}
+							{!sections &&
+								(shape.current ?? FIRST).map(({ head, rows }, at) => (
+									// biome-ignore lint/suspicious/noArrayIndexKey: the places of the sections that were there
+									<div key={at}>
+										{head && <div className="head-hold" />}
+										{places(rows)}
+									</div>
+								))}
+							{shape.current && (
+								<button
+									type="button"
+									className="column-past-row"
+									onClick={() => {
+										setPast({ place });
+										requestAnimationFrame(() =>
+											focus(".column-past .task-return"),
+										);
+									}}
+								>
+									<span className="row-face">
+										<Icon name="archive" size={20} />
+									</span>
+									<span>{t("Past and archived")}</span>
+									<Icon name="chevron" size={18} />
+								</button>
+							)}
+						</div>
+						{query && paged("found")}
+					</div>
+				</div>
+				{past && (
+					<div className="column-past">
+						<div className="task-index-head">
 							<button
+								className="icon-button task-return"
 								type="button"
-								className="column-past-row"
+								aria-label={t("Back to tasks")}
 								onClick={() => {
-									setPast({ place });
-									requestAnimationFrame(() =>
-										focus(".column-past .task-return"),
-									);
+									returning.current = true;
+									setPast(undefined);
 								}}
 							>
-								<span className="row-face">
-									<Icon name="archive" size={20} />
-								</span>
-								<span>{t("Past and archived")}</span>
-								<Icon name="chevron" size={18} />
+								<Icon name="back" size={20} />
 							</button>
-						)}
+							<h1>{t("Past and archived")}</h1>
+						</div>
+						{paged("past", failure)}
 					</div>
-					{query && paged("found")}
-				</div>
-			</div>
-			{past && (
-				<div className="column-past">
-					<div className="task-index-head">
-						<button
-							className="icon-button task-return"
-							type="button"
-							aria-label={t("Back to tasks")}
-							onClick={() => {
-								returning.current = true;
-								setPast(undefined);
-							}}
-						>
-							<Icon name="back" size={20} />
-						</button>
-						<h1>{t("Past and archived")}</h1>
-					</div>
-					{paged("past", failure)}
-				</div>
-			)}
-		</nav>
+				)}
+			</nav>
+			{dialogs}
+		</>
 	);
 }
 

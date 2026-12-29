@@ -35,14 +35,15 @@ export function useGrant(owner: string) {
 			path: string,
 			signal?: AbortSignal,
 			body?: unknown,
+			method: "POST" | "DELETE" = "POST",
 		) {
 			if (!active()) throw new ApiFailure(t("Task unavailable."));
 			try {
 				const response = await taskRequest<T>(owner, path, {
 					signal: signal ?? scope.current?.signal,
-					...(body !== undefined && {
-						method: "POST",
-						body: JSON.stringify(body),
+					...((body !== undefined || method === "DELETE") && {
+						method,
+						...(body !== undefined && { body: JSON.stringify(body) }),
 					}),
 				});
 				if (!active() || signal?.aborted || !response)

@@ -225,6 +225,8 @@ export interface TasksView {
 	campaigns?: true;
 	/** Host supports owner-scoped standing requests, confirmation and timing controls. */
 	standing?: true;
+	/** Host can delete an archived task and an ended conversation segment for good. */
+	purge?: true;
 	/** Owner boards, single-item controls and completed record lookup. */
 	todos?: true;
 	tasks: TaskSummaryView[];

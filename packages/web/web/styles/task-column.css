@@ -114,7 +114,7 @@
 	text-align: start;
 }
 
-.task-column .column-row:hover,
+.task-column .column-item:hover .column-row,
 .task-column .column-past-row:hover {
 	background: color-mix(in srgb, var(--surface) 55%, transparent);
 }
@@ -227,6 +227,52 @@
 	color: var(--muted);
 	font-size: 0.71875rem;
 	line-height: 18px;
+}
+
+/* The way to a row's menu for a mouse or a keyboard; a finger holds the row instead. It lies where the
+   time stands, so the row keeps its size. */
+.column-item {
+	position: relative;
+}
+
+.task-column .column-row-more {
+	position: absolute;
+	top: 50%;
+	right: 14px;
+	display: grid;
+	place-items: center;
+	width: 36px;
+	min-width: 36px;
+	height: 36px;
+	min-height: 36px;
+	padding: 0;
+	border: 0;
+	border-radius: 10px;
+	background: var(--surface-2);
+	color: var(--text);
+	opacity: 0;
+	pointer-events: none;
+	transform: translateY(-50%);
+}
+
+@media (hover: hover) {
+	.column-item:hover .column-row-more {
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	.column-item:hover .row-end {
+		visibility: hidden;
+	}
+}
+
+.column-item:has(:focus-visible) .column-row-more {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+.column-item:has(:focus-visible) .row-end {
+	visibility: hidden;
 }
 
 [data-steady] .task-column .waiting-button[data-work] {
