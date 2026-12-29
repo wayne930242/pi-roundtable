@@ -91,7 +91,7 @@ export type StandingAction =
 	  };
 
 // Responses from the API and stored JSONB can have different member order.
-function same(a: unknown, b: unknown): boolean {
+export function same(a: unknown, b: unknown): boolean {
 	if (a === b) return true;
 	if (
 		!a ||

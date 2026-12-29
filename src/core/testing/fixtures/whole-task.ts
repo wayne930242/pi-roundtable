@@ -66,6 +66,9 @@ export async function wholeTask(h: Host, team: string, title: string) {
 	await sql`INSERT INTO ledger_standing_decisions (request_id, status, settings)
 		VALUES (${standing}, 'confirmed', '{"schedules":[],"timeZone":"UTC"}')`;
 	await sql`UPDATE ledger_tasks SET standing_request_id=${standing} WHERE id=${task.id}`;
+	for (const request of [standing, null])
+		await sql`INSERT INTO ledger_task_checks (id, team_id, owner_id, task_id, request_id, fresh, state, document)
+			VALUES (${id()}, ${team}, ${owner}, ${task.id}, ${request}, ${request === null}, 'confirmed', ${title})`;
 	await sql`INSERT INTO ledger_standing_schedules (request_id, slot, assignment_version, brief_version)
 		VALUES (${standing}, 0, 1, 1)`;
 	await sql`INSERT INTO ledger_standing_dispatches (conversation_id, request_id, slot, due_at)

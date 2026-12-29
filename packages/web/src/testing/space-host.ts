@@ -52,6 +52,8 @@ interface Options {
 	pocket?: boolean;
 	openCoordinator?: boolean;
 	ledger?: boolean;
+	/** The coordinator looks over each new task of an owner. */
+	reviewNewTasks?: boolean;
 	timeZone?: string;
 	/** What a knight does with a turn; it answers at once unless given. */
 	runTurn?(turn: TurnRequest): Promise<TurnResult>;
@@ -76,6 +78,7 @@ export async function spaceHost({
 	pocket = false,
 	openCoordinator = true,
 	ledger = true,
+	reviewNewTasks = false,
 	runTurn = async () => ({ ok: true, text: "Done." }),
 	team = crypto.randomUUID(),
 	plugins = [],
@@ -135,6 +138,7 @@ export async function spaceHost({
 	/** What the web plugin logs. */
 	const log = recordingLogger();
 	const host = await testHost({
+		isolatedTodos: reviewNewTasks,
 		discord: false,
 		runtime: {
 			runTurn(turn) {
@@ -174,7 +178,7 @@ export async function spaceHost({
 			coordinator: "guide",
 		},
 		plugins: [
-			...(ledger ? [taskLedger()] : []),
+			...(ledger ? [taskLedger({ reviewNewTasks })] : []),
 			{
 				...web,
 				async setup(context) {

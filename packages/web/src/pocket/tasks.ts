@@ -5,6 +5,7 @@ import {
 } from "pi-roundtable";
 import { HttpError } from "../app/api-http.ts";
 import { missing, nextRunOf } from "../app/task-http.ts";
+import { checkOf } from "../app/task-views.ts";
 import { needsSource, type WorkHandoff } from "../app/work-handoff.ts";
 import type { PocketAccess } from "./access.ts";
 import type { Cowriting } from "./cowrite.ts";
@@ -61,7 +62,7 @@ export class PocketTasks {
 		for (const task of tasks) {
 			if (needsSource(task) && !readable?.has(task.id)) continue;
 			const { id, title, status, assignee, progress } = task;
-			const { standingPending, standingDecision } = task;
+			const { standingPending, standingDecision, check } = task;
 			views.set(id, {
 				id,
 				title,
@@ -70,6 +71,7 @@ export class PocketTasks {
 				progress,
 				...(standingPending && { standingPending }),
 				...(standingDecision && { standingDecision }),
+				...(check && { check: checkOf(check) }),
 				...nextRunOf(task),
 			});
 		}

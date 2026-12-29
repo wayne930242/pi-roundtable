@@ -100,7 +100,21 @@ export function replaceTask(
 ) {
 	if (!held) return;
 	const prior = held.tasks.find((item) => item.id === next.id);
-	if (prior && prior.version >= next.version) return held;
+	if (prior && prior.version >= next.version) {
+		// A check moves on without a new revision of its task, and only a read of the task has its findings.
+		const { check } = next;
+		return check &&
+			prior.version === next.version &&
+			prior.check?.id === check.id &&
+			prior.check.version <= check.version
+			? {
+					...held,
+					tasks: held.tasks.map((item) =>
+						item === prior ? { ...prior, check } : item,
+					),
+				}
+			: held;
+	}
 	return {
 		...held,
 		tasks: [
@@ -286,6 +300,7 @@ export function workspaceTasks(
 				task.standingPending &&
 				!task.standing &&
 				task.status === "open",
+			check: task.check,
 			description: task.description,
 			handoff: task.handoff,
 			progress: task.progress,

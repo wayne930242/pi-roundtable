@@ -1,4 +1,5 @@
 import type {
+	TaskCheckView,
 	TaskStatusCardView,
 	TaskSummaryView,
 } from "../../src/api-types.ts";
@@ -35,7 +36,7 @@ export const strongest = (states: readonly TurnState[]): TurnState =>
 	) ?? "paused";
 
 /** What a task wants of the person. A turn that ended with an error asked nothing. */
-export type Ask = "answer" | "approval" | "decision" | "failed";
+export type Ask = "answer" | "approval" | "decision" | "failed" | "unchecked";
 
 export function askOf(task: {
 	state: string;
@@ -43,11 +44,16 @@ export function askOf(task: {
 	approval?: boolean | undefined;
 	/** A request to make it a standing task waits for the person. */
 	decision?: boolean | undefined;
+	/** The coordinator's look at it, or at a request for it. */
+	check?: Pick<TaskCheckView, "state"> | undefined;
 }): Ask | undefined {
 	if (task.approval) return "approval";
 	if (task.state === "waiting") return "answer";
 	if (task.state === "failed") return "failed";
-	return task.decision ? "decision" : undefined;
+	if (task.check?.state === "failed") return "unchecked";
+	return task.decision || task.check?.state === "reviewed"
+		? "decision"
+		: undefined;
 }
 
 export function askWords(ask: Ask): string {
@@ -60,6 +66,8 @@ export function askWords(ask: Ask): string {
 			return t("Your decision");
 		case "failed":
 			return t("Stopped by an error");
+		case "unchecked":
+			return t("The check did not finish");
 	}
 }
 

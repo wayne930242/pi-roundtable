@@ -5,6 +5,7 @@ import type {
 	WorkSourceEntry,
 } from "../../src/api-types.ts";
 import { sourceRoom, type WaitingEntry } from "./approval-index.ts";
+import { checked } from "./task-check.ts";
 import type { TaskView } from "./task-view.ts";
 import { type Ask, askOf } from "./task-words.ts";
 import { segmentKey } from "./work-segment.ts";
@@ -177,6 +178,7 @@ function taskRow(
 				state: view.state,
 				approval: !!card,
 				decision: summary.standingDecision,
+				check: summary.check,
 			})
 		: undefined;
 	// What asks is opened where it asks, not at the newest conversation.
@@ -191,7 +193,7 @@ function taskRow(
 			? "waiting"
 			: summary.standing
 				? "standing"
-				: view.invoked || view.state === "working"
+				: view.invoked || view.state === "working" || checked(summary)
 					? "active"
 					: "deferred";
 	return {

@@ -57,6 +57,8 @@ export async function callKnight(
 	const task = await book.get(id);
 	// Its owner may have started it on the board, or put it away.
 	if (!task?.work || task.status !== "open") return;
+	// Made with a check it waits for its owner, who then starts it on the task's page.
+	if (task.check?.fresh) return;
 	const guard = {
 		// The ledger starts a turn once, whatever the id; the page's own names the press.
 		requestId: crypto.randomUUID(),

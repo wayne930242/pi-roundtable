@@ -1,12 +1,22 @@
 import type { AgentSeed } from "../../agents/agent-rules.ts";
 import { FakeRuntime } from "../../agents/agent-team-fake-runtime.ts";
 import { TASK_LEDGER, taskLedger } from "../../builtin/task-ledger.ts";
+import type { TurnResult } from "../../domain/conversation.ts";
+import type { TurnRequest } from "../../domain/ports.ts";
+import { isCheckChannel } from "../../domain/task-channel.ts";
 import { bindTodoRuntime } from "../../domain/todo-runtime.ts";
 import { AGENTS, IDENTITY } from "../../plugin-api/services.ts";
 import { appRooms } from "../prompt-capture-rooms.ts";
 import { testHost } from "../test-host.ts";
 
 class Runtime extends FakeRuntime {
+	/** Until a test takes them, the coordinator's checks stay open beside what the test is about. */
+	checks = false;
+	override async runTurn(request: TurnRequest): Promise<TurnResult> {
+		if (!this.checks && isCheckChannel(request.channel))
+			return Promise.withResolvers<TurnResult>().promise;
+		return super.runTurn(request);
+	}
 	async steer() {
 		return false;
 	}
@@ -19,17 +29,23 @@ export async function draftHost(
 	team: string,
 	{
 		campaigns = false,
+		reviewNewTasks = false,
 		formerIds = [],
 		principal = team,
 		extraAgents = [],
+		checks = false,
 	}: {
 		extraAgents?: AgentSeed[];
 		campaigns?: boolean;
+		reviewNewTasks?: boolean;
+		/** Answer the coordinator's checks as any other turn. */
+		checks?: boolean;
 		formerIds?: string[];
 		principal?: string;
 	} = {},
 ) {
 	const runtime = new Runtime();
+	runtime.checks = checks;
 	bindTodoRuntime(runtime);
 	const host = await testHost({
 		discord: false,
@@ -47,7 +63,7 @@ export async function draftHost(
 				})),
 			],
 		},
-		plugins: [taskLedger({ campaigns }), appRooms],
+		plugins: [taskLedger({ campaigns, reviewNewTasks }), appRooms],
 	});
 	try {
 		const { services, queue } = host.context;

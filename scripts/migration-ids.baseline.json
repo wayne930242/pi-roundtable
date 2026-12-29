@@ -76,6 +76,7 @@
 		"task-ledger/task-inbox-dispatched",
 		"task-ledger/turn-failures",
 		"task-ledger/task-purges",
+		"task-ledger/task-checks",
 		"coding/settings",
 		"line/inbox",
 		"line/messages",

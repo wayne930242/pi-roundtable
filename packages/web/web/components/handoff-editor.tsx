@@ -14,6 +14,7 @@ import { when } from "../lib/format.ts";
 import { translate as t } from "../lib/messages.ts";
 import { UnderHead } from "../lib/page-tab.ts";
 import { fixedAssignee } from "../lib/task-board-model.ts";
+import { useCoordinatorName } from "../lib/task-check.ts";
 import {
 	documentFields,
 	documentOf,
@@ -77,6 +78,7 @@ function Editor({
 	onMenu,
 	tabs,
 	board,
+	checks,
 }: Props &
 	NonNullable<ReturnType<typeof useHandoff>> & {
 		board: NonNullable<ReturnType<typeof useWorkVisit>>["memory"]["board"];
@@ -123,6 +125,10 @@ function Editor({
 	const missing = !!form.assignee && !rule;
 	const description = documentOf(form);
 	const disabled = busy || !!stale || missing;
+	/** What is made here goes to the coordinator first, so there is one way to send it. */
+	const looks = !!checks && !original;
+	const coordinator = useCoordinatorName();
+	const worded = !!(form.title.trim() || description.trim());
 	const canStart = !reassign && !!candidate && !!description.trim() && !branch;
 	function update(fields: Partial<HandoffFields>) {
 		if (busy || stale) return;
@@ -137,7 +143,7 @@ function Editor({
 		}
 	}
 	async function submit(start: boolean) {
-		if (disabled || (start && !canStart)) return;
+		if (disabled || (start && !canStart) || (looks && !worded)) return;
 		setFailed(false);
 		const made = original ? undefined : requested(board, key, form);
 		const ok = await writes.handoff(
@@ -162,7 +168,16 @@ function Editor({
 		);
 		if (!ok) setFailed(true);
 	}
-	const save = (
+	const look = (
+		<button
+			type="button"
+			disabled={disabled || !worded}
+			onClick={() => void submit(false)}
+		>
+			{t("Have {name} look at it", { name: coordinator })}
+		</button>
+	);
+	const save = !looks && (
 		<button
 			type="button"
 			className={phone && !branch && !under ? "link-button" : "secondary"}
@@ -367,7 +382,11 @@ function Editor({
 									update({ assignee: e.currentTarget.value || null })
 								}
 							>
-								<option value="">{t("Unassigned")}</option>
+								<option value="">
+									{looks
+										? t("Let {name} suggest", { name: coordinator })
+										: t("Unassigned")}
+								</option>
 								{form.assignee && !candidate && (
 									<option disabled hidden={!!rule} value={form.assignee}>
 										{rule
@@ -411,20 +430,29 @@ function Editor({
 				{!branch && !reviewing && (
 					<p>
 						<Icon name="file" size={16} />
-						{handoffHint(reassign, original?.standing)}
+						{looks
+							? t(
+									"{name} looks for duplicates and drafts the handoff. No knight starts until you confirm it.",
+									{ name: coordinator },
+								)
+							: handoffHint(reassign, original?.standing)}
 					</p>
 				)}
 				<div className="handoff-buttons">
 					{branch ? (
 						<>
 							{cancel}
-							<button
-								type="button"
-								disabled={disabled}
-								onClick={() => void submit(false)}
-							>
-								{t("Save branch draft")}
-							</button>
+							{looks ? (
+								look
+							) : (
+								<button
+									type="button"
+									disabled={disabled}
+									onClick={() => void submit(false)}
+								>
+									{t("Save branch draft")}
+								</button>
+							)}
 						</>
 					) : (
 						<>
@@ -432,7 +460,8 @@ function Editor({
 								{cached ? t("Unsaved changes") : original ? t("Saved") : null}
 							</small>
 							{(!phone || under) && save}
-							{!reviewing && (
+							{looks && look}
+							{!looks && !reviewing && (
 								<button
 									type="button"
 									key={original?.version}

@@ -1,5 +1,9 @@
 import type { CharacterSpec } from "pi-roundtable/characters";
-import type { TaskWorkSource, TaskWorkView } from "../../src/api-types.ts";
+import type {
+	TaskCheckView,
+	TaskWorkSource,
+	TaskWorkView,
+} from "../../src/api-types.ts";
 import type { TurnState } from "./task-words.ts";
 
 export interface TaskTarget {
@@ -38,6 +42,7 @@ export interface WorkspaceTask {
 	status: "open" | "completed" | "archived";
 	standing?: true;
 	standingPending?: boolean;
+	check?: TaskCheckView;
 	updated: string;
 	description?: string;
 	progress?: string;

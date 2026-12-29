@@ -421,7 +421,7 @@
 	font-size: var(--text-sm);
 }
 
-.new-task input {
+.new-task input:not([type="checkbox"]) {
 	min-height: 48px;
 	border-radius: 12px;
 	background: var(--bg);
@@ -458,6 +458,23 @@
 	background: var(--surface-2);
 	box-shadow: inset 0 0 0 1.5px var(--accent);
 	color: var(--text);
+}
+
+.new-repeat {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+}
+
+.new-repeat > label {
+	flex-direction: row;
+	align-items: center;
+	gap: 10px;
+	min-height: var(--touch);
+}
+
+.new-task .meta {
+	margin: 0;
 }
 
 .new-task [role="alert"] {

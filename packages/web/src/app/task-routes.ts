@@ -6,95 +6,30 @@ import {
 	type Speaker,
 	type TaskLedger,
 	TaskLedgerError,
-	type TaskSummary,
 } from "pi-roundtable";
-import type {
-	TaskCreateInput,
-	TaskDetailView,
-	TaskSummaryView,
-	TasksView,
-	TaskWorkView,
-} from "../api-types.ts";
+import type { TaskSummaryView, TasksView, TaskWorkView } from "../api-types.ts";
 import type { Authenticated, Authenticator } from "../auth/authenticator.ts";
 import type { Gate } from "../gate.ts";
 import { json } from "../http.ts";
 import { viewerOf } from "../web-app.ts";
 import { taskWebhooks } from "../webhooks/task-routes.ts";
-import { bodyOf, HttpError, optionalText } from "./api-http.ts";
+import { bodyOf, HttpError } from "./api-http.ts";
 import { CampaignHistory, supportsHistory } from "./campaign-history.ts";
 import { CampaignPages } from "./campaign-pages.ts";
+import { checkRoutes, supportsChecks } from "./check-routes.ts";
 import { sessionCheck } from "./owner-task.ts";
 import type { PurgeRoutes } from "./purge-routes.ts";
 import { schedulePlaces } from "./schedule-places.ts";
 import { standingList } from "./standing-list.ts";
 import { StandingRoutes, supportsStanding } from "./standing-routes.ts";
 import type { TaskConversations } from "./task-conversations.ts";
-import {
-	missing,
-	nextRunOf,
-	only,
-	refusal,
-	sessionView,
-	taskUpdate,
-	taskUuid,
-} from "./task-http.ts";
+import { missing, refusal, taskUpdate } from "./task-http.ts";
 import { TaskPages } from "./task-pages.ts";
 import { createOnce } from "./task-requests.ts";
 import { taskStatus } from "./task-status.ts";
+import { creation, detail, summary } from "./task-views.ts";
 import { supportsTodos, TodoRoutes } from "./todo-routes.ts";
 import { type HandoffHost, WorkHandoff, workLogin } from "./work-handoff.ts";
-import { workInput } from "./work-reference.ts";
-
-function creation(body: Record<string, unknown>): TaskCreateInput {
-	only(body, "title", "description", "assignee", "work", "requestId");
-	return {
-		...(body.requestId !== undefined && {
-			requestId: taskUuid(body.requestId),
-		}),
-		...(body.work !== undefined && { work: workInput(body.work) }),
-		title: optionalText(body, "title") ?? "",
-		description: optionalText(body, "description") ?? "",
-		assignee:
-			body.assignee === null ? null : (optionalText(body, "assignee") ?? null),
-	};
-}
-
-function summary(task: TaskSummary, work?: TaskWorkView): TaskSummaryView {
-	return {
-		...(work && { work }),
-		id: task.id,
-		version: task.version,
-		title: task.title,
-		description: task.description,
-		status: task.status,
-		...(task.standingPending && { standingPending: true as const }),
-		...(task.standingDecision && { standingDecision: true as const }),
-		...(task.standing && {
-			standing: true as const,
-			...(task.standingReview && { standingReview: task.standingReview }),
-		}),
-		...nextRunOf(task),
-		assignee: task.assignee,
-		assignmentVersion: task.assignmentVersion,
-		handoff: task.handoff,
-		progress: task.progress,
-		createdAt: task.createdAt.toISOString(),
-		updatedAt: task.updatedAt.toISOString(),
-		sessions: task.sessions.map(sessionView),
-	};
-}
-
-function detail(task: LedgerTask, work?: TaskWorkView): TaskDetailView {
-	return {
-		...summary(task, work),
-		history: task.history.map(({ version, at, agent, change }) => ({
-			version,
-			at: at.toISOString(),
-			agent,
-			change,
-		})),
-	};
-}
 
 /** Metadata never starts a turn. Draft confirmation and session actions are explicit POSTs. */
 export class TaskApi {
@@ -291,6 +226,17 @@ export class TaskApi {
 				const kind = parts[3];
 				if (kind === "webhooks")
 					return await taskWebhooks(request, admission, pageAccess, parts);
+				if (id && kind === "check") {
+					if (!this.handoff || !supportsChecks(book)) throw missing();
+					return await checkRoutes(
+						request,
+						admission,
+						pageAccess,
+						this.handoff.host.origin,
+						id,
+						parts.slice(4),
+					);
+				}
 				if (id && kind === "standing") {
 					if (!this.handoff || !supportsStanding(book)) throw missing();
 					return await this.#standing.handle(
@@ -449,6 +395,9 @@ export class TaskApi {
 						supportsHistory(book) && { campaigns: true as const }),
 					...(this.handoff &&
 						supportsStanding(book) && { standing: true as const }),
+					...(this.handoff &&
+						supportsChecks(book) &&
+						book.reviewsNewTasks && { checks: true as const }),
 					...(this.handoff && supportsTodos(book) && { todos: true as const }),
 					...(this.purges?.supports(book) && { purge: true as const }),
 					tasks,

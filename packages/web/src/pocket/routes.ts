@@ -207,6 +207,7 @@ export class PocketApi {
 			return json({
 				notes: await tasks.notes(rows),
 				next,
+				...(book.reviewsNewTasks && { checks: true as const }),
 			} satisfies PocketPage);
 		}
 		if (key === "acts") return this.#acts(request, rest, access);

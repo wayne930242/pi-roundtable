@@ -186,6 +186,7 @@ export function SteadyBoard({
 		writes,
 		phone,
 		todos: book.todos === true,
+		checks: book.checks === true,
 	};
 	const selected = segment
 		? segmentKey(segment)

@@ -479,6 +479,16 @@ Saving creates only a draft and does not restore the source.
 Open the saved task, assign a knight if needed, and select **Start** to send the confirmed handoff in a separate conversation.
 The assigned knight receives the confirmed text, not the source history or its attachments.
 
+With `taskLedger({ reviewNewTasks: true })`, the coordinator [looks over each new task first](../../docs/plugins.md#the-coordinators-look-at-a-new-task).
+**New task** then asks what is to be done, who takes it, and, with `campaigns: true`, whether it repeats and when. Its one button sends the task to the coordinator.
+A handoff written first, a branch, a note made into a task and a first message to a knight go the same way.
+The task is in the list at once, and no knight starts.
+When the coordinator is done, the task moves to **Needs you** and shows the duplicate check and a handoff to edit, with the owner's own knight and times selected.
+A one-off task asks whether to run now: **Run it now** starts it once, and **Keep for later** saves it to start at any time without another look.
+A standing task is confirmed with its schedules.
+If the coordinator is gone or finds nothing, the task says so under **Needs you**, with **Try again**. **Cancel this task** is there throughout and archives it.
+A Space button also makes its task this way, and the part shows that it is being looked at.
+
 Search the board for tasks and existing conversations.
 Select **Include completed and archived** when searching, or open **Past and archived** when browsing, to find older work.
 Resume a current conversation in place, without creating a task; earlier segments and archived rooms are read-only.

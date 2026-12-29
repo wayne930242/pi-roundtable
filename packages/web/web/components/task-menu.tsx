@@ -57,6 +57,7 @@ export function TaskMenu({
 	const { origin } = standing ?? {};
 	const request =
 		open &&
+		!state.checked &&
 		standing?.rows?.length === 0 &&
 		origin !== undefined &&
 		run(() =>

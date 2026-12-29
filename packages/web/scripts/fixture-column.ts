@@ -4,6 +4,7 @@
 import { SQL } from "bun";
 import type { testHost } from "pi-roundtable/testing";
 import { seedActs } from "./fixture-acts.ts";
+import { reviewOn } from "./fixture-check.ts";
 import { seedTaskTalks } from "./fixture-talks.ts";
 import { tasksOn } from "./fixture-tasks.ts";
 
@@ -101,6 +102,8 @@ export async function seedColumn(
 		createdTier: "owner",
 	});
 	await seedTalks(database, owner);
+	// The rest starts tasks, which a host that checks them first does not.
+	if (reviewOn) return;
 	await startTasks(host, owner);
 	await seedTaskTalks(host, database, owner);
 	await seedActs(host, database, owner);

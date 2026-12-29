@@ -1,10 +1,12 @@
 import { CampaignPane } from "../components/campaign-pane.tsx";
 import { ClosedChoice } from "../components/campaign-thread.tsx";
+import { Icon } from "../components/icons.tsx";
 import { OverviewRoute } from "../components/standing-overview.tsx";
 import { standingReview } from "../components/standing-proposal.tsx";
 import { Loading } from "../components/states.tsx";
 import { SwitcherDrawer, useSwitcher } from "../components/switcher.tsx";
 import { TaskActions } from "../components/task-actions.tsx";
+import { TaskCheck } from "../components/task-check.tsx";
 import { TaskTop } from "../components/task-notes.tsx";
 import { TaskRuleSheet } from "../components/task-rule-sheet.tsx";
 import { TaskWarning } from "../components/task-warning.tsx";
@@ -20,6 +22,7 @@ import { translate as t } from "../lib/messages.ts";
 import { onScreen } from "../lib/pane.ts";
 import { navigate } from "../lib/router.ts";
 import { workspaceTasks } from "../lib/task-board-model.ts";
+import { checked } from "../lib/task-check.ts";
 import { taskView } from "../lib/task-view.ts";
 import { installTaskWorkspaceStyle } from "../lib/task-workspace-style.ts";
 import { HandoffContext } from "../lib/work-handoff.ts";
@@ -237,6 +240,23 @@ function OwnerBoard({
 			}
 		/>
 	);
+	const check = task && checked(task);
+	const look = overview && check && (
+		<section className="task-detail">
+			<div className="task-toolbar">
+				<button
+					type="button"
+					className="task-return"
+					aria-label={t("Back to task board")}
+					onClick={() => action({ kind: "back" })}
+				>
+					<Icon name="back" />
+				</button>
+				<h2>{task.title || t("Untitled task")}</h2>
+			</div>
+			<TaskCheck task={task} check={check} standing={standing} />
+		</section>
+	);
 	const handoff = book && {
 		rules: book.rules,
 		cards: data.cards,
@@ -244,6 +264,7 @@ function OwnerBoard({
 		writes,
 		phone,
 		todos: book.todos === true,
+		checks: book.checks === true,
 	};
 	return (
 		<>
@@ -281,6 +302,7 @@ function OwnerBoard({
 									(!overlay && chooser) ||
 									standingReview(standing) ||
 									campaignPane ||
+									look ||
 									editor ||
 									(segment && (
 										<WorkDetail

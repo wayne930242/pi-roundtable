@@ -1,6 +1,7 @@
 import type { TaskRuleView } from "../../src/api-types.ts";
 import { characterJobs, characterLabel } from "../lib/character-labels.ts";
 import { translate as t } from "../lib/messages.ts";
+import { useCoordinatorName } from "../lib/task-check.ts";
 import { documentOf, useHandoff } from "../lib/work-handoff.ts";
 import { useWorkVisit } from "../lib/work-return.ts";
 import { HandoffEditor } from "./handoff-editor.tsx";
@@ -44,6 +45,7 @@ function Blank({
 	const agent = { name: rule.name, spec: rule.character };
 	const name = rule.displayName || rule.name;
 	const busy = ctx?.writes.busy.has("create");
+	const coordinator = useCoordinatorName();
 	return (
 		<section className="task-detail work-blank">
 			<div className="task-toolbar">
@@ -79,9 +81,14 @@ function Blank({
 					<TaskPortrait agent={agent} size={phone ? 86 : 92} />
 					<h2>{t("What would you like {name} to do?", { name })}</h2>
 					<p>
-						{t(
-							"Write the first message. The knight starts and the task appears on the board only when you send it.",
-						)}
+						{ctx?.checks
+							? t(
+									"What you send goes to {name} first. No knight starts until you confirm the handoff.",
+									{ name: coordinator },
+								)
+							: t(
+									"Write the first message. The knight starts and the task appears on the board only when you send it.",
+								)}
 					</p>
 				</div>
 			</div>
@@ -160,8 +167,9 @@ export function Interrupted({
 export function NewTask({ flow, panel, show, close, legacyCreate }: Props) {
 	const ctx = useHandoff();
 	const board = useWorkVisit()?.memory.board;
+	const coordinator = useCoordinatorName();
 	if (!ctx) return null;
-	const { rules, phone } = ctx;
+	const { rules, phone, checks } = ctx;
 	if (panel.kind === "handoff")
 		return <HandoffEditor flow={flow} onClose={close} />;
 	const rule =
@@ -221,9 +229,14 @@ export function NewTask({ flow, panel, show, close, legacyCreate }: Props) {
 			)}
 			<h3>{t("Start a conversation")}</h3>
 			<p>
-				{t(
-					"Open a blank chat. The knight starts when you send the first message.",
-				)}
+				{checks
+					? t(
+							"What you send goes to {name} first. No knight starts until you confirm the handoff.",
+							{ name: coordinator },
+						)
+					: t(
+							"Open a blank chat. The knight starts when you send the first message.",
+						)}
 			</p>
 			{rules.map((rule) => (
 				<button
@@ -257,9 +270,11 @@ export function NewTask({ flow, panel, show, close, legacyCreate }: Props) {
 				<span>
 					<strong>{t("Write a handoff first")}</strong>
 					<small>
-						{t(
-							"Describe the task, references and deliverable. Only Start sends it to the knight.",
-						)}
+						{checks
+							? t("Describe the task, references and deliverable.")
+							: t(
+									"Describe the task, references and deliverable. Only Start sends it to the knight.",
+								)}
 					</small>
 				</span>
 				<Icon name="chevron" size={18} />

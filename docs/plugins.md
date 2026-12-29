@@ -3973,6 +3973,36 @@ A live campaign worker can call `book.closeCampaign({ result, evidence, unfinish
 Workers can search or read earlier closings on the same task with `book.listClosingsPage` and `book.closing`, including those of predecessors.
 The closing's conversation ID locates the campaign; it grants no access to predecessor messages, files or handoff text.
 
+#### The coordinator's look at a new task
+
+With `taskLedger({ reviewNewTasks: true })`, the coordinator looks over every task an owner makes, and no knight starts before the owner confirmed it.
+It is off by default. Tasks that agents make are not looked over again, and neither are tasks that existed before.
+Set `campaigns: true` too to let an owner ask for a standing task at creation.
+
+A new task then carries `check`, which only the owner reads: `{ id, version, fresh, state, failure?, request?, schedules?, reason?, review? }`.
+`state` is `checking`, `reviewed`, or `failed`. A failed check says in `failure` whether there was no coordinator (`unavailable`) or its turn ended without findings (`unfinished`).
+A read of one task also has the findings in `review`: the duplicate check, a handoff draft and a suggested knight.
+
+The coordinator works in a turn of its own, not in the owner's conversation, and has one tool there, `task_check`.
+The tool reads that owner's tasks and leaves the findings. It cannot confirm, change or start anything.
+Suggesting another knight or other times than the owner chose needs a reason, which the owner reads in `check.reason`.
+The request is kept in the database, and one process at a time holds it. A check that a restart interrupted runs again, up to three times.
+The host's runtime must be the built-in one; on a runtime that cannot isolate such a turn, the check fails with `unavailable`.
+
+The owner decides through `book.ownerCheck({ taskId, checkSession, veto })`, with the check's `id` and the `version` shown:
+
+- `confirm({ id, version, taskVersion, title, document, assignee })` saves the edited handoff. It starts nothing: call `startDraft` to run the task now, or leave it for later. A later start needs no second look.
+- `cancel({ id, version })` archives the task.
+- `retry({ id, version })` asks again after a failed check.
+
+A changed version is a `conflict`, and repeating the same decision returns the task as it is. `startDraft` is refused while a check of a new task is undecided.
+
+For a standing task, pass `schedules` to `book.create`. The host makes the task and its standing request together, and `check.request` names the request.
+Decide that one with `confirmStanding` and `dismissStanding`, as any other standing request.
+
+On every host with `campaigns: true`, also without `reviewNewTasks`, a standing request wakes the coordinator by itself, with the same `task_check` turn and the same `check` on its task.
+A request that waited before the update is looked at when the host starts.
+
 #### Schedules and delegated work in a task conversation
 
 An agent can schedule and delegate in its own task conversation with the tools it has in its room.

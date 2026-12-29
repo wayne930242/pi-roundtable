@@ -141,6 +141,7 @@ export function TaskNeeds({
 		(!!standing.state.notice ||
 			!!standing.check ||
 			!!standing.retryId ||
+			summary.check?.state === "failed" ||
 			standing.rows?.some((row) => row.review));
 	return (
 		<>

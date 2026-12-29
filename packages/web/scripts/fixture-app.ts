@@ -7,6 +7,7 @@
 //   LOOK                          the host's look, `modern` (default), `camelot` or `vellum`
 //   HOME_CHATS                   `1` opens the app on the chat list (`appearance.home: "chats"`)
 //   FIXTURE_TASKS                `1` makes it a task workspace: a coordinator, a second fixed entry, tasks in every section, schedules and a notebook whose knights suggest something for every plain paragraph; with FIXTURE_SPACES=1 also four Spaces (fixture-spaces.ts) and a scripted Builder (fixture-builder.ts)
+//   FIXTURE_REVIEW                `1` with FIXTURE_TASKS=1 has the coordinator look over new tasks, and starts with one in each state of that check
 //   FIXTURE_NOTES                 how many more notes the notebook holds (default 0)
 //   LOCALE                       the presentation locale, for example `zh-TW` (default: none, English); with `zh-TW` the host's zone is Asia/Taipei
 //   FIXTURE_SKILLS               `registry` lists the host's real skill registry (the built-in skills, plus
@@ -50,6 +51,7 @@ import { fileURLToPath } from "node:url";
 import { SQL } from "bun";
 import { buildPage } from "./build-page.ts";
 import { seedArchive, seedWorkspaces } from "./fixture-bulk.ts";
+import { lookOver, reviewOn } from "./fixture-check.ts";
 import { seedColumn } from "./fixture-column.ts";
 import { fixtureConnectorFeatures } from "./fixture-connectors.ts";
 import { seedNotes } from "./fixture-notes.ts";
@@ -149,6 +151,8 @@ const scripts = fixtureScripts({
 
 const runtime = {
 	runTurn: async (request: TurnRequest) => {
+		const looked = await lookOver(host, request);
+		if (looked) return looked;
 		const text = request.text.toLowerCase().trim();
 		// A temp knight acts out its task: one runs for a long while, one waits on a card, the rest finish.
 		if (text.includes("survey the harbour slowly")) {
@@ -187,6 +191,7 @@ const runtime = {
 host = await testHost({
 	discord: false,
 	runtime: runtime as never,
+	isolatedTodos: reviewOn,
 	config: {
 		dataDir,
 		http: { port, hostname: "127.0.0.1" },

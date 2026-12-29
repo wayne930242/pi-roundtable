@@ -1,5 +1,6 @@
 import { ZH_TW_APP } from "./zh-tw-app.ts";
 import { ZH_TW_BATCH } from "./zh-tw-batch.ts";
+import { ZH_TW_CHECK } from "./zh-tw-check.ts";
 import { ZH_TW_CONNECTORS } from "./zh-tw-connectors.ts";
 import { ZH_TW_KNIGHTS } from "./zh-tw-knights.ts";
 import { ZH_TW_PEOPLE } from "./zh-tw-people.ts";
@@ -13,6 +14,7 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	...ZH_TW_WEBHOOKS,
 	...ZH_TW_APP,
 	...ZH_TW_BATCH,
+	...ZH_TW_CHECK,
 	...ZH_TW_KNIGHTS,
 	...ZH_TW_SETTINGS,
 	...ZH_TW_PEOPLE,
@@ -194,8 +196,6 @@ export const ZH_TW: Readonly<Record<string, string>> = {
 	"No unfinished items.": "沒有未完待辦。",
 	"Make this a standing task": "轉為常駐任務",
 	"Draft by {name} · Edit before confirming": "{name} 擬稿，確認前可以先修改",
-	"The task changed after this draft. Check the current handoff before using it.":
-		"擬稿後任務已有變更，請先核對目前的交接文件與指派。",
 	"Ongoing responsibilities": "長期職責",
 	"Schedule {number}": "排程 {number}",
 	Frequency: "執行頻率",

@@ -5,12 +5,15 @@ import type { useBoard } from "../lib/board-state.ts";
 import { MadeBefore } from "../lib/made-before.ts";
 import { translate as t } from "../lib/messages.ts";
 import { listedEntries } from "../lib/primary-chat.ts";
+import { installStandingStyle } from "../lib/standing-style.ts";
+import { useCoordinatorName } from "../lib/task-check.ts";
 import type { NewTaskWords, NewWords } from "../lib/task-creates.ts";
 import { toast } from "../lib/toast.ts";
 import { taskMemory } from "../lib/work-return.ts";
-import { TextField } from "./fields.tsx";
+import { Checkbox, TextField } from "./fields.tsx";
 import { Icon } from "./icons.tsx";
 import { Sheet } from "./sheet.tsx";
+import { blankTiming, StandingTimings, timings } from "./standing-timings.tsx";
 import { TaskPortrait } from "./task-index.tsx";
 import { holdOpen } from "./task-rule-sheet.tsx";
 import { Interrupted, type NewWork } from "./work-new.tsx";
@@ -65,8 +68,15 @@ function byArrow(event: KeyboardEvent<HTMLDivElement>) {
 	next?.click();
 }
 
+/** The words of an earlier request, or of one that is not known to be a task yet. */
+const sameWords = (one: NewWords, other: NewWords) =>
+	one.title === other.title &&
+	one.assignee === other.assignee &&
+	JSON.stringify(one.repeat) === JSON.stringify(other.repeat);
+
 /**
- * What to do and who does it. Keeping it starts nobody; Start gives it to the knight at once, and
+ * What to do and who does it. Where the coordinator looks over new tasks the sheet also asks whether
+ * it repeats, and has one way on: to the coordinator. Else keeping it starts nobody; Start gives it to the knight at once, and
  * without words opens an empty conversation with them. What was typed is still there after the
  * sheet closed unused, and so is why it did not become a task.
  */
@@ -81,6 +91,7 @@ export function NewTaskSheet({
 	show(panel: NewWork, resume?: string): void;
 	close(): void;
 }) {
+	installStandingStyle();
 	const { data, writes, memory } = board;
 	const [own] = useState(taskMemory);
 	const held = memory?.board ?? own;
@@ -89,7 +100,8 @@ export function NewTaskSheet({
 	const [who, setWho] = useState<string | null>(kept?.assignee ?? null);
 	// The host makes one task of it, however often it is sent after an answer was lost.
 	const [first] = useState(() => kept?.requestId ?? crypto.randomUUID());
-	const [unnamed, setUnnamed] = useState(false);
+	const [repeat, setRepeat] = useState(kept?.repeat);
+	const [lacks, setLacks] = useState<string>();
 	const [busy, setBusy] = useState(false);
 	// The fixed entries are spoken with in their own conversations and take no tasks.
 	const entries = useSelector((state) =>
@@ -98,6 +110,8 @@ export function NewTaskSheet({
 	const rules =
 		data.book?.rules.filter((rule) => !entries.includes(rule.name)) ?? [];
 	const chosen = rules.find((rule) => rule.name === who);
+	const checks = data.book?.checks === true;
+	const coordinator = useCoordinatorName();
 	const put = (next: NewTaskWords | undefined) => {
 		held.newTask = next;
 		held.changed.emit();
@@ -105,25 +119,25 @@ export function NewTaskSheet({
 	/** The words on the screen, as they are sent now. */
 	const send = (assignee: string | null): NewWords => {
 		const { requestId = first, missed } = held.newTask ?? {};
-		const sent = { requestId, title, assignee };
+		const sent = { requestId, title, assignee, ...(repeat && { repeat }) };
 		put({ ...sent, missed });
 		return sent;
 	};
-	const edit = (next: { title?: string; assignee?: string | null }) => {
+	const edit = (next: Partial<Omit<NewWords, "requestId">>) => {
 		// An answer that came meanwhile can have ended the request these words began with.
 		const { requestId = crypto.randomUUID(), missed } = held.newTask ?? {};
-		const words = { requestId, missed, title, assignee: who, ...next };
+		const words = { requestId, missed, title, assignee: who, repeat, ...next };
 		put(words);
 		setTitle(words.title);
 		setWho(words.assignee);
-		setUnnamed(false);
+		setRepeat(words.repeat);
+		setLacks(undefined);
 	};
 	/** What is held now is still of the request that was sent, and its words are still the ones sent. */
 	const since = (sent: NewWords) => {
 		const now = held.newTask;
 		const asked = now?.requestId === sent.requestId;
-		const same =
-			asked && now.title === sent.title && now.assignee === sent.assignee;
+		const same = asked && sameWords(now, sent);
 		return { now, asked, same };
 	};
 	/** Ends the words that were sent. Others, typed for the next task since, stay and are a request of their own. */
@@ -162,9 +176,22 @@ export function NewTaskSheet({
 		close();
 		toast(t("Kept for later"));
 	}
+	async function look() {
+		if (wait) return;
+		if (!words) return setLacks(t("Say what is to be done."));
+		if (repeat && !timings(repeat))
+			return setLacks(t("Choose when it is to run."));
+		setBusy(true);
+		const sent = send(chosen?.name ?? null);
+		const made = await writes.keep({ ...sent, title: words });
+		if (!made || made instanceof MadeBefore) return failed(sent, made);
+		saved(sent);
+		close();
+		toast(t("{name} is looking at it", { name: coordinator }));
+	}
 	async function start() {
 		if (wait) return;
-		if (!chosen) return setUnnamed(true);
+		if (!chosen) return setLacks(t("Choose a knight to start with."));
 		if (!words) {
 			saved(send(chosen.name));
 			return show({ kind: "direct", assignee: chosen.name });
@@ -180,7 +207,7 @@ export function NewTaskSheet({
 	}
 	// Only one task is made at a time; words for the next can be typed meanwhile.
 	const wait = busy || writes.busy.has("create");
-	const problem = unnamed ? t("Choose a knight to start with.") : kept?.problem;
+	const problem = lacks ?? kept?.problem;
 	return (
 		<Sheet
 			title={t("New task")}
@@ -195,7 +222,7 @@ export function NewTaskSheet({
 				onSubmit={(event) => {
 					event.preventDefault();
 					// Enter in the field starts nobody.
-					void keep();
+					void (checks ? look() : keep());
 				}}
 			>
 				<label>
@@ -212,7 +239,11 @@ export function NewTaskSheet({
 					<span id="new-who">{t("Who takes it")}</span>
 					<div role="radiogroup" aria-labelledby="new-who" onKeyDown={byArrow}>
 						<Who
-							name={t("Nobody yet")}
+							name={
+								checks
+									? t("Let {name} suggest", { name: coordinator })
+									: t("Nobody yet")
+							}
 							rule={undefined}
 							chosen={!chosen}
 							pick={() => edit({ assignee: null })}
@@ -228,6 +259,32 @@ export function NewTaskSheet({
 						))}
 					</div>
 				</div>
+				{checks && data.book?.standing && (
+					<div className="new-repeat">
+						<label>
+							<Checkbox
+								checked={!!repeat}
+								disabled={busy}
+								onChange={(event) =>
+									edit({
+										repeat: event.currentTarget.checked
+											? [blankTiming()]
+											: undefined,
+									})
+								}
+							/>
+							{t("Repeat")}
+						</label>
+						{repeat && (
+							<StandingTimings
+								fields={repeat}
+								change={(repeat) => {
+									if (!busy) edit({ repeat });
+								}}
+							/>
+						)}
+					</div>
+				)}
 				{problem instanceof MadeBefore ? (
 					<p role="alert">
 						{problem.message}{" "}
@@ -255,13 +312,35 @@ export function NewTaskSheet({
 						})}
 					</p>
 				)}
+				{checks && (
+					<p className="meta">
+						{t(
+							"{name} looks for duplicates and drafts the handoff. No knight starts until you confirm it.",
+							{ name: coordinator },
+						)}
+					</p>
+				)}
 				<div className="new-acts">
-					<button type="submit" className="secondary" disabled={wait}>
-						{t("Keep for later")}
-					</button>
-					<button type="button" disabled={wait} onClick={() => void start()}>
-						{wait ? t("Saving…") : t("Start")}
-					</button>
+					{checks ? (
+						<button type="submit" disabled={wait}>
+							{wait
+								? t("Saving…")
+								: t("Have {name} look at it", { name: coordinator })}
+						</button>
+					) : (
+						<>
+							<button type="submit" className="secondary" disabled={wait}>
+								{t("Keep for later")}
+							</button>
+							<button
+								type="button"
+								disabled={wait}
+								onClick={() => void start()}
+							>
+								{wait ? t("Saving…") : t("Start")}
+							</button>
+						</>
+					)}
 				</div>
 				<div className="new-other">
 					<button

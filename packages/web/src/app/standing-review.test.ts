@@ -209,6 +209,8 @@ describeDb("standing review through the coordinator room and owner API", () => {
 			...task,
 			standingPending: true,
 			standingDecision: true,
+			// What the coordinator found stands on the card too.
+			check: expect.objectContaining({ state: "reviewed", fresh: false }),
 		});
 		const confirm = {
 			version: 2,

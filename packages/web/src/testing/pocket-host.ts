@@ -35,6 +35,7 @@ export async function pocketHost(
 		formerIds = [],
 		model,
 		keyFile,
+		reviewNewTasks = false,
 	}: {
 		/** The team's id, a new one unless given, and the ids it had before. */
 		team?: string;
@@ -42,6 +43,8 @@ export async function pocketHost(
 		/** What the knights' models are, on a host whose own `COMPLETIONS` is asked. */
 		model?: string;
 		keyFile?: string;
+		/** The coordinator looks over each new task of an owner. */
+		reviewNewTasks?: boolean;
 	} = {},
 ) {
 	const dataDir = mkdtempSync(join(tmpdir(), "pocket-"));
@@ -102,7 +105,7 @@ export async function pocketHost(
 			coordinator: "guide",
 		},
 		plugins: [
-			taskLedger(),
+			taskLedger({ reviewNewTasks }),
 			{
 				...web,
 				async setup(context) {

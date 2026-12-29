@@ -21,7 +21,7 @@ const weekday = Type.Enum(["sun", "mon", "tue", "wed", "thu", "fri", "sat"]);
 const time = Type.String({ pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" });
 const date = Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" });
 const closed = { additionalProperties: false };
-const schedule = Type.Union([
+export const schedule = Type.Union([
 	Type.Object(
 		{ kind: Type.Literal("monthly-last-weekday"), weekday, time },
 		closed,
@@ -75,7 +75,7 @@ function required(value?: string) {
 	return value;
 }
 
-function draftText(value?: string) {
+export function draftText(value?: string) {
 	const content = required(value);
 	if (Buffer.byteLength(content) > 1024 * 1024)
 		throw new TaskLedgerError("invalid");

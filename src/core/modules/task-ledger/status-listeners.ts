@@ -1,29 +1,30 @@
-import type { Actor, Book } from "./access.ts";
-import { TaskLedgerError, type TaskLedgerView } from "./ledger.ts";
+import type { Book } from "./access.ts";
 
-type Notify = (book: Book) => Promise<void>;
-
-/** Hints of a change in one owner's book. Each is sent only while the login that asked still manages it. */
-export function statusListener(
-	listeners: Set<Notify>,
-	current: () => Promise<Actor>,
-): TaskLedgerView["onStatusChange"] {
-	const manager = async () => {
-		const actor = await current();
-		if (!actor.manager) throw new TaskLedgerError("denied");
-		return actor;
-	};
-	return async (listener) => {
-		const { owner, team } = await manager();
-		const notify: Notify = async (book) => {
-			if (book.owner !== owner || book.team !== team) return;
-			const now = await manager();
-			if (now.owner !== owner || now.team !== team || !listeners.has(notify))
-				return;
-			// Reconcile from statusCards on reconnect even when a hint was missed.
-			void Promise.resolve(listener()).catch(() => {});
-		};
-		listeners.add(notify);
-		return () => listeners.delete(notify);
+/** Who of this process hears that something of a book changed. A hint only: the reader reads again. */
+export function statusListeners() {
+	const listeners = new Set<(book: Book) => Promise<void>>();
+	return {
+		publish: (book: Book) =>
+			Promise.allSettled([...listeners].map((notify) => notify(book))),
+		/** `manager` checks the reader again before each hint. */
+		async listen(manager: () => Promise<Book>, listener: () => void) {
+			const { owner, team } = await manager();
+			const notify = async (book: Book) => {
+				if (book.owner !== owner || book.team !== team) return;
+				const current = await manager();
+				if (
+					current.owner !== owner ||
+					current.team !== team ||
+					!listeners.has(notify)
+				)
+					return;
+				// Reconcile from statusCards on reconnect even when a hint was missed.
+				void Promise.resolve(listener()).catch(() => {});
+			};
+			listeners.add(notify);
+			return () => {
+				listeners.delete(notify);
+			};
+		},
 	};
 }

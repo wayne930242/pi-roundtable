@@ -94,8 +94,9 @@ describeDb("archive activity outside task revisions", () => {
 			expect(dismissed?.decidedAt).toBeInstanceOf(Date);
 			await sweep(h, 29);
 			if (!unchanged) throw new Error("missing task");
-			const { standingPending, ...original } = unchanged;
+			const { standingPending, check, ...original } = unchanged;
 			expect(standingPending).toBe(true);
+			expect(check?.request).toBe(pending.id);
 			expect(await h.book.get(task.id)).toEqual(original);
 			await sweep(h, 31);
 			expect((await h.book.get(task.id))?.status).toBe("archived");

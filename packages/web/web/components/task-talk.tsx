@@ -10,6 +10,7 @@ import { useConfig } from "../lib/config.ts";
 import { translate as t } from "../lib/messages.ts";
 import { useHeard, useTaskNotes } from "../lib/note-live.ts";
 import type { PageState } from "../lib/page-state.ts";
+import { checked } from "../lib/task-check.ts";
 import { requiresWorkStart, targetKey, targetOf } from "../lib/task-view.ts";
 import type { TaskMessage } from "../lib/task-workspace.ts";
 import { ClosedChoice } from "./campaign-thread.tsx";
@@ -17,6 +18,7 @@ import { HandoffEditor } from "./handoff-editor.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
 import { Talk } from "./talk.tsx";
 import { TalkComposer } from "./talk-composer.tsx";
+import { TaskCheck } from "./task-check.tsx";
 import { FirstDraft, type useTaskDrafts } from "./task-composer.tsx";
 import { UnsentDocument } from "./task-detail.tsx";
 import { TaskHandoff } from "./task-handoff.tsx";
@@ -48,6 +50,16 @@ export function TaskTalk(props: TalkProps) {
 	const { board, state } = props;
 	const { data } = board;
 	const { task } = data;
+	const check = checked(state.summary);
+	// The findings are only in a read of the task itself.
+	if (check)
+		return (
+			<TaskCheck
+				task={task ?? state.summary}
+				check={checked(task ?? state.summary) ?? check}
+				standing={board.standing}
+			/>
+		);
 	if (state.draft)
 		return task ? (
 			<HandoffEditor original={task} onClose={() => undefined} />

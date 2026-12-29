@@ -191,7 +191,7 @@ export function firstRuns(schedules: readonly StandingRecurrence[]) {
 	});
 }
 
-class ReplacedSuggestion extends TaskLedgerError {
+export class ReplacedSuggestion extends TaskLedgerError {
 	readonly reason = "suggested-knight-replaced";
 	constructor() {
 		super("invalid");

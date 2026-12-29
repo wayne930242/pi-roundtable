@@ -38,6 +38,7 @@ function taskState(row: TaskRow, zone: string) {
 		approval: row.ask === "approval",
 		standingDecision: row.summary.standingDecision,
 		standingPending: task.standingPending,
+		check: task.check,
 	};
 	if (row.ask) return [taskWords(says)];
 	if (row.section === "standing") {

@@ -32,6 +32,17 @@ export function todoChannel(): ChannelKey {
 	return `${TODO_PREFIX}${crypto.randomUUID()}`;
 }
 
+// Under the to-do prefix, so a runtime that knows only to-dos still isolates a check and offers it no tool.
+const CHECK_PREFIX = `${TODO_PREFIX}check-`;
+/** The key of the coordinator's look at one requested task, apart from every conversation of its own. */
+export function checkChannel(): ChannelKey {
+	return `${CHECK_PREFIX}${crypto.randomUUID()}`;
+}
+
+export function isCheckChannel(channel: ChannelKey): boolean {
+	return channel.startsWith(CHECK_PREFIX);
+}
+
 export function isTodoChannel(channel: ChannelKey): boolean {
 	return channel.startsWith(TODO_PREFIX);
 }

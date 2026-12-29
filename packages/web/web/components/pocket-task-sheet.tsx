@@ -12,6 +12,7 @@ import {
 	listedCoordinatorName,
 } from "../lib/primary-chat.ts";
 import { navigate } from "../lib/router.ts";
+import { useCoordinatorName } from "../lib/task-check.ts";
 import { toast } from "../lib/toast.ts";
 import { TextField } from "./fields.tsx";
 import { Icon } from "./icons.tsx";
@@ -57,6 +58,8 @@ export function PocketTaskSheet({
 	const fixed = useSelector(conversationEntries).map((view) => view.name);
 	const knights = useKnights().filter((one) => !fixed.includes(one.name));
 	const host = useSelector(listedCoordinatorName) ?? "";
+	const { checks } = book.server;
+	const coordinator = useCoordinatorName();
 
 	const make = async (start: boolean) => {
 		if (busy) return;
@@ -105,9 +108,11 @@ export function PocketTaskSheet({
 					() =>
 						!told &&
 						toast(
-							start && name
-								? t("Handed to {name}", { name })
-								: t("Kept with the tasks for later"),
+							checks
+								? t("{name} is looking at it", { name: coordinator })
+								: start && name
+									? t("Handed to {name}", { name })
+									: t("Kept with the tasks for later"),
 							"info",
 							see,
 						),
@@ -120,7 +125,10 @@ export function PocketTaskSheet({
 		}
 	};
 
-	const choices = [{ name: null, label: t("Nobody yet") }].concat(
+	const nobody = checks
+		? t("Let {name} suggest", { name: coordinator })
+		: t("Nobody yet");
+	const choices = [{ name: null, label: nobody }].concat(
 		knights.map(({ name, displayName }) => ({
 			name: name as never,
 			label: displayName,
@@ -155,7 +163,7 @@ export function PocketTaskSheet({
 				className="pocket-make"
 				onSubmit={(event) => {
 					event.preventDefault();
-					make(knight !== null);
+					make(!checks && knight !== null);
 				}}
 			>
 				<label>
@@ -197,21 +205,36 @@ export function PocketTaskSheet({
 					))}
 				</div>
 				<p className="meta">
-					{t("What the note says goes to the knight with it.")}
+					{checks
+						? t(
+								"{name} reads what the note says and drafts the handoff. No knight starts until you confirm it.",
+								{ name: coordinator },
+							)
+						: t("What the note says goes to the knight with it.")}
 				</p>
 				{problem ? <p role="alert">{problem}</p> : null}
 				<div className="pocket-make-actions">
-					<button
-						type="button"
-						className="secondary"
-						disabled={busy}
-						onClick={() => make(false)}
-					>
-						{t("Keep for later")}
-					</button>
-					<button type="button" disabled={busy} onClick={() => make(true)}>
-						{busy ? t("Sending…") : t("Start")}
-					</button>
+					{checks ? (
+						<button type="submit" disabled={busy}>
+							{busy
+								? t("Sending…")
+								: t("Have {name} look at it", { name: coordinator })}
+						</button>
+					) : (
+						<>
+							<button
+								type="button"
+								className="secondary"
+								disabled={busy}
+								onClick={() => make(false)}
+							>
+								{t("Keep for later")}
+							</button>
+							<button type="button" disabled={busy} onClick={() => make(true)}>
+								{busy ? t("Sending…") : t("Start")}
+							</button>
+						</>
+					)}
 				</div>
 			</form>
 		</Sheet>

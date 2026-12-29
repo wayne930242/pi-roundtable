@@ -21,6 +21,7 @@ import { currentSession, detail, type TaskRow, visible } from "./reads.ts";
 import { checkTiming, type ScheduledOpening } from "./standing-dispatch.ts";
 import { standingBrief, standingReview } from "./standing-review.ts";
 import { projectTask, type TaskProjection } from "./status-store.ts";
+import { renewCheck, unconfirmed } from "./task-check-records.ts";
 import { transition } from "./transitions.ts";
 
 export function text(value: string): string {
@@ -239,6 +240,9 @@ export async function applyChange(
 		throw new TaskLedgerError("conflict");
 	const status = transition(task.status, kind, actor.manager);
 	if (kind === "newSession" && task.assignee) checkNewWork(host, task.assignee);
+	if (kind === "newSession" && (await unconfirmed(tx, actor, id)))
+		throw new TaskLedgerError("conflict");
+	if (kind === "reopen") await renewCheck(tx, actor, id);
 	let projection: TaskProjection | undefined;
 	let repeatBrief: { document: string; briefVersion?: number } | undefined;
 	if (

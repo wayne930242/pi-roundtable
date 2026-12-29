@@ -3,7 +3,9 @@ import type {
 	TaskDetailView,
 	TaskSummaryView,
 } from "../../src/api-types.ts";
+import { type Timing, timings } from "../components/standing-timings.tsx";
 import { MadeBefore } from "./made-before.ts";
+import { same } from "./standing-transport.ts";
 import type { TaskGrant } from "./task-grant.ts";
 import type {
 	TaskSendResult,
@@ -17,6 +19,8 @@ export interface NewWords {
 	requestId: string;
 	title: string;
 	assignee: string | null;
+	/** When it is to run again, on a host whose coordinator looks over new tasks. */
+	repeat?: Timing[] | undefined;
 }
 
 /** What was typed for a new task, and what is known of it. */
@@ -53,6 +57,8 @@ interface Actions {
 		first: First,
 		source: TaskSummaryView,
 	): Promise<TaskSendResult>;
+	/** The coordinator looks over each new task first. */
+	checks: boolean;
 }
 
 /** Nothing has happened to it since it was made. */
@@ -61,6 +67,16 @@ const untouched = (task: TaskSummaryView) =>
 	!task.sessions.length &&
 	task.version === 1 &&
 	task.assignmentVersion === 1;
+
+const TITLE = 60;
+/** What a task is called that begins with a message: the message's own first words. */
+export function titleOf(text: string): string {
+	const [first = ""] = text.trim().split("\n", 1);
+	const letters = [...first.trim()];
+	return letters.length > TITLE
+		? `${letters.slice(0, TITLE).join("").trimEnd()}…`
+		: letters.join("");
+}
 
 /** The writes that make a task. The host makes one of each request id, however often it is sent. */
 export function taskCreates({
@@ -72,6 +88,7 @@ export function taskCreates({
 	save,
 	select,
 	allocate,
+	checks,
 }: Actions) {
 	/** Without `then` nothing is opened: the task only stands in the list, and its sheet says what went wrong. */
 	async function make(
@@ -96,11 +113,14 @@ export function taskCreates({
 	const create = async (input: TaskCreateInput) =>
 		!!(await make(input, ({ id }) => select({ taskId: id })));
 	/** Undefined where it is not known that the task was made. */
-	async function keep(input: NewWords) {
-		const made = await make(input);
-		// After a lost answer it can be a task of other words, or another knight's.
+	async function keep({ repeat, ...words }: NewWords) {
+		const schedules = repeat && timings(repeat);
+		const made = await make({ ...words, ...(schedules && { schedules }) });
+		// After a lost answer it can be a task of other words or times, or another knight's.
 		return made &&
-			(made.title !== input.title || made.assignee !== input.assignee)
+			(made.title !== words.title ||
+				made.assignee !== words.assignee ||
+				(checks && !same(made.check?.schedules, schedules)))
 			? new MadeBefore(made)
 			: made;
 	}
@@ -133,16 +153,21 @@ export function taskCreates({
 			const before = board?.firstRequests.get(flow);
 			const requestId = before ?? crypto.randomUUID();
 			board?.firstRequests.set(flow, requestId);
+			const words = checks
+				? { title: titleOf(text), description: text }
+				: undefined;
 			await once("create", async () => {
 				const result = await grant.access<TaskDetailView>("tasks", undefined, {
 					requestId,
 					assignee,
+					...words,
 				} satisfies TaskCreateInput);
 				if (
 					!result.id ||
 					result.assignee !== assignee ||
-					result.work ||
-					!untouched(result)
+					(words
+						? result.description !== text
+						: result.work || !untouched(result))
 				) {
 					if (!before) return false;
 					board?.firstRequests.delete(flow);
@@ -154,6 +179,11 @@ export function taskCreates({
 				return true;
 			});
 			if (!created || !authorized(`task:${created.id}`)) return false;
+			if (words) {
+				// The message is what the task asks for. No conversation begins with it.
+				select({ taskId: created.id });
+				return true;
+			}
 			let linked = false;
 			const result =
 				current() &&

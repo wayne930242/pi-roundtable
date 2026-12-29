@@ -91,7 +91,7 @@ function weekday(day: unknown): Weekday {
 
 /** Check the wire shape here. The ledger validates calendar dates and computes
  * first runs in the host zone only on the first successful confirmation. */
-function timing(input: unknown): StandingRecurrence {
+export function timing(input: unknown): StandingRecurrence {
 	if (!input || typeof input !== "object" || Array.isArray(input))
 		throw invalid();
 	const fields = input as Record<string, unknown>;

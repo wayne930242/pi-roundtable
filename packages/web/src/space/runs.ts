@@ -118,10 +118,12 @@ export class SpaceRuns {
 	}
 
 	#stateOf(
-		{ id, status, sessions, work }: LedgerTask,
+		{ id, status, sessions, work, check }: LedgerTask,
 		cards: readonly TaskStatusCard[],
 	): SpaceRun["state"] {
 		if (status === "completed") return "done";
+		if (check?.fresh)
+			return check.state === "checking" ? "checking" : "waiting";
 		const last = sessions.at(-1);
 		const own = cards
 			.filter(({ taskId }) => taskId === id)
