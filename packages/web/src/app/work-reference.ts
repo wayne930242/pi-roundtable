@@ -1,4 +1,8 @@
-import type { TaskWorkInput, TaskWorkSource } from "../api-types.ts";
+import type {
+	ArchivedSegment,
+	TaskWorkInput,
+	TaskWorkSource,
+} from "../api-types.ts";
 import { invalid, only, revision, taskUuid } from "./task-http.ts";
 
 function fields(value: unknown): Record<string, unknown> {
@@ -42,6 +46,30 @@ function locator(input: unknown): TaskWorkSource {
 	} satisfies TaskWorkSource;
 	if (Buffer.byteLength(JSON.stringify(source)) > 8192) throw invalid();
 	return source;
+}
+
+/** The one segment that a request names in its path and query. */
+export function segmentReference(
+	request: Request,
+	room: string,
+): ArchivedSegment {
+	const params = new URL(request.url).searchParams;
+	for (const key of params.keys())
+		if (
+			!["generation", "segment"].includes(key) ||
+			params.getAll(key).length !== 1
+		)
+			throw invalid();
+	const segment = params.get("segment") ?? "";
+	if (!/^[1-9][0-9]*$/.test(segment)) throw invalid();
+	const link = locator({
+		kind: "room",
+		room,
+		generation: params.get("generation"),
+		segment: Number(segment),
+	});
+	if (link.kind === "task") throw invalid();
+	return { room, generation: link.generation, segment: link.segment };
 }
 
 /** The ledger also accepts locators from other surfaces. Never relay an opaque string. */

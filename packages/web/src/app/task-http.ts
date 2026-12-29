@@ -1,4 +1,4 @@
-import type { TaskSummary } from "pi-roundtable";
+import type { TaskLedgerError, TaskSummary } from "pi-roundtable";
 import type { TaskSessionView, TaskUpdateInput } from "../api-types.ts";
 import { bad, HttpError } from "./api-http.ts";
 
@@ -13,6 +13,24 @@ export const missing = () => new HttpError(404, "There is no such API.");
 export const invalid = () => bad("Invalid task request.");
 export const conflict = () =>
 	new HttpError(409, "This task has changed. Reload it and try again.");
+
+/** The ledger's refusal as the route answers it. */
+export function refusal({ code }: TaskLedgerError): HttpError {
+	switch (code) {
+		case "denied":
+		case "not-found":
+			return missing();
+		case "invalid":
+			return invalid();
+		case "conflict":
+			return conflict();
+		case "transition":
+			return new HttpError(
+				409,
+				"The current task status does not allow this change.",
+			);
+	}
+}
 
 /** When a standing task goes out next, null where no schedule is due, and in which time zone it is kept. */
 export const nextRunOf = ({

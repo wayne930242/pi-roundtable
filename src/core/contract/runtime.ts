@@ -28,6 +28,16 @@ export interface ContextUse {
 	contextWindow: number;
 }
 
+/** A part of a conversation between two restarts. */
+export interface EndedStretch {
+	/** The start; what began at it belongs to the stretch. */
+	from: Date;
+	/** The restart that ended it; absent for the last one of a conversation that is closed. */
+	until?: Date;
+	/** The ids of its messages, as the turns were given them. */
+	messages: readonly string[];
+}
+
 /**
  * Runs the conversations of the agent server, and of every claim that runs turns through
  * `context.turns`: one persistent conversation per channel key (an agent's conversation has the
@@ -64,6 +74,12 @@ export interface AgentRuntime {
 	startFresh(conversation: ChannelKey): Promise<void>;
 	/** Like `startFresh`, but removes the conversation and every archive of it for good; called between turns. */
 	deleteConversation(conversation: ChannelKey): Promise<void>;
+	/**
+	 * Removes for good what one ended stretch of a conversation left in the runtime: its archived
+	 * transcripts, and the files the turns on the named messages used. What the conversation
+	 * continues now stays. Safe to repeat. Absent on a runtime that cannot tell its archives apart.
+	 */
+	discardEnded?(conversation: ChannelKey, ended: EndedStretch): Promise<void>;
 	/**
 	 * The conversation's held actions known in memory: those of a turn run since startup, and those
 	 * `heldActions` or `recentTranscript` restored from the store for it. After a restart, ask one of

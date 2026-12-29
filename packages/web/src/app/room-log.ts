@@ -449,7 +449,8 @@ export class RoomLog {
 	/** Deletes every message of a room that is gone for good; returns how many. */
 	async removeRoom(room: string): Promise<number> {
 		const rows: unknown[] = await this.#sql`
-			WITH resets AS (DELETE FROM web_room_resets WHERE room=${room} RETURNING 1),
+			WITH purged AS (DELETE FROM web_purged_segments WHERE room=${room}),
+			resets AS (DELETE FROM web_room_resets WHERE room=${room} RETURNING 1),
 			messages AS (DELETE FROM web_room_messages WHERE room=${room} RETURNING 1)
 			SELECT * FROM resets UNION ALL SELECT * FROM messages`;
 		return rows.length;

@@ -1,7 +1,10 @@
 import type { TransactionSQL } from "bun";
 import type { RoutingTable } from "../agents/routes.ts";
-import type { AgentRuntime } from "../contract/runtime.ts";
-import type { PendingConfirmation } from "../domain/conversation.ts";
+import type { AgentRuntime, EndedStretch } from "../contract/runtime.ts";
+import type {
+	ChannelKey,
+	PendingConfirmation,
+} from "../domain/conversation.ts";
 import type { IdentityRef } from "../identity/principal-store.ts";
 import type { AgentWorkspace, AvatarStudio } from "./agent-assets.ts";
 import type { AgentDirectory } from "./agent-directory.ts";
@@ -102,6 +105,25 @@ export interface AgentServer {
 		  }
 		| undefined
 	>;
+	/** What one ended stretch of an agent's or group's room left outside the surface's own log:
+	 * its conversations with the model, their files and settled approvals. The surface proves the
+	 * caller's access and the stretch. Absent when the runtime cannot remove just that. */
+	endedRooms?: {
+		/** Whether an approval asked for in the stretch still waits or runs. */
+		waits(
+			tx: TransactionSQL,
+			room: ChannelKey,
+			stretch: EndedStretch,
+		): Promise<boolean>;
+		/** Delete its rows, on the transaction that deletes the surface's own. */
+		erase(
+			tx: TransactionSQL,
+			room: ChannelKey,
+			stretch: EndedStretch,
+		): Promise<void>;
+		/** Remove its files, after that transaction. Safe to repeat. */
+		discard(room: ChannelKey, stretch: EndedStretch): Promise<void>;
+	};
 	/** The runtime every agent-server turn runs on: the same one `RUNTIME` provides. */
 	runtime: AgentRuntime;
 	/** Decides whether the owner's reply approves the actions the assistant held for them. */

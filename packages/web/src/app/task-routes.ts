@@ -24,16 +24,16 @@ import { bodyOf, HttpError, optionalText } from "./api-http.ts";
 import { CampaignHistory, supportsHistory } from "./campaign-history.ts";
 import { CampaignPages } from "./campaign-pages.ts";
 import { sessionCheck } from "./owner-task.ts";
+import type { PurgeRoutes } from "./purge-routes.ts";
 import { schedulePlaces } from "./schedule-places.ts";
 import { standingList } from "./standing-list.ts";
 import { StandingRoutes, supportsStanding } from "./standing-routes.ts";
 import type { TaskConversations } from "./task-conversations.ts";
 import {
-	conflict,
-	invalid,
 	missing,
 	nextRunOf,
 	only,
+	refusal,
 	sessionView,
 	taskUpdate,
 	taskUuid,
@@ -111,6 +111,7 @@ export class TaskApi {
 		private readonly gate: Pick<Gate, "required" | "onChanged">,
 		private readonly conversations: TaskConversations,
 		private readonly handoff?: HandoffHost,
+		private readonly purges?: PurgeRoutes,
 	) {}
 
 	#watch(
@@ -275,6 +276,17 @@ export class TaskApi {
 				password: this.handoff?.host.authMode === "password",
 				handoffs: () => handoffs(true),
 			};
+			if (request.method === "DELETE" && id && this.purges) {
+				if (id === "sources" && parts[3] !== undefined && parts.length === 4)
+					return await this.purges.segment(
+						request,
+						admission,
+						pageAccess,
+						parts[3],
+					);
+				if (parts.length === 3)
+					return await this.purges.task(request, admission, pageAccess, id);
+			}
 			if (parts.length > 3) {
 				const kind = parts[3];
 				if (kind === "webhooks")
@@ -438,6 +450,7 @@ export class TaskApi {
 					...(this.handoff &&
 						supportsStanding(book) && { standing: true as const }),
 					...(this.handoff && supportsTodos(book) && { todos: true as const }),
+					...(this.purges?.supports(book) && { purge: true as const }),
 					tasks,
 					rules,
 					...(rules.length !== directory.length && { directory }),
@@ -478,20 +491,7 @@ export class TaskApi {
 			return await deliver(await book.change({ id, version }, change, guard));
 		} catch (error) {
 			if (!(error instanceof TaskLedgerError)) throw error;
-			switch (error.code) {
-				case "denied":
-				case "not-found":
-					throw missing();
-				case "invalid":
-					throw invalid();
-				case "conflict":
-					throw conflict();
-				case "transition":
-					throw new HttpError(
-						409,
-						"The current task status does not allow this change.",
-					);
-			}
+			throw refusal(error);
 		} finally {
 			close();
 		}

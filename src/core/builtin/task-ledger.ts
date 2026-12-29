@@ -39,6 +39,7 @@ import {
 	standingTransferMigration,
 } from "../modules/task-ledger/standing-schema.ts";
 import { standingDispatchMigration } from "../modules/task-ledger/standing-timing.ts";
+import { purgeMigration } from "../modules/task-ledger/task-purge.ts";
 import {
 	campaignTodosMigration,
 	todoAssignmentsMigration,
@@ -92,6 +93,7 @@ export function taskLedger({
 			legacyDispatchMigration,
 			inboxDispatchedMigration,
 			failuresMigration,
+			purgeMigration,
 		],
 		requires: autoArchive ? [AGENTS, IDENTITY, SCHEDULES] : [AGENTS, IDENTITY],
 		provides: [TASK_LEDGER],
@@ -102,6 +104,7 @@ export function taskLedger({
 				identity: services.get(IDENTITY),
 				server,
 				campaigns,
+				purging: { queue: context.queue, logger: context.logger },
 			};
 			const sql = context.database();
 			const {
@@ -114,6 +117,7 @@ export function taskLedger({
 				inbox,
 				background,
 				recover,
+				purges,
 				sweep,
 			} = ledgerService(sql, host);
 			if (approvals)
@@ -138,7 +142,7 @@ export function taskLedger({
 				? [recovery, approvalStatus(sql, host, publish, context.logger)]
 				: [recovery];
 			const { claim, service } = background(context.queue);
-			monitors.push(inbox(context.logger), service);
+			monitors.push(inbox(context.logger), service, purges);
 			const channels = [claim];
 			if (!autoArchive) return { ...tools, channels, services: monitors };
 			return {

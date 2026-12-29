@@ -5,7 +5,7 @@ import type { Logger } from "../../kernel/log.ts";
 import type { Service } from "../../plugin-api/plugin.ts";
 import type { ScheduleStore } from "../../plugin-api/services.ts";
 import { PgScheduleStore } from "../schedules/schedule-store.ts";
-import { type Actor, bindActor, type LedgerHost } from "./access.ts";
+import { type Actor, type Book, bindActor, type LedgerHost } from "./access.ts";
 import { reconcileApprovals } from "./approval-status.ts";
 import { applyChange } from "./commands.ts";
 import { visible } from "./reads.ts";
@@ -70,16 +70,27 @@ async function stillQuiet(
 					OR EXISTS (SELECT 1 FROM ledger_messages m WHERE m.conversation_id = e.conversation_id AND m.at > ${cutoff})))
 			) LIMIT 1`;
 	if (active) return false;
-	// Dedicated turns have no status card or room queue. Protect even a reserved
-	// request, unless its process can be proven gone on this boot.
+	return !(await todosRunning(tx, actor, task.id));
+}
+
+/** Dedicated turns have no status card or room queue. Protect even a reserved
+ * request, unless its process can be proven gone on this boot. */
+export async function todosRunning(
+	tx: TransactionSQL,
+	{ team, owner }: Book,
+	taskId: string,
+) {
 	const turns: { scope: string | null; pid: number }[] = await tx`
 		SELECT s.runner_scope AS scope, s.runner_pid AS pid FROM ledger_todo_starts s
 		JOIN ledger_todos i ON i.id=s.item_id JOIN ledger_events e USING (conversation_id)
-		WHERE s.live AND e.team_id=${actor.team} AND e.owner_id=${actor.owner} AND e.task_id=${task.id}`;
-	return turns.every(({ scope, pid }) => scope !== null && exited(scope, pid));
+		WHERE s.live AND e.team_id=${team} AND e.owner_id=${owner} AND e.task_id=${taskId}`;
+	return turns.some(({ scope, pid }) => scope === null || !exited(scope, pid));
 }
 
-async function hasHold(host: LedgerHost, task: Candidate) {
+export async function hasHold(
+	host: LedgerHost,
+	task: Pick<Candidate, "conversations">,
+) {
 	const { runtime } = host.server;
 	for (const id of task.conversations) {
 		const key = taskChannel(id);

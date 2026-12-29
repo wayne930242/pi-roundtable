@@ -47,7 +47,10 @@ async function positions(tx: TransactionSQL, scope: Scope, keys: string[]) {
 		SELECT s.room,
 			(SELECT max(id) FROM web_room_history WHERE room=s.room AND kind='system'
 				AND created_at >= s.log_born AND text=${START_OVER_TEXT}) AS divider,
-			CASE WHEN first.created_at < s.born AND NOT bounds.tied THEN first.id END AS parent_segment
+			CASE WHEN first.created_at < s.born AND NOT bounds.tied AND NOT EXISTS (
+				SELECT 1 FROM web_purged_segments p
+				WHERE p.room=s.parent AND p.starts<=s.born AND s.born<p.ends
+			) THEN first.id END AS parent_segment
 		FROM jsonb_to_recordset(${JSON.stringify(selected)}::text::jsonb)
 			AS s(room text, born timestamptz, log_born timestamptz, parent text, parent_born timestamptz)
 		CROSS JOIN LATERAL (
