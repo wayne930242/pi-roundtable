@@ -3,6 +3,7 @@ import { PluginError } from "pi-roundtable";
 import type { RoomFile, RoomMessage } from "../api-types.ts";
 import type { Answerer } from "./desk.ts";
 import { coreMessageId } from "./queued-delivery.ts";
+import { quotationOf } from "./replies.ts";
 import type { AppSocket, Sockets } from "./sockets.ts";
 import type { AppSurface } from "./surface.ts";
 import type { Uploads } from "./uploads.ts";
@@ -10,7 +11,7 @@ import type { Uploads } from "./uploads.ts";
 /** What an owner's message in a room is taken with. */
 export interface SayDeps {
 	surface: Pick<AppSurface, "publish" | "deliver"> &
-		Partial<Pick<AppSurface, "orderFresh">>;
+		Partial<Pick<AppSurface, "orderFresh" | "delivery">>;
 	uploads: Pick<Uploads, "use" | "refOf">;
 	sockets: Pick<Sockets, "deliver">;
 }
@@ -28,6 +29,7 @@ export async function keepNote(
 	id: string,
 	text: string,
 	files: readonly RoomFile[],
+	replyTo?: number,
 ): Promise<void> {
 	const { surface, uploads, sockets } = deps;
 	const message = await surface.publish(
@@ -39,6 +41,7 @@ export async function keepNote(
 			text,
 			files: [...files],
 			note: true,
+			...(replyTo === undefined ? {} : { replyTo }),
 		},
 		connection,
 	);
@@ -50,7 +53,8 @@ export async function keepNote(
  * Takes a message of the owner into a room: stores it, shows it to the other sockets, and
  * hands it to the host as the owner's. `files` are uploads the sender claimed, which move to
  * the stored files once the message is stored. `stored` hears the stored message, and is waited for, before the
- * host does, so a reply cannot overtake it.
+ * host does, so a reply cannot overtake it. `replyTo` is the room's message this one replies to,
+ * which the turn is given as a quotation; one the room does not hold is said to be gone.
  */
 export async function say(
 	deps: Pick<SayDeps, "surface" | "uploads">,
@@ -63,11 +67,13 @@ export async function say(
 		stored,
 		check,
 		generated,
+		replyTo,
 	}: {
 		except?: AppSocket;
 		stored?: (message: RoomMessage) => void | Promise<void>;
 		check?: () => Promise<void>;
 		generated?: boolean;
+		replyTo?: number | undefined;
 	},
 ): Promise<void> {
 	const { surface, uploads } = deps;
@@ -79,6 +85,11 @@ export async function say(
 	const send = async () => {
 		if (check && !except?.relinked) await check();
 		if (except?.relinked) return;
+		const reference =
+			replyTo === undefined
+				? undefined
+				: quotationOf(await surface.delivery?.stored(room, replyTo));
+		if (except?.relinked) return;
 		const message = await surface.publish(
 			{
 				room,
@@ -87,6 +98,7 @@ export async function say(
 				author: who.name,
 				text,
 				files: [...files],
+				...(replyTo === undefined ? {} : { replyTo }),
 			},
 			except,
 		);
@@ -107,6 +119,7 @@ export async function say(
 			repliesToBot: false,
 			text,
 			attachments: files.map((file) => uploads.refOf(file)),
+			...(reference && { reference }),
 		};
 		surface.deliver(inbound);
 	};

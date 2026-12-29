@@ -35,6 +35,7 @@ export const APP_MIGRATIONS: readonly Migration[] = [
 	RoomLog.jsonValuesMigration,
 	RoomLog.deliveryMigration,
 	RoomLog.questionOriginMigration,
+	RoomLog.replyMigration,
 	roomResetsMigration,
 	RoomLog.blockAnswersMigration,
 	RoomLog.blockAnswersMessageIndexMigration,

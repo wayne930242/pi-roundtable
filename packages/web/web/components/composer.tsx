@@ -23,7 +23,15 @@ import {
 	uploadForSend,
 	usedSlots,
 } from "../lib/attach.ts";
-import { draftOf, keepDraft, onDraftInserted } from "../lib/drafts.ts";
+import {
+	type DraftReply,
+	draftOf,
+	keepDraft,
+	keepReply,
+	onReplyAsked,
+	replyOf,
+	useReply,
+} from "../lib/drafts.ts";
 import { size as bytes } from "../lib/format.ts";
 import { useGrowing } from "../lib/growing-box.ts";
 import { composingKey } from "../lib/ime.ts";
@@ -52,6 +60,11 @@ const MentionMenu = lazy(() =>
 	import("./mention-menu.tsx").then((m) => ({ default: m.MentionMenu })),
 );
 
+// The card of the message replied to is read with the first reply.
+const ReplyDraft = lazy(() =>
+	import("./reply-card.tsx").then((m) => ({ default: m.ReplyDraft })),
+);
+
 /** A touch screen's keyboard has no Shift, so Enter there starts a new line and the button sends. */
 const touchPrimary = () =>
 	typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
@@ -72,8 +85,13 @@ export function Composer(props: {
 	mentionable?: readonly Mentionable[];
 	limits: RoomsState["limits"];
 	stoppable: boolean;
-	/** `addressed`: the person typed `@AI` at the start of the text (see `Composer`'s note on what counts). */
-	onSend(text: string, files: UploadView[], addressed: boolean): void;
+	/** `addressed`: the person typed `@AI` at the start of the text (see `Composer`'s note on what counts). `reply`: the message of the room it replies to. */
+	onSend(
+		text: string,
+		files: UploadView[],
+		addressed: boolean,
+		reply: DraftReply | undefined,
+	): void;
 	onStop(): void;
 	/** The slash commands the box runs instead of sending, such as `/clear`; a slash and the start of a name opens their menu. */
 	commands?: readonly SlashCommand[];
@@ -94,7 +112,7 @@ export function Composer(props: {
 	useEffect(() => {
 		if (draftKey !== undefined) keepDraft(draftKey, text);
 	}, [draftKey, text]);
-	// A leading `@AI` addresses the agent only when the person typed it: a paste, a drop, a quote, a
+	// A leading `@AI` addresses the agent only when the person typed it: a paste, a drop, a
 	// kept draft or a text put back from a chip carry whatever they carry and never switch it on.
 	const [addressed, setAddressed] = useState(false);
 	/** The text the last typing produced; a text that differs came from somewhere else. */
@@ -109,14 +127,11 @@ export function Composer(props: {
 	useEffect(() => {
 		onAddressed?.(addressed);
 	}, [onAddressed, addressed]);
-	/** A quote came in from outside: the caret goes to the end of the box once it shows the text. */
+	/** Text was put in the box: the caret goes to its end once it shows the text. */
 	const caretToEnd = useRef(false);
 	useEffect(() => {
 		if (draftKey === undefined) return;
-		return onDraftInserted(draftKey, (next) => {
-			caretToEnd.current = true;
-			setText(next);
-		});
+		return onReplyAsked(draftKey, () => area.current?.focus());
 	}, [draftKey]);
 	const [files, setFilesState] = useState<Attached[]>([]);
 	// The newest list, so two pastes before a redraw count each other's files.
@@ -133,6 +148,11 @@ export function Composer(props: {
 	const counter = useRef(0);
 	const inputId = useId();
 	const { limits } = props;
+	const reply = useReply(draftKey ?? "");
+	const dropReply = () => {
+		if (draftKey !== undefined) keepReply(draftKey, undefined);
+		area.current?.focus();
+	};
 	const putMention = useMentionInsert(draftKey, area, typed, text, setText);
 
 	useEffect(() => {
@@ -267,7 +287,11 @@ export function Composer(props: {
 				plan.overflow !== undefined ? t(plan.text) : plan.text,
 				uploads,
 				addressed,
+				reply,
 			);
+			// A reply asked for while the files went up is the next message's.
+			if (draftKey !== undefined && replyOf(draftKey) === reply)
+				keepReply(draftKey, undefined);
 			setText("");
 			setFiles(() => []);
 			sent = true;
@@ -385,6 +409,11 @@ export function Composer(props: {
 				</Suspense>
 			) : null}
 			{props.above}
+			{reply ? (
+				<Suspense fallback={null}>
+					<ReplyDraft reply={reply} sending={sending} onDrop={dropReply} />
+				</Suspense>
+			) : null}
 			<AttachedChips
 				files={files}
 				sending={sending}

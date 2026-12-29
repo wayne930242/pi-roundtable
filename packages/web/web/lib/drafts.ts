@@ -1,6 +1,13 @@
 // What was typed in a room and not sent yet. Switching rooms in place remounts the room's page, so
 // the text waits here, per room, until the person comes back or sends it.
 
+import {
+	REPLY_CARD_CHARS,
+	type RoomMessage,
+	type RoomReply,
+} from "../../src/api-types.ts";
+import { signal } from "./signal.ts";
+
 const drafts = new Map<string, string>();
 
 /** The unsent text of a room; empty when there is none. */
@@ -12,41 +19,56 @@ export function keepDraft(room: string, text: string): void {
 	else drafts.set(room, text);
 }
 
-const listeners = new Map<string, Set<(text: string) => void>>();
+/** The message a room's unsent words reply to, as the card over the box shows it. */
+export type DraftReply = Exclude<RoomReply, { gone: true }>;
 
-/** Hears of text put into a room's draft from outside the box (a quote); returns the way to stop. */
-export function onDraftInserted(
-	room: string,
-	listener: (text: string) => void,
-): () => void {
-	const set = listeners.get(room) ?? new Set();
+const replies = new Map<string, DraftReply>();
+const cards = signal();
+
+/** What a room's next message replies to; undefined for none. */
+export const replyOf = (room: string): DraftReply | undefined =>
+	replies.get(room);
+
+export const useReply = (room: string): DraftReply | undefined =>
+	cards.use(() => replies.get(room));
+
+/** Sets what a room's next message replies to: one message at a time, or none. */
+export function keepReply(room: string, reply: DraftReply | undefined): void {
+	if (reply) replies.set(room, reply);
+	else if (!replies.delete(room)) return;
+	cards.emit();
+}
+
+/** Forgets what was not sent in a room: its text and what it replies to. */
+export function dropDraft(room: string): void {
+	keepDraft(room, "");
+	keepReply(room, undefined);
+}
+
+const askers = new Map<string, Set<() => void>>();
+
+/** Hears that a message of the room is to be replied to, once its card is set; returns the way to stop. */
+export function onReplyAsked(room: string, listener: () => void): () => void {
+	const set = askers.get(room) ?? new Set();
 	set.add(listener);
-	listeners.set(room, set);
+	askers.set(room, set);
 	return () => {
 		set.delete(listener);
-		if (set.size === 0) listeners.delete(room);
+		if (set.size === 0) askers.delete(room);
 	};
 }
 
-/** The text as a Markdown quote: each line after "> ", then a blank line for the reply. */
-export const quoted = (text: string): string =>
-	`${text
-		.split("\n")
-		.map((line) => (line ? `> ${line}` : ">"))
-		.join("\n")}\n\n`;
-
-/** Puts `text` into a room's draft as a quote below what is there, and tells the box if it is open. */
-export function quoteInto(room: string, text: string): void {
-	const have = draftOf(room);
-	const gap =
-		have === "" || have.endsWith("\n\n")
-			? ""
-			: have.endsWith("\n")
-				? "\n"
-				: "\n\n";
-	const next = `${have}${gap}${quoted(text)}`;
-	keepDraft(room, next);
-	for (const listener of listeners.get(room) ?? []) listener(next);
+/** Puts a message's card over its room's box, in place of the one there; what is typed stays, and an open box takes the focus. */
+export function replyTo(message: RoomMessage): void {
+	const { id, room, author, text, files } = message;
+	const [file] = files;
+	keepReply(room, {
+		id,
+		author,
+		text: text.slice(0, REPLY_CARD_CHARS),
+		...(file ? { file: file.name } : {}),
+	});
+	for (const listener of askers.get(room) ?? []) listener();
 }
 
 const mentioners = new Map<string, Set<(name: string) => void>>();
@@ -98,4 +120,8 @@ export function mentionInto(room: string, name: string): void {
 }
 
 /** Forgets every draft. */
-export const clearDrafts = (): void => drafts.clear();
+export function clearDrafts(): void {
+	drafts.clear();
+	replies.clear();
+	cards.emit();
+}

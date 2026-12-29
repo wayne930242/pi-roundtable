@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.ts";
 import { store, useSelector } from "./app-store.ts";
-import { keepDraft } from "./drafts.ts";
+import { dropDraft } from "./drafts.ts";
 import { chatsHome } from "./home-mode.ts";
 import { beginRoomListing } from "./rooms-sync.ts";
 import { useWorkVisit } from "./work-return.ts";
@@ -56,7 +56,7 @@ export function useRoomAccess(roomKey: string) {
 				}
 			} catch {
 				if (work && current && store.getState().connects === connects)
-					keepDraft(roomKey, "");
+					dropDraft(roomKey);
 			}
 			if (current) setChecked(connects);
 		};

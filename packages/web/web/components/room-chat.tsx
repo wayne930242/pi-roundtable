@@ -17,6 +17,7 @@ import { hostUi } from "../lib/frame-taps.ts";
 import { translate as t } from "../lib/messages.ts";
 import { useNotes } from "../lib/note-live.ts";
 import { coordinatorHome, listedCoordinator } from "../lib/primary-chat.ts";
+import { middleOf, ReaderContext, useReader } from "../lib/reply-jump.ts";
 import { timeline } from "../lib/rooms.ts";
 import { useStickToEnd } from "../lib/stick-to-end.ts";
 import { useVault } from "../lib/vault-live.ts";
@@ -28,7 +29,12 @@ import { ConnectorCard, useConnectorCards } from "./connector-cards.tsx";
 import { Icon } from "./icons.tsx";
 import { ProgressStrip } from "./progress-strip.tsx";
 import { ReadingPosition } from "./reading-position.tsx";
-import { loadOlderMessages, RoomLog, useRoomHistory } from "./room-log.tsx";
+import {
+	loadOlderMessages,
+	olderPageOf,
+	RoomLog,
+	useRoomHistory,
+} from "./room-log.tsx";
 import { Empty, Failure, Loading } from "./states.tsx";
 
 // The read marks and the divider of new messages load beside the log; until they do the log shows as it is.
@@ -101,6 +107,11 @@ export function RoomChat(props: {
 	const content = useRef<HTMLDivElement>(null);
 	const { away, onScroll, onGrow, toEnd, adjust, restore } =
 		useStickToEnd(scroller);
+	// A jump leaves the end the way a person's own scroll does, so nothing that grows pulls it back.
+	const reader = useReader({
+		older: olderPageOf(roomKey),
+		show: (row) => scroller.current && restore(middleOf(scroller.current, row)),
+	});
 	const main = useSelector(
 		(state) => listedCoordinator(state) === roomKey,
 		roomKey,
@@ -237,10 +248,12 @@ export function RoomChat(props: {
 							away={away}
 							adjust={adjust}
 						>
-							<Suspense fallback={<RoomLog {...log} />}>
-								<ReadLog {...log} scroller={scroller} />
-								<Drawn content={content} then={onGrow} />
-							</Suspense>
+							<ReaderContext.Provider value={reader}>
+								<Suspense fallback={<RoomLog {...log} />}>
+									<ReadLog {...log} scroller={scroller} />
+									<Drawn content={content} then={onGrow} />
+								</Suspense>
+							</ReaderContext.Provider>
 						</ReadingPosition>
 					)}
 					{requests.map((card) => (

@@ -9,7 +9,7 @@ import { HelpersEndedLine } from "./helpers-ended-line.tsx";
 import { HostPicture } from "./host-picture.tsx";
 import { IntercomRow } from "./intercom-row.tsx";
 import { MessageMarkdown } from "./message-markdown.tsx";
-import { Files, MessageRow } from "./message-row.tsx";
+import { Files, MessageRow, RepliedTo } from "./message-row.tsx";
 
 installNoteStyle();
 
@@ -52,6 +52,7 @@ const NoteRow = memo(function NoteRow(props: {
 					<time dateTime={message.at}>{clock(message.at, props.timeZone)}</time>
 				</div>
 				<div className="bubble">
+					<RepliedTo reply={message.replyTo} />
 					{message.text ? <MessageMarkdown source={message.text} /> : null}
 					<Files files={message.files} message={message} />
 				</div>

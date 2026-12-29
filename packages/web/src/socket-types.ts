@@ -61,6 +61,8 @@ export type ClientFrame =
 			mode?: "note" | "turn";
 			/** A button supplied the text, not the person who pressed it. */
 			generated?: true;
+			/** The id of the room's message this one replies to: the id alone, as the server reads the message itself. One the room does not hold is shown as gone. */
+			replyTo?: number;
 	  }
 	| { type: "stop"; room: string }
 	/** Only the managed operation originally published under this prompt in this room. */

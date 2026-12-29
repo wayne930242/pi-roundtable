@@ -10,6 +10,7 @@ import type {
 	RefusalCode,
 	RoomMessage,
 	RoomMode,
+	RoomReply,
 	RoomView,
 	RoundView,
 	ServerFrame,
@@ -46,6 +47,8 @@ export interface PendingSend {
 	/** A host room's message: a note only records, a turn also goes to the host's claim. */
 	mode?: "note" | "turn";
 	generated?: true;
+	/** The message it replies to, whose card stays with the words until they are sent. */
+	replyTo?: RoomReply | undefined;
 	failed?: RefusalCode;
 }
 
@@ -191,6 +194,7 @@ export type LocalAction =
 			files: UploadView[];
 			mode?: "note" | "turn";
 			generated?: true;
+			replyTo?: RoomReply | undefined;
 	  }
 	| { type: "pending_dropped"; id: string }
 	/** The person saved or removed their own knight in this tab. */

@@ -3,7 +3,7 @@ import { ConfigContext } from "./components/../lib/config.ts";
 import { DialogueBox } from "./components/dialogue-box.tsx";
 import { GroupScene } from "./components/group-scene.tsx";
 import { store } from "./lib/app-store.ts";
-import { draftOf } from "./lib/drafts.ts";
+import { draftOf, dropDraft, replyTo } from "./lib/drafts.ts";
 import { DIALOGUE_FOLD_CSS } from "./lib/table-page-style.ts";
 import {
 	DIALOGUE_FOLDED_KEY,
@@ -238,6 +238,20 @@ test("the Log button opens the room's whole message list over the scene", async 
 	expect(query(".scene-log .messages")?.textContent).toContain(
 		"Found three leads.",
 	);
+});
+
+test("a reply asked for in the log closes it and leaves the caret under the reply's card", async () => {
+	await render(SCOUT);
+	await arrive();
+	await page.click(query(".scene-log-button"));
+	await settle(40);
+	expect(query(".scene-log")).not.toBeNull();
+	await page.act(() => replyTo(reply(1, SCOUT, "lena", "Lena", "Found it.")));
+	await settle(400);
+	expect(query(".scene-log")).toBeNull();
+	expect(query(".scene-box .reply-draft")?.textContent).toContain("Found it.");
+	expect(document.activeElement).toBe(query(".scene-box textarea"));
+	dropDraft(SCOUT);
 });
 
 const reads = () => sent.filter((frame) => frame.type === "read");

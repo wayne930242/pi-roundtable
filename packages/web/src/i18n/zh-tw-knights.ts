@@ -257,7 +257,11 @@ export const ZH_TW_KNIGHTS: Readonly<Record<string, string>> = {
 	High: "高",
 	"Very high": "極高",
 	"Copy as Markdown": "複製為 Markdown",
-	"Quote reply": "引用回覆",
+	Reply: "回覆",
+	"Do not reply to this message": "取消回覆這則訊息",
+	"Go to the message": "前往這則訊息",
+	"This message is no longer available.": "這則訊息已經不在了。",
+	"That message is not in this conversation.": "這段對話裡找不到那則訊息。",
 	"Select text": "選取文字",
 	"Copy all": "全部複製",
 	"Its turn has already started, so it can no longer be changed.":

@@ -264,7 +264,7 @@ export function CouncilView(props: {
 									stoppable={Boolean(room?.stoppable)}
 									stopLabel={t("Stop the round")}
 									blurAfterSend={phone}
-									onSend={(text, files, typedAt) => {
+									onSend={(text, files, typedAt, reply) => {
 										if (toggled && typedAt) {
 											// Without the token the message may be empty; then it goes as it was typed.
 											const body = withoutLeadingAiMention(text);
@@ -273,6 +273,8 @@ export function CouncilView(props: {
 												body === "" && files.length === 0 ? text : body,
 												files,
 												"turn",
+												undefined,
+												reply,
 											);
 										} else
 											connection.say(
@@ -280,6 +282,8 @@ export function CouncilView(props: {
 												text,
 												files,
 												note ? "note" : undefined,
+												undefined,
+												reply,
 											);
 										toEnd(true);
 									}}

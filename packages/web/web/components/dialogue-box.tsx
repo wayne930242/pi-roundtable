@@ -26,10 +26,7 @@ import type { Mentionable } from "../lib/mention-pick.ts";
 import { translate as t } from "../lib/messages.ts";
 import { reducedMotion } from "../lib/motion.ts";
 import { useRoomFocus } from "../lib/pane.ts";
-import {
-	useReadReporting,
-	useShownReadReporting,
-} from "../lib/read-reporting.ts";
+import { useShownReadReporting } from "../lib/read-reporting.ts";
 import { useRoomCommands } from "../lib/room-commands.ts";
 import type { RoomState } from "../lib/rooms.ts";
 import { speakerOfRound } from "../lib/round-view.ts";
@@ -45,8 +42,8 @@ import { Files } from "./message-row.tsx";
 import { roundChip } from "./order-strip.tsx";
 import { ProgressStrip } from "./progress-strip.tsx";
 import { RoomCardBody } from "./room-card.tsx";
-import { loadOlderMessages, RoomLog, useRoomHistory } from "./room-log.tsx";
-import { Sheet } from "./sheet.tsx";
+import { useRoomHistory } from "./room-log.tsx";
+import { LogSheet } from "./scene-log.tsx";
 
 installDialogueFoldStyle();
 
@@ -125,68 +122,6 @@ export function useRoomLine(roomKey: string): {
 		view?.kind === "agent" ? view.name : undefined,
 	);
 	return { room, view, line, displayOf };
-}
-
-/** The room's whole message list, as the open log sheet holds it: what stands in view counts as read. */
-function LogBody(props: {
-	roomKey: string;
-	loaded: boolean;
-	error: string | undefined;
-}) {
-	const { loaded, error } = props;
-	const room = useSelector((state) => state.rooms[props.roomKey]);
-	const [older, setOlder] = useState(false);
-	const scroller = useRef<HTMLDivElement>(null);
-	useReadReporting(props.roomKey, scroller);
-	// Opening the log lands on the newest.
-	useEffect(() => {
-		if (loaded)
-			scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
-	}, [loaded]);
-	return (
-		<div className="scene-log" ref={scroller}>
-			{error ? <p className="failure-text">{error}</p> : null}
-			{room?.more ? (
-				<button
-					type="button"
-					className="secondary older"
-					disabled={older}
-					onClick={async () => {
-						setOlder(true);
-						await loadOlderMessages(props.roomKey);
-						setOlder(false);
-					}}
-				>
-					{older ? t("Loading…") : t("Load earlier messages")}
-				</button>
-			) : null}
-			<RoomLog roomKey={props.roomKey} enterAfter={undefined} quotable />
-		</div>
-	);
-}
-
-/** The sheet that holds the room's whole message list, over the scene; its body is there only while it is open. */
-function LogSheet(props: {
-	roomKey: string;
-	open: boolean;
-	loaded: boolean;
-	error: string | undefined;
-	onClose(): void;
-	name: string;
-}) {
-	return (
-		<Sheet
-			open={props.open}
-			title={`${props.name} · ${t("Log")}`}
-			onClose={props.onClose}
-		>
-			<LogBody
-				roomKey={props.roomKey}
-				loaded={props.loaded}
-				error={props.error}
-			/>
-		</Sheet>
-	);
 }
 
 export interface DialogueBoxProps {
@@ -284,6 +219,7 @@ export function DialogueBox(props: DialogueBoxProps) {
 	const body = useRef<HTMLDivElement>(null);
 	useFollowEnd(body, !done, shown);
 	const [log, setLog] = useState(false);
+	const section = useRef<HTMLElement>(null);
 	const [folded, setFolded] = useDialogueFolded();
 	const style: CSSProperties | undefined =
 		line?.who === "owner" && !owned
@@ -339,6 +275,7 @@ export function DialogueBox(props: DialogueBoxProps) {
 	);
 	return (
 		<section
+			ref={section}
 			className="scene-box"
 			data-open={props.open || undefined}
 			data-collapsed={folded || undefined}
@@ -462,7 +399,9 @@ export function DialogueBox(props: DialogueBoxProps) {
 						{...(view?.kind === "group"
 							? { stopLabel: t("Stop the round") }
 							: {})}
-						onSend={(text, files) => connection.say(roomKey, text, files)}
+						onSend={(text, files, _addressed, reply) =>
+							connection.say(roomKey, text, files, undefined, undefined, reply)
+						}
 						onStop={() => connection.send({ type: "stop", room: roomKey })}
 					/>
 				</div>
@@ -474,6 +413,8 @@ export function DialogueBox(props: DialogueBoxProps) {
 				error={history.error}
 				name={view?.displayName ?? roomKey}
 				onClose={() => setLog(false)}
+				onReply={() => setLog(false)}
+				box={() => section.current?.querySelector("textarea") ?? null}
 			/>
 		</section>
 	);

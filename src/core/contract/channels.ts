@@ -132,6 +132,8 @@ export interface InboundMessage {
 		authorId?: string;
 		/** The name a webhook posted the referenced message under, such as an agent's. */
 		webhookName?: string;
+		/** Who wrote the referenced message, when the surface has the turn read it as a quotation: marked line by line and never the author's own words. An `external` author is untrusted. */
+		from?: { name: string; kind: "person" | "agent" | "external" };
 	};
 	/**
 	 * Set when the surface delivers the message late, after the host restarted, because it came

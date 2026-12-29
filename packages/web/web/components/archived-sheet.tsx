@@ -11,6 +11,7 @@ import {
 	useArchived,
 } from "../lib/message-sheets.ts";
 import { translate as t } from "../lib/messages.ts";
+import { ReaderContext, useReader } from "../lib/reply-jump.ts";
 import { MessageRow } from "./message-row.tsx";
 import { Sheet } from "./sheet.tsx";
 import { Empty, Failure, Loading } from "./states.tsx";
@@ -84,6 +85,13 @@ function ArchivedLog(props: { room: string; until: number }) {
 		setLoading(false);
 	};
 
+	const reader = useReader({
+		older: async () => {
+			if (more) await older();
+			return more;
+		},
+	});
+
 	if (error) return <Failure message={error} />;
 	if (!messages) return <Loading />;
 	if (messages.length === 0)
@@ -100,28 +108,32 @@ function ArchivedLog(props: { room: string; until: number }) {
 					{loading ? t("Loading…") : t("Load earlier messages")}
 				</button>
 			) : null}
-			<ol className="messages">
-				{helperCards(messages).map((message, index, shown) => {
-					const before = shown[index - 1];
-					const header =
-						!before ||
-						before.kind !== message.kind ||
-						before.author !== message.author ||
-						Date.parse(message.at) - Date.parse(before.at) > PAUSE_MS;
-					return (
-						<MessageRow
-							key={message.id}
-							message={message}
-							character={message.agent ? characters[message.agent] : undefined}
-							header={header}
-							enter={false}
-							unread={false}
-							timeZone={timeZone}
-							quotable={false}
-						/>
-					);
-				})}
-			</ol>
+			<ReaderContext.Provider value={reader}>
+				<ol className="messages">
+					{helperCards(messages).map((message, index, shown) => {
+						const before = shown[index - 1];
+						const header =
+							!before ||
+							before.kind !== message.kind ||
+							before.author !== message.author ||
+							Date.parse(message.at) - Date.parse(before.at) > PAUSE_MS;
+						return (
+							<MessageRow
+								key={message.id}
+								message={message}
+								character={
+									message.agent ? characters[message.agent] : undefined
+								}
+								header={header}
+								enter={false}
+								unread={false}
+								timeZone={timeZone}
+								quotable={false}
+							/>
+						);
+					})}
+				</ol>
+			</ReaderContext.Provider>
 		</div>
 	);
 }

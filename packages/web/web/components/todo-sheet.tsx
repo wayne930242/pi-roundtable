@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { TaskTodoCreateInput, TaskTodoView } from "../../src/api-types.ts";
 import { store, useSelector } from "../lib/app-store.ts";
 import { useConfig } from "../lib/config.ts";
-import { draftOf, keepDraft } from "../lib/drafts.ts";
+import { draftOf, keepDraft, replyOf } from "../lib/drafts.ts";
 import { translate as t } from "../lib/messages.ts";
 import { coordinatorEnabled, listedCoordinator } from "../lib/primary-chat.ts";
 import { navigate } from "../lib/router.ts";
@@ -82,7 +82,7 @@ export function TodoSheet(props: Props) {
 	async function submit() {
 		if (disabled || saving.current || !props.current()) return;
 		if (draft && guide && listedCoordinator(store.getState()) === guide.key) {
-			if (draftOf(guide.key))
+			if (draftOf(guide.key) || replyOf(guide.key))
 				return warn(
 					t(
 						"There is an unsent draft in this chat. Finish it before preparing another.",
