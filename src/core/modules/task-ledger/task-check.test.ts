@@ -370,6 +370,9 @@ describeDb("the coordinator looks at a requested task", () => {
 		} finally {
 			await h.sql`DROP TRIGGER refuse_check ON ledger_task_checks`;
 			await h.sql`DROP FUNCTION refuse_check()`;
+			// Tests share the database: one more owner there changes what another test's rooms show.
+			for (const other of [former, failing])
+				await h.sql`DELETE FROM principal_roles WHERE principal_id=${other}`;
 		}
 	}, 30_000);
 
